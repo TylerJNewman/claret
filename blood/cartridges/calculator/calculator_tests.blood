@@ -14,7 +14,7 @@ test "calculator accepts sums, not search names" {
         ("10", ""), ("1password", ""), ("7-zip", ""), ("3d", ""),
         ("2026-12", ""), ("2026-12-26", ""), ("01-2", ""), ("7--2", ""),
         ("1/0", ""), ("10^309", ""), ("(-2)^0.5", ""), ("1 + 2 x", ""),
-        ("99 kg to km", ""), ("1 usd to vnd", ""), ("sqrt(4)", ""),
+        ("99 kg to km", ""), ("1 usd to vnd", ""), ("sqrt(4)", "2"),
     ]
     for c in cases {
         let result = calculate(c.0, false)
@@ -136,6 +136,24 @@ test "calculator retains complete work while typing" {
         assert r.answer == c.2
     }
     for text in ["2+3x", "1920x1080", "8x8", "2+3/0", "2+3*)", "5 km in milx"] {
+        assert calculate(text, false) is .None
+    }
+}
+
+test "calculator reads the words people use" {
+    let cases = [
+        ("20% off 80", "20% off 80", "64"), ("18% tip on 62.50", "18% of 62.50", "11.25"),
+        ("$45 * 3", "45 × 3", "135"), ("3 x 4", "3 × 4", "12"), ("10 mod 3", "10 mod 3", "1"),
+        ("sqrt(144) + 1", "√(144) + 1", "13"), ("2 * pi", "2 × π", "6.28318530718"),
+        ("What is 12*7", "12 × 7", "84"), ("5'10\" in cm", "70 inches in cm", "177.8 cm"),
+        ("2 cups in ml", "2 cups in mL", "473.176473 mL"),
+    ]
+    for c in cases {
+        let .Some(r) = calculate(c.0, false) else { assert false; return }
+        assert r.sum == c.1
+        assert r.answer == c.2
+    }
+    for text in ["pi", "pie", "spotify", "3 x", "x 4", "10 mod 0", "what is", "5 ft 10", "20% offer"] {
         assert calculate(text, false) is .None
     }
 }

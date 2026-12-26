@@ -25,6 +25,8 @@ priv fn calc_whole(op: u8, a: u64, neg_a: bool, b: u64, neg_b: bool) -> Option<C
         if a <= CALC_MAX - b { return .Some(CalcValue.Whole(a + b, neg_a)) }
     } else if op == 42 {
         if b == 0 || a <= CALC_MAX / b { return .Some(CalcValue.Whole(a * b, neg_a != neg_b)) }
+    } else if op == 37 {
+        if b != 0 && !neg_a && !neg_b { return .Some(CalcValue.Whole(a % b, false)) }
     } else if op == 47 {
         if b != 0 && a % b == 0 { return .Some(CalcValue.Whole(a / b, neg_a != neg_b)) }
     } else if !neg_b || b == 0 {
@@ -47,8 +49,8 @@ priv fn calc_apply(op: u8, left: CalcValue, right: CalcValue) -> CalcValue fails
     }
     let a = calc_float(left)
     let b = calc_float(right)
-    if op == 47 && b == 0.0 { fail std.Malformed { at: 0 } }
-    let n = match op { 43 => a + b, 45 => a - b, 42 => a * b, 47 => a / b, _ => a.pow(b) }
+    if (op == 47 || op == 37) && b == 0.0 { fail std.Malformed { at: 0 } }
+    let n = match op { 43 => a + b, 45 => a - b, 42 => a * b, 47 => a / b, 37 => a - b * (a / b).floor(), _ => a.pow(b) }
     if !n.is_finite() { fail std.Malformed { at: 0 } }
     if (op == 43 || op == 45) && (a != a.floor() || b != b.floor()) {
         let larger = std.num.max(a.abs(), b.abs())
