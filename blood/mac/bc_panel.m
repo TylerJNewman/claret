@@ -42,7 +42,7 @@ static uint32_t g_theme_gen = 1u;
 static char g_cfg_hotkey[64] = "";
 static char g_active_hotkey[64] = "__unset__";
 static int g_hotkey_is_fallback = 0;
-static char g_cfg_placeholder[80] = "Search apps and files";
+static char g_cfg_placeholder[80] = "Claret";
 static uint32_t g_mode_flags = 0u;
 static int g_capture = 0;
 static char g_picked_hotkey[64] = "";
@@ -633,7 +633,7 @@ static BOOL bc_is_opening(void) {
 
 static NSString *bc_row_detail(uint32_t i) {
     if (bc_is_opening() && (int32_t)i == g_selected) {
-        return g_result_keys[i];
+        return @"";
     }
     if (g_result_kinds[i] != 2 && g_result_kinds[i] != 3) {
         return g_result_details[i];
@@ -814,6 +814,7 @@ static CGFloat bc_label_width(NSTextField *label) {
 
 @interface ClaretRowView : NSView
 @property (nonatomic, assign) uint32_t rowIndex;
+@property (nonatomic, strong) NSTextField *returnHint;
 @property (nonatomic, assign) int lastSelected;
 @property (nonatomic, assign) uint8_t lastKind;
 @property (nonatomic, assign) CGFloat lastRowW;
@@ -876,6 +877,12 @@ static CGFloat bc_label_width(NSTextField *label) {
         self.pathLabel.lineBreakMode = NSLineBreakByTruncatingHead;
         self.pathLabel.hidden = YES;
         [self addSubview:self.pathLabel];
+
+        self.returnHint = [NSTextField labelWithString:@"↩"];
+        self.returnHint.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium];
+        self.returnHint.accessibilityElement = NO;
+        self.returnHint.hidden = YES;
+        [self addSubview:self.returnHint];
     }
     return self;
 }
@@ -897,13 +904,16 @@ static CGFloat bc_label_width(NSTextField *label) {
     [CATransaction setDisableActions:YES];
     BOOL isCmd = (kind == 1);
     BOOL hasPath = (kind == 2 || kind == 3);
-    self.titleLabel.font = [NSFont systemFontOfSize:14.0 weight:selected ? NSFontWeightMedium : NSFontWeightRegular];
     self.titleLabel.lineBreakMode = hasPath ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail;
     CGFloat detailW = !hasPath && self.pathLabel.stringValue.length > 0 ? bc_label_width(self.pathLabel) : 0.0;
     self.accentBar.layer.backgroundColor = bc_rgba(g_theme.acc_r, g_theme.acc_g, g_theme.acc_b, 1.0).CGColor;
     self.runningDot.layer.backgroundColor = bc_rgba(g_theme.acc_r, g_theme.acc_g, g_theme.acc_b, 1.0).CGColor;
     self.iconBg.layer.backgroundColor = bc_rgba(g_theme.txt_mut_r, g_theme.txt_mut_g, g_theme.txt_mut_b, 0.12).CGColor;
+    self.returnHint.hidden = !selected;
+    self.layer.borderWidth = selected ? 1.0 : 0.0;
     if (selected) {
+        self.layer.borderColor = bc_rgba(g_theme.acc_r, g_theme.acc_g, g_theme.acc_b, g_theme.is_light ? 0.36 : 0.44).CGColor;
+        self.returnHint.textColor = bc_rgba(g_theme.acc_r, g_theme.acc_g, g_theme.acc_b, 0.85);
         self.layer.backgroundColor = bc_rgba(g_theme.row_bg_r, g_theme.row_bg_g, g_theme.row_bg_b, g_theme.row_bg_a).CGColor;
         self.accentBar.hidden = NO;
         self.titleLabel.textColor = bc_rgba(g_theme.txt_pri_r, g_theme.txt_pri_g, g_theme.txt_pri_b, g_theme.txt_pri_a);
@@ -915,6 +925,11 @@ static CGFloat bc_label_width(NSTextField *label) {
         self.pathLabel.textColor = bc_rgba(g_theme.txt_mut_r, g_theme.txt_mut_g, g_theme.txt_mut_b, g_theme.txt_mut_a);
     }
     CGFloat textX = BC_TEXT_X - BC_LIST_PAD, right = rowW - (BC_EDGE - BC_LIST_PAD) + BC_LABEL_INSET;
+    if (selected) {
+        CGFloat hintW = bc_label_width(self.returnHint);
+        self.returnHint.frame = bc_label_frame(self.returnHint, right - hintW + BC_LABEL_INSET, BC_ROW_H * 0.5, hintW);
+        right -= hintW + 8.0;
+    }
     CGFloat titleW = right - textX;
     self.pathLabel.hidden = !hasPath && detailW == 0.0;
     if (hasPath) {
@@ -1020,7 +1035,7 @@ static void bc_layout_footer(void) {
         g_keys_label.stringValue = @"Esc to cancel";
     } else {
         NSString *none = bc_has_query_text() ? @"Return to search in Finder  ·  Esc to clear" : @"Esc to close";
-        g_keys_label.stringValue = bc_is_opening() ? @"" : picked ? g_result_keys[(NSUInteger)g_selected] : (g_result_count == 0 ? none : @"");
+        g_keys_label.stringValue = bc_is_welcome() ? @"" : picked ? g_result_keys[(NSUInteger)g_selected] : (g_result_count == 0 ? none : @"");
     }
     CGFloat midY = BC_FOOTER_H * 0.5, right = g_panel_w - BC_EDGE + 2.0 * BC_LABEL_INSET;
     CGFloat w = bc_label_width(g_keys_label);
@@ -1114,7 +1129,7 @@ static void bc_apply_placeholder(void) {
             attributes:@{
                 NSForegroundColorAttributeName: g_title.length > 0
                     ? bc_rgba(g_theme.txt_pri_r, g_theme.txt_pri_g, g_theme.txt_pri_b, g_theme.txt_pri_a)
-                    : bc_rgba(g_theme.txt_mut_r, g_theme.txt_mut_g, g_theme.txt_mut_b, 1.0),
+                    : bc_rgba(g_theme.txt_mut_r, g_theme.txt_mut_g, g_theme.txt_mut_b, 0.55),
                 NSFontAttributeName: g_title.length > 0 ? [NSFont systemFontOfSize:17.0 weight:NSFontWeightSemibold] : g_search_field.font,
                 NSBaselineOffsetAttributeName: g_title.length > 0 ? @-1.0 : @0.0,
                 NSParagraphStyleAttributeName: room,
@@ -1789,7 +1804,7 @@ static void bc_apply_theme_to_views(void) {
     }
     if (g_divider_top != nil) {
         g_divider_bottom.layer.backgroundColor =
-        g_divider_top.layer.backgroundColor = bc_rgba(g_theme.txt_mut_r, g_theme.txt_mut_g, g_theme.txt_mut_b, 0.16).CGColor;
+        g_divider_top.layer.backgroundColor = bc_rgba(g_theme.acc_r, g_theme.acc_g, g_theme.acc_b, g_theme.is_light ? 0.16 : 0.22).CGColor;
         g_scroll_thumb.layer.backgroundColor = bc_rgba(g_theme.txt_mut_r, g_theme.txt_mut_g, g_theme.txt_mut_b, 0.5).CGColor;
     }
     if (g_search_field != nil) {
@@ -2089,7 +2104,7 @@ void bc_ui_apply_config(
 
         size_t plen = placeholder_ptr != NULL ? placeholder_len : 0;
         if (plen == 0) {
-            strcpy(g_cfg_placeholder, "Search apps and files");
+            strcpy(g_cfg_placeholder, "Claret");
         } else {
             plen = bc_utf8_truncate_len((const char *)placeholder_ptr, plen, sizeof(g_cfg_placeholder) - 1);
             memcpy(g_cfg_placeholder, placeholder_ptr, plen);
