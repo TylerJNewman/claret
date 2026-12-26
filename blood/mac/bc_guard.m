@@ -31,7 +31,7 @@ static void bc_guard_save_report(void) {
 static void bc_guard_restart(void) {
     char **argv = *_NSGetArgv();
     int argc = *_NSGetArgc();
-    char **args = calloc((size_t)argc + 6, sizeof(char *));
+    char **args = calloc((size_t)argc + 7, sizeof(char *));
     if (args == NULL) {
         return;
     }
@@ -40,10 +40,18 @@ static void bc_guard_restart(void) {
     args[n++] = "-c";
     args[n++] = "sleep 0.5; exec \"$0\" \"$@\"";
     args[n++] = (char *)NSBundle.mainBundle.executablePath.fileSystemRepresentation;
+    BOOL ui = NO;
     BOOL background = NO;
     for (int i = 1; i < argc; i++) {
+        if (strncmp(argv[i], "-psn_", 5) == 0) {
+            continue;
+        }
+        ui = ui || strcmp(argv[i], "--ui") == 0;
         background = background || strcmp(argv[i], "--background") == 0;
         args[n++] = argv[i];
+    }
+    if (!ui) {
+        args[n++] = "--ui";
     }
     if (!background) {
         args[n++] = "--background";
