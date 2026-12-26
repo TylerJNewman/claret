@@ -41,7 +41,6 @@ static int32_t quit_look(void) {
         if (stuck == NULL) {
             return;
         }
-        bc_cartridge_news("quit", quit_list(apps, stuck));
         dispatch_apply(apps.count, DISPATCH_APPLY_AUTO, ^(size_t i) {
             stuck[i] = quit_is_stuck(apps[i].processIdentifier);
         });

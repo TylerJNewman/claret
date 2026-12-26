@@ -127,6 +127,7 @@ static NSView *g_divider_bottom = nil;
 static NSMutableArray<NSString *> *g_result_keys = nil;
 static NSScrollView *g_page = nil;
 static NSString *g_page_keys = nil;
+static NSArray *g_kept_row = nil;
 static NSMutableArray<ClaretRowView *> *g_row_views = nil;
 static NSView *g_tint_view = nil;
 static NSView *g_divider_top = nil;
@@ -276,6 +277,24 @@ void bc_fail(uint64_t gen, NSString *message) {
         g_failure[n] = '\0';
         bc_emit_event(BC_EV_FAILED, 0);
     });
+}
+
+static NSArray *bc_row_identity(uint32_t i) {
+    return @[ @(g_result_kinds[i]), g_result_names[i], g_result_targets[i] ];
+}
+
+static void bc_reselect_kept_row(void) {
+    NSArray *kept = g_kept_row;
+    g_kept_row = nil;
+    if (kept == nil || ((uint32_t)g_selected < g_result_count && [bc_row_identity((uint32_t)g_selected) isEqual:kept])) {
+        return;
+    }
+    g_selected = -1;
+    for (uint32_t i = 0; i < g_result_count && g_selected < 0; i++) {
+        if ([bc_row_identity(i) isEqual:kept]) {
+            g_selected = (int32_t)i;
+        }
+    }
 }
 
 void bc_cartridge_event(void) {
@@ -2407,6 +2426,7 @@ int32_t bc_ui_wait_event(
     out_ev->kind = BC_EV_QUIT;
     out_ev->query_len = 0;
     out_ev->row_index = 0;
+    g_kept_row = nil;
     if (atomic_load(&g_should_stop)) {
         return 0;
     }
@@ -2440,6 +2460,9 @@ int32_t bc_ui_wait_event(
             out_ev->row_index = g_ev_q[g_ev_head].row_index;
             g_ev_head = (g_ev_head + 1u) % BC_EV_Q_CAP;
             g_ev_count--;
+            if (out_ev->kind == BC_EV_CARTRIDGE && bc_has_selection()) {
+                g_kept_row = bc_row_identity((uint32_t)g_selected);
+            }
         } else if (g_config_changed_flag) {
             out_ev->kind = BC_EV_CONFIG_CHANGED;
             out_ev->row_index = 0;
@@ -2534,6 +2557,7 @@ void bc_ui_render_results(uint32_t mode_flags) {
         g_page_keys = nil;
         g_page.hidden = YES;
         g_mode_flags = mode_flags;
+        bc_reselect_kept_row();
         if (g_selected >= (int32_t)g_result_count) {
             g_selected = 0;
         }

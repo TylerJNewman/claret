@@ -73,6 +73,15 @@ def jobs(c, tmp, shots, ask):
     time.sleep(1)
     res["quit: Return closes the stuck app"] = not running("Stucktest")
 
+    c.do("open", wait=1.6)
+    c.do("news", name="quit", text="1\t0\t/A/Notes.app\tNotes\n2\t0\t/A/Safari.app\tSafari")
+    c.do("type", text="quit")
+    s = c.do("news", name="quit", text="1\t0\t/A/Notes.app\tNotes\n2\t1\t/A/Safari.app\tSafari")
+    res["quit: news of a stuck app does not move the choice"] = names(s) == ["Force Quit Safari", "Quit Notes"] and s["selected"] == 1
+    c.do("news", name="quit", text="1\t1\t/A/Notes.app\tNotes\n2\t1\t/A/Safari.app\tSafari")
+    s = c.key("return")
+    res["quit: Return never force quits an app that was chosen to quit"] = s["visible"] and s["selected"] == -1
+
     c.fresh()
     c.do("news", name="meeting", text=f"ok\n{now + 300}\t{now + 2100}\tDesign review\tme@example.com\t\t\thttps://meet.google.com/abc-defg-hij\n{now + 7200}\t{now + 9000}\tDentist\t\t\t12 High St\t\n")
     s = c.do()
