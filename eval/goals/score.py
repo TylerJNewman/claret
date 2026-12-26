@@ -80,6 +80,13 @@ def jobs(dylib, tmp):
         s = c.do("type", text="search files")
         s = c.key("return")
         res["new: file search opens without knowing the > sign"] = s["query"].startswith(">")
+        c.fresh()
+        s = c.do("type", text="oslo plan")
+        i = next((i for i, r in enumerate(s["rows"]) if r["name"] == "Oslo Plan.txt"), None)
+        s = c.do("send_click", row=i, x=60, right=True) if i is not None else {"rows": []}
+        i = next((i for i, r in enumerate(s["rows"]) if r["target"] == "act:reveal"), None)
+        s = c.do("send_click", row=i, x=60) if i is not None else {"did": []}
+        res["new: right-clicking a file can show it in Finder"] = any(d.startswith("reveal_path") and "Oslo Plan" in d for d in s["did"])
         s = c.fresh()
         res["new: VoiceOver can read each row and press it"] = bool(s["ax"]) and all(a["element"] and a["label"] and a["role"] in ("AXButton", "AXRow", "AXCell", "AXMenuItem") for a in s["ax"])
         c.fresh()

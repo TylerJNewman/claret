@@ -95,7 +95,14 @@ static void p_do(NSDictionary *c) {
         NSEvent *e = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:[r convertPoint:NSMakePoint(60, 20) toView:nil] modifierFlags:0
             timestamp:0 windowNumber:g_panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
         [r mouseDown:e];
-    } else if ([op isEqual:@"shot"]) p_shot(c[@"path"]);
+    } else if ([op isEqual:@"send_click"]) {
+        ClaretRowView *r = g_row_views[[c[@"row"] unsignedIntegerValue]];
+        [g_panel sendEvent:[NSEvent mouseEventWithType:[c[@"right"] boolValue] ? NSEventTypeRightMouseDown : NSEventTypeLeftMouseDown
+            location:[r convertPoint:NSMakePoint([c[@"x"] doubleValue], 20) toView:nil] modifierFlags:[c[@"mods"] unsignedIntegerValue]
+            timestamp:0 windowNumber:g_panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]];
+    } else if ([op isEqual:@"ax_menu"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformShowMenu];
+    else if ([op isEqual:@"ax_press"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformPress];
+    else if ([op isEqual:@"shot"]) p_shot(c[@"path"]);
 }
 static dispatch_source_t p_src;
 static void p_listen(void) {

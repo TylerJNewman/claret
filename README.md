@@ -122,7 +122,7 @@ cmd	Sleep Display	shell	pmset displaysleepnow
 | `>` | Search files |
 | `~/` or `/` | Browse folders live, scrolling past the first eight |
 | `Tab` / `Shift+Tab` | Go into a folder, or back up |
-| `Cmd+K` | List everything you can do with the selected row |
+| `Cmd+K` or right-click | List everything you can do with the selected row |
 | `Cmd+Y` | Quick Look preview |
 | `Cmd+Return` or `Cmd+Shift+O` | Reveal in Finder |
 | `Cmd+C` | Copy the file or folder itself |
