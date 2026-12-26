@@ -1,0 +1,43 @@
+namespace claret
+
+priv fn ask_rows_for(q: str) -> (Vec<CartridgeRow>, Vec<CartridgeRow>) {
+    let deck = make_deck(["ask"])
+    deck.news.insert("ask", "codex\tCodex\n")
+    deck.query = q.clone()
+    ask_cartridge(mut deck)
+    (deck.first, deck.last)
+}
+
+test "ask offers each tool that is installed, then Google" {
+    let rows = ask_rows_for("Ask why is the sky blue")
+    assert rows.0.len() == 2u64
+    assert rows.0[0].name == "Ask Codex"
+    assert rows.0[0].detail == "why is the sky blue"
+    assert rows.0[0].target == "page:ask:codex why is the sky blue"
+    assert rows.0[1].name == "Search Google"
+    assert ask_rows_for("why is the sky blue?").1.len() == 2u64
+}
+
+test "searches escape what was typed" {
+    assert ask_rows_for("google c++ & rust").0[0].target == "open:https://www.google.com/search?q=c%2B%2B%20%26%20rust"
+    assert ask_rows_for("github blood lang").0[0].target == "open:https://github.com/search?q=blood%20lang"
+    assert ask_rows_for("google é").0[0].target.ends_with("q=%C3%A9")
+}
+
+test "ask stays out of ordinary searches" {
+    for q in ["ask", "ask ", "asker x", "google", "github", "why?", "notes", ""] {
+        let rows = ask_rows_for(q)
+        assert rows.0.is_empty()
+    }
+    assert ask_rows_for("why?").1.is_empty()
+}
+
+test "a cartridge request keeps colons that were typed" {
+    let act = cartridge_action_of("page:ask:codex what is 10:30 in Tokyo")
+    if act is .Some(ItemAction.OpenPage { id, request }) {
+        assert id == "ask"
+        assert request == "codex what is 10:30 in Tokyo"
+    } else {
+        assert false
+    }
+}

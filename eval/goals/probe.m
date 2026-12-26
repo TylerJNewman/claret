@@ -9,6 +9,7 @@ static OSStatus probe_register_hotkey(UInt32 c, UInt32 m, EventHotKeyID i, Event
 #import <AppKit/AppKit.h>
 #define NSHomeDirectory() (@(getenv("HOME")))
 #include "../../blood/mac/bc_panel.m"
+#include "../../blood/mac/bc_cartridge.h"
 #undef bc_ui_api
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -45,6 +46,8 @@ static void p_text(NSView *v, NSMutableArray *out) {
         NSTextField *t = (NSTextField *)v;
         NSString *s = t.stringValue.length ? t.stringValue : (t.placeholderAttributedString.string ?: t.placeholderString);
         if (s.length) [out addObject:s];
+    } else if ([v isKindOfClass:NSTextView.class] && ((NSTextView *)v).string.length) {
+        [out addObject:((NSTextView *)v).string];
     } else if ([v isKindOfClass:NSButton.class]) {
         [out addObject:((NSButton *)v).title ?: @""];
     }
@@ -100,7 +103,8 @@ static void p_do(NSDictionary *c) {
         [g_panel sendEvent:[NSEvent mouseEventWithType:[c[@"right"] boolValue] ? NSEventTypeRightMouseDown : NSEventTypeLeftMouseDown
             location:[r convertPoint:NSMakePoint([c[@"x"] doubleValue], 20) toView:nil] modifierFlags:[c[@"mods"] unsignedIntegerValue]
             timestamp:0 windowNumber:g_panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]];
-    } else if ([op isEqual:@"ax_menu"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformShowMenu];
+    } else if ([op isEqual:@"news"]) bc_cartridge_news([c[@"name"] UTF8String], c[@"text"]);
+    else if ([op isEqual:@"ax_menu"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformShowMenu];
     else if ([op isEqual:@"ax_press"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformPress];
     else if ([op isEqual:@"shot"]) p_shot(c[@"path"]);
 }

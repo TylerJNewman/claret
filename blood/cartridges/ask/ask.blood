@@ -1,0 +1,64 @@
+namespace claret
+
+priv fn after_word(text: str, word: str) -> str {
+    let n = word.len()
+    if text.len() <= n || lower_ascii_str(text[0u64..n]) != word || text.byte(n) != 32u8 { return "" }
+    text[n..text.len()].trim().clone()
+}
+
+priv fn web_escape(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len() + 16u64)
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let plain = (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 45u8 || b == 46u8 || b == 95u8 || b == 126u8
+        if plain {
+            out.push_byte(b)
+        } else {
+            out.push_byte(37u8)
+            out.push_byte(web_hex(b >> 4u8))
+            out.push_byte(web_hex(b & 15u8))
+        }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn web_hex(n: u8) -> u8 {
+    if n < 10u8 { 48u8 + n } else { 55u8 + n }
+}
+
+priv fn google_row(words: str) -> CartridgeRow {
+    CartridgeRow { name: "Search Google", detail: words.clone(), icon: "magnifyingglass", keys: "Return to search the web", target: "open:https://www.google.com/search?q=${web_escape(words)}" }
+}
+
+priv fn github_row(words: str) -> CartridgeRow {
+    CartridgeRow { name: "Search GitHub", detail: words.clone(), icon: "chevron.left.forwardslash.chevron.right", keys: "Return to search GitHub", target: "open:https://github.com/search?q=${web_escape(words)}" }
+}
+
+priv fn ask_rows(news: str, question: str) -> Vec<CartridgeRow> {
+    let out = Vec.new<CartridgeRow>()
+    for line in news.lines() {
+        let tool = line.split("\t")
+        if tool.len() == 2u64 {
+            out.push(CartridgeRow { name: "Ask ${tool[1]}", detail: question.clone(), icon: "sparkles", keys: "Return to ask", target: "page:ask:${tool[0]} ${question}" })
+        }
+    }
+    out.push(google_row(question))
+    out
+}
+
+pub fn ask_cartridge(mut deck: Deck) {
+    if !cartridge_is_on(mut deck, "ask", "Ask and Search", "Type ask, google or github") { return }
+    let text = deck.query.trim().clone()
+    let question = after_word(text, "ask")
+    let web = after_word(text, "google")
+    let code = after_word(text, "github")
+    if !question.is_empty() {
+        deck.first = ask_rows(cartridge_news(deck, "ask"), question)
+    } else if !web.is_empty() {
+        deck.first.push(google_row(web))
+    } else if !code.is_empty() {
+        deck.first.push(github_row(code))
+    } else if text.ends_with("?") && text.contains(" ") {
+        deck.last = ask_rows(cartridge_news(deck, "ask"), text)
+    }
+}

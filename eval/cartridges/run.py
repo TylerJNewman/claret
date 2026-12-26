@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import argparse, json, math, shutil, sys, tempfile
+import argparse, json, math, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -17,9 +17,125 @@ def calculator(c, cases):
     return out
 
 
+STUCK = """
+#import <AppKit/AppKit.h>
+int main(void) {
+    [NSApplication sharedApplication];
+    NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
+    [NSApp finishLaunching];
+    NSDate *end = [NSDate dateWithTimeIntervalSinceNow:1];
+    for (NSEvent *e; (e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:end inMode:NSDefaultRunLoopMode dequeue:YES]);) [NSApp sendEvent:e];
+    sleep(50);
+}
+"""
+
+
+def stuck_app(tmp):
+    exe = tmp / "Stucktest.app/Contents/MacOS/Stucktest"
+    exe.parent.mkdir(parents=True)
+    (tmp / "stuck.m").write_text(STUCK)
+    subprocess.run(["clang", "-fobjc-arc", "-framework", "AppKit", str(tmp / "stuck.m"), "-o", str(exe)], check=True)
+    (exe.parents[1] / "Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.claret.stuck</string><key>CFBundleExecutable</key><string>Stucktest</string><key>CFBundleName</key><string>Stucktest</string></dict></plist>')
+    subprocess.run(["open", "-g", str(exe.parents[2])], check=True)
+    time.sleep(3)
+
+
+def running(name):
+    return subprocess.run(["pgrep", "-x", name], capture_output=True).returncode == 0
+
+
+def names(s):
+    return [r["name"] for r in s["rows"] if r["kind"] == 4]
+
+
+def jobs(c, tmp, shots, ask):
+    res = {}
+
+    def shot(name):
+        if shots:
+            c.do("shot", path=str((shots / f"{name}.png").resolve()))
+
+    now = int(time.time())
+    c.fresh()
+    s = c.do("type", text="18% tip on 62.50")
+    shot("calculator")
+    s = c.key("return")
+    res["calculator: Return copies the answer"] = s["did"] == ["copy_text:11.25"] and not s["visible"]
+
+    c.do("open", wait=1.6)
+    s = c.do("type", text="quit stuckt")
+    shot("quit")
+    res["quit: a stuck app is marked"] = names(s) == ["Force Quit Stucktest"] and "Not responding" in s["text"]
+    s = c.do("type", text="")
+    res["quit: a stuck app is offered as soon as Claret opens"] = names(s) == ["Force Quit Stucktest"] and s["rows"][0]["kind"] == 0
+    c.do("type", text="quit stuckt")
+    c.key("return")
+    time.sleep(1)
+    res["quit: Return closes the stuck app"] = not running("Stucktest")
+
+    c.fresh()
+    c.do("news", name="meeting", text=f"ok\n{now + 300}\t{now + 2100}\tDesign review\tme@example.com\t\t\thttps://meet.google.com/abc-defg-hij\n{now + 7200}\t{now + 9000}\tDentist\t\t\t12 High St\t\n")
+    s = c.do()
+    shot("meeting-soon")
+    res["meeting: one that starts soon shows on the opening list, below the apps"] = names(s) == ["Design review"] and s["rows"][0]["kind"] == 0
+    s = c.do("type", text="meeting")
+    shot("meeting")
+    res["meeting: typing meeting lists what is next"] = names(s) == ["Design review", "Dentist"]
+    s = c.key("return")
+    res["meeting: Return joins the call"] = s["did"] == ["open_url:https://meet.google.com/abc-defg-hij?authuser=me@example.com"]
+
+    c.fresh()
+    s = c.do("type", text="google blood language")
+    s = c.key("return")
+    res["search: Return searches Google"] = s["did"] == ["open_url:https://www.google.com/search?q=blood%20language"]
+    if ask:
+        c.fresh()
+        s = c.do("type", text="ask what is the capital of Australia")
+        shot("ask")
+        res["ask: installed tools are offered"] = names(s)[0].startswith("Ask ") and names(s)[-1] == "Search Google"
+        s = c.key("return")
+        shot("ask-working")
+        began = time.time()
+        while time.time() - began < 30 and not any("Canberra" in t for t in s["text"]):
+            s = c.do(wait=0.3)
+        shot("ask-answer")
+        res["ask: the answer shows in Claret"] = any("Canberra" in t for t in s["text"])
+        res["ask: seconds to answer"] = round(time.time() - began, 1)
+        s = c.key("esc")
+        res["ask: Esc goes back to the question"] = s["query"] == "ask what is the capital of Australia"
+
+    c.fresh()
+    s = c.do("type", text="cartridges")
+    s = c.key("return")
+    shot("cartridges")
+    res["list: every cartridge can be turned on or off"] = len(names(s)) == 4
+    config = tmp / "home/.config/claret/config.tsv"
+    s = c.key("return")
+    off = config.read_text()
+    c.key("return")
+    res["list: Return turns one off and on again, and it is saved"] = "cartridges\tmeeting,quit,ask\n" in off and "cartridges\tmeeting,quit,ask,calculator\n" in config.read_text()
+    return res
+
+
+def off_job(dylib, tmp):
+    make_home(tmp / "off", [["Documents/Notes.txt", 1]])
+    c = Claret(dylib, tmp / "off", "hotkey\tnone\n")
+    try:
+        seen = []
+        for q in ["", "12*7", "quit", "meeting", "ask why", "google x"]:
+            c.fresh()
+            seen += names(c.do("type", text=q)) if q else names(c.do())
+        return {"off: nothing shows until a cartridge is turned on": seen == []}
+    finally:
+        c.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--held", action="store_true")
+    ap.add_argument("--jobs", action="store_true")
+    ap.add_argument("--ask", action="store_true")
+    ap.add_argument("--shots", type=Path)
     a = ap.parse_args()
     want = "held" if a.held else "dev"
     cases = [(line.split("\t") + [""])[:3] for line in (HERE / "calculator.tsv").read_text().splitlines()]
@@ -27,6 +143,19 @@ def main():
     tmp = Path(tempfile.mkdtemp(prefix="claret-cart", dir="/private/tmp"))
     try:
         build_probe(tmp / "probe.dylib")
+        if a.jobs:
+            if a.shots:
+                a.shots.mkdir(parents=True, exist_ok=True)
+            stuck_app(tmp)
+            make_home(tmp / "home", [["Documents/Notes.txt", 1]])
+            c = Claret(tmp / "probe.dylib", tmp / "home", "hotkey\tnone\ncartridges\tcalculator,meeting,quit,ask\n")
+            try:
+                res = jobs(c, tmp, a.shots, a.ask)
+            finally:
+                c.close()
+            res |= off_job(tmp / "probe.dylib", tmp)
+            print(json.dumps(res, indent=1, ensure_ascii=False))
+            return
         make_home(tmp / "home", [["Documents/2026-12-26 Notes.txt", 1], ["Documents/Report 12-26.txt", 2]])
         c = Claret(tmp / "probe.dylib", tmp / "home", "hotkey\tnone\ncartridges\tcalculator\n")
         try:
