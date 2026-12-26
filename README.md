@@ -118,6 +118,7 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 
 - **Calculator**: type `18% tip on 62.50`, `20% off 80`, `5 km in miles` or `sqrt 2`. Press `Return` to copy the answer.
 - **Ask and Search**: type `ask`, then a question. Claret passes it to the Codex command on your Mac, signed in as you, and shows the answer. `google` and `github` search those sites. Your question goes to the service you pick.
+- **Search Inside Documents**: type `inside` and a few words to find PDF, Word, PowerPoint, Excel, OpenDocument, RTF and EPUB files by what they say. `markdown` and a few words copies one as Markdown. It needs [anydoc](https://github.com/bangedorrunt/bloody-anydoc) in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. Claret keeps the text of your 5,000 newest documents in `~/.local/state/claret/documents`, on this Mac only, and deletes it when you turn this off. Scanned PDFs are found by name only.
 - **Next Meeting**: type `meeting` to see what is next and join the call. A meeting that is about to start also shows when you open Claret. It asks for access to your calendar when you turn it on.
 - **Quit a Stuck App**: type `quit` to close an app. If it is still open a few seconds later, Claret offers to force quit it. `force quit` and the app's name does it right away. Add a name, like `quit raycast`, to find apps that run in the background. It needs no permission.
 

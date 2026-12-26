@@ -669,6 +669,9 @@ static NSString *bc_row_detail(uint32_t i) {
     if ((g_mode_flags & BC_MODE_BROWSING) != 0u) {
         return @"";
     }
+    if (g_result_details[i].length > 0) {
+        return g_result_details[i];
+    }
     NSString *path = bc_display_parent_path(g_result_targets[i]);
     return g_result_dates[i] != nil
         ? [NSString stringWithFormat:@"%@  ·  %@", path, g_result_dates[i]]

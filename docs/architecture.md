@@ -26,6 +26,7 @@ Each concern has one named place. Do not braid concerns across layers.
 | Config | `~/.config/claret/config.tsv` | User (`ensure_config_file` creates template once) | `Config`, `walk_sig`, hotkey/theme | Max 32 folders, 64 skips, 256 commands; `resume_secs` `0..3600` |
 | Frecency | `~/.local/state/claret/frecency.tsv` | Exclusive `flock` + `bc_write_file_atomic` (`F_FULLFSYNC` + `rename`) or `record_frecency` | `BoostLookup`, `Entry.frecency_boost` | Rejects bytes `< 32` or `127`, duplicate IDs, zero counts; 16 MiB read bound |
 | Query history | `~/.local/state/claret/query_history.tsv` | `bc_ui_record_usage_async` (`bc_write_file_atomic`) | `QueryHistEntry` exact/prefix boost map | 500-row LRU cap, 128-byte normalized query, 4 MiB read bound |
+| Document text | `~/.local/state/claret/documents/` | `cartridges/documents/documents.m` via `bc_write_file_atomic`, one file per document | `inside` and `markdown` results | Rebuilt from `files.bin` and `anydoc`; newest 5,000 documents, 2 MiB of text each, `0600`; deleted when the cartridge is turned off |
 | File snapshot | `~/.local/state/claret/files.bin` | `bc_walker.m` via `bc_write_file_atomic` | `FileIndex` | `BCFI` v2 gated by `walk_sig`, `O_NOFOLLOW_ANY`, `0600` |
 
 ## Standing rules
@@ -40,7 +41,7 @@ Each concern has one named place. Do not braid concerns across layers.
 
 ## Cartridges
 
-A cartridge is a folder with one pure function, `<name>_cartridge(mut deck)`, and one line in `plug_in_cartridges`. It reads `deck.query`, `deck.now` and its own `cartridge_news`, and adds rows to `deck.first` or `deck.last`. A row's target is `copy:`, `open:`, `query:`, `run:<name>:<request>` or `page:<name>:<request>`. A cartridge that needs macOS adds a `.m` file that registers itself, gets requests through `start`, and answers with `bc_cartridge_news` or `bc_page_put`. An empty request means the panel opened, and `on` and `off` mean it was just switched, so `on` is the only time to ask for a permission.
+A cartridge is a folder with one pure function, `<name>_cartridge(mut deck)`, and one line in `plug_in_cartridges`. It reads `deck.query`, `deck.now` and its own `cartridge_news`, and adds rows to `deck.first` or `deck.last`. A row's target is `copy:`, `open:`, `query:`, `run:<name>:<request>` or `page:<name>:<request>`. A row whose target is a path is a file row, with everything files can do. A cartridge whose native side needs to know what was typed calls `ask_cartridge_for`, which sends a request once each time it changes. A cartridge that needs macOS adds a `.m` file that registers itself, gets requests through `start`, and answers with `bc_cartridge_news` or `bc_page_put`. An empty request means the panel opened, and `on` and `off` mean it was just switched, so `on` is the only time to ask for a permission.
 
 - A cartridge never names another cartridge, and Claret names a cartridge only in that one line.
 - Cartridge rows carry no id, so what they show is never saved in usage or search history.

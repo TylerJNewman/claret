@@ -11,6 +11,7 @@ static OSStatus probe_register_hotkey(UInt32 c, UInt32 m, EventHotKeyID i, Event
 #include "../../blood/mac/bc_panel.m"
 #include "../../blood/mac/bc_cartridge.h"
 #undef bc_ui_api
+#include <objc/runtime.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 
@@ -68,7 +69,7 @@ static NSDictionary *p_state(void) {
     NSArray *log = [p_log copy];
     [p_log removeAllObjects];
     return @{@"visible": @(g_panel.isVisible), @"query": g_search_field.stringValue ?: @"", @"selected": @(g_selected), @"rows": rows,
-             @"text": text, @"ax": ax, @"did": log, @"hotkey": g_hotkey_label ?: @"", @"stopping": @(atomic_load(&g_should_stop) != 0),
+             @"text": text, @"pasteboard": [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString] ?: @"", @"ax": ax, @"did": log, @"hotkey": g_hotkey_label ?: @"", @"stopping": @(atomic_load(&g_should_stop) != 0),
              @"open_ms": @(p_open_ms), @"type_ms": @(p_type_ms)};
 }
 static void p_key(unsigned short code, NSEventModifierFlags f, NSString *ch) {
@@ -141,7 +142,13 @@ static void p_listen(void) {
     });
     dispatch_resume(p_src);
 }
+static NSPasteboard *p_board(id self, SEL _cmd) {
+    (void)self; (void)_cmd;
+    return [NSPasteboard pasteboardWithName:@"claret-probe"];
+}
 static int32_t p_init(uint32_t open) {
+    method_setImplementation(class_getClassMethod(NSPasteboard.class, @selector(generalPasteboard)), (IMP)p_board);
+    [NSPasteboard.generalPasteboard clearContents];
     p_log = [NSMutableArray array];
     p_t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     int32_t rc = bc_ui_init(open);

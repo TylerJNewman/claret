@@ -5,6 +5,7 @@ priv fn plug_in_cartridges(mut deck: Deck) {
     ask_cartridge(mut deck)
     meeting_cartridge(mut deck)
     quit_cartridge(mut deck)
+    documents_cartridge(mut deck)
 }
 
 pub struct CartridgeCard {
@@ -21,10 +22,17 @@ pub struct CartridgeRow {
     target: str,
 }
 
+pub struct CartridgeAsk {
+    id: str,
+    request: str,
+}
+
 pub struct Deck {
     cards: Vec<CartridgeCard>,
     on: Vec<str>,
     news: Map<str, str>,
+    asked: Map<str, str>,
+    asks: Vec<CartridgeAsk>,
     query: str,
     now: u64,
     first: Vec<CartridgeRow>,
@@ -36,6 +44,8 @@ pub fn make_deck(on: Vec<str>) -> Deck {
         cards: Vec.new<CartridgeCard>(),
         on: Vec.new<str>(),
         news: Map.new<str, str>(),
+        asked: Map.new<str, str>(),
+        asks: Vec.new<CartridgeAsk>(),
         query: "",
         now: 0u64,
         first: Vec.new<CartridgeRow>(),
@@ -54,6 +64,7 @@ pub fn set_deck_on(mut deck: Deck, on: Vec<str>) {
             deck.on.push(deck.cards[i].id.clone())
         } else {
             let _ = deck.news.remove(deck.cards[i].id)
+            let _ = deck.asked.remove(deck.cards[i].id)
         }
         i += 1u64
     }
@@ -75,8 +86,15 @@ pub fn cartridge_news(deck: Deck, id: str) -> str {
     deck.news.lookup(id) ?? ""
 }
 
+pub fn ask_cartridge_for(mut deck: Deck, id: str, request: str) {
+    if (deck.asked.lookup(id) ?? "") != request {
+        deck.asked.insert(id.clone(), request.clone())
+        deck.asks.push(CartridgeAsk { id: id.clone(), request: request.clone() })
+    }
+}
+
 priv fn ui_row_of(r: CartridgeRow) -> UiRow {
-    UiRow { kind: 4u8, name: r.name.clone(), target: r.target.clone(), id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: r.detail.clone(), icon: r.icon.clone(), keys: r.keys.clone() }
+    UiRow { kind: if r.target.starts_with("/") { 2u8 } else { 4u8 }, name: r.name.clone(), target: r.target.clone(), id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: r.detail.clone(), icon: r.icon.clone(), keys: r.keys.clone() }
 }
 
 pub fn add_cartridge_rows(mut deck: Deck, query: str, now: u64, mut rows: Vec<UiRow>) {
