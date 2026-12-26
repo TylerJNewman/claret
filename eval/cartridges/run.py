@@ -65,11 +65,17 @@ def jobs(c, tmp, shots, ask):
 
     c.do("open", wait=1.6)
     s = c.do("type", text="quit stuckt")
+    res["quit: a plain quit is offered first"] = names(s) == ["Quit Stucktest"]
+    c.key("return")
+    time.sleep(3.6)
+    c.do("open", wait=1)
+    s = c.do("type", text="quit stuckt")
     shot("quit")
-    res["quit: a stuck app is marked"] = names(s) == ["Force Quit Stucktest"] and "Not responding" in s["text"]
+    res["quit: an app that did not quit can be force quit"] = running("Stucktest") and names(s) == ["Quit Stucktest", "Force Quit Stucktest"] and "Did not quit" in s["text"]
     s = c.do("type", text="")
-    res["quit: a stuck app is offered as soon as Claret opens"] = names(s) == ["Force Quit Stucktest"] and s["rows"][0]["kind"] == 0
+    res["quit: an app that did not quit is offered as soon as Claret opens"] = names(s) == ["Force Quit Stucktest"] and s["rows"][0]["kind"] == 0
     c.do("type", text="quit stuckt")
+    c.key("down")
     c.key("return")
     time.sleep(1)
     res["quit: Return closes the stuck app"] = not running("Stucktest")
@@ -78,10 +84,10 @@ def jobs(c, tmp, shots, ask):
     c.do("news", name="quit", text="1\t0\t/A/Notes.app\tNotes\n2\t0\t/A/Safari.app\tSafari")
     c.do("type", text="quit")
     s = c.do("news", name="quit", text="1\t0\t/A/Notes.app\tNotes\n2\t1\t/A/Safari.app\tSafari")
-    res["quit: news of a stuck app does not move the choice"] = names(s) == ["Force Quit Safari", "Quit Notes"] and s["selected"] == 1
+    res["quit: news of a stuck app does not move the choice"] = names(s) == ["Quit Safari", "Force Quit Safari", "Quit Notes"] and s["selected"] == 2
     c.do("news", name="quit", text="1\t1\t/A/Notes.app\tNotes\n2\t1\t/A/Safari.app\tSafari")
     s = c.key("return")
-    res["quit: Return never force quits an app that was chosen to quit"] = s["visible"] and s["selected"] == -1
+    res["quit: Return never force quits an app that was chosen to quit"] = s["did"] == ["cartridge:quit 1 /A/Notes.app"]
 
     c.do("open", wait=1.6)
     c.do("news", name="quit", text="1\t0\t/A/Notes.app\tNotes\n2\t0\t/A/Safari.app\tSafari")
@@ -130,6 +136,13 @@ def jobs(c, tmp, shots, ask):
     off = config.read_text()
     c.key("return")
     res["list: Return turns one off and on again, and it is saved"] = "cartridges\tmeeting,quit,ask\n" in off and "cartridges\tmeeting,quit,ask,calculator\n" in config.read_text()
+    for name in ["down", "down", "down", "return"]:
+        s = c.key(name)
+    quit_off = "cartridges\tmeeting,ask,calculator\n" in config.read_text()
+    c.key("return")
+    c.fresh()
+    s = c.do("type", text="quit ")
+    res["list: turning Quit off and on again still lists open apps"] = quit_off and any(n.startswith("Quit ") for n in names(s))
     return res
 
 
