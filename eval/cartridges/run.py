@@ -141,7 +141,12 @@ def off_job(dylib, tmp):
         for q in ["", "12*7", "quit", "meeting", "ask why", "google x"]:
             c.fresh()
             seen += names(c.do("type", text=q)) if q else names(c.do())
-        return {"off: nothing shows until a cartridge is turned on": seen == []}
+        c.fresh()
+        (tmp / "off/.config/claret/config.tsv").write_text("hotkey\tnone\ncartridges\tquit\n")
+        time.sleep(1)
+        s = c.do("type", text="quit ", wait=0.5)
+        return {"off: nothing shows until a cartridge is turned on": seen == [],
+                "settings file: a cartridge turned on there works right away": any(n.startswith("Quit ") for n in names(s))}
     finally:
         c.close()
 
