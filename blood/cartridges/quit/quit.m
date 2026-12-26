@@ -11,15 +11,74 @@ static BOOL quit_stayed(NSRunningApplication *app) {
     return ago >= QUIT_WAIT_SECS && ago < QUIT_OFFER_SECS;
 }
 
+static BOOL quit_in_background(NSRunningApplication *app) {
+    return app.activationPolicy != NSApplicationActivationPolicyRegular;
+}
+
+static BOOL quit_can_list(NSRunningApplication *app) {
+    NSString *path = app.bundleURL.path, *id = app.bundleIdentifier;
+    if (path == nil || app.localizedName == nil || app.processIdentifier == getpid() || [id isEqualToString:@"com.apple.finder"]) {
+        return NO;
+    }
+    if (!quit_in_background(app)) {
+        return YES;
+    }
+    return [path hasSuffix:@".app"] && ![path containsString:@".app/"] && ![path hasPrefix:@"/System/"] && id != nil && ![id hasPrefix:@"com.apple."];
+}
+
+static NSString *quit_name(NSRunningApplication *app) {
+    NSMutableCharacterSet *odd = [NSMutableCharacterSet whitespaceAndNewlineCharacterSet];
+    [odd formUnionWithCharacterSet:NSCharacterSet.controlCharacterSet];
+    return [[app.localizedName stringByTrimmingCharactersInSet:odd] stringByReplacingOccurrencesOfString:@"\t" withString:@" "];
+}
+
+static NSString *quit_opened(NSRunningApplication *app) {
+    NSDate *at = app.launchDate;
+    if (at == nil) {
+        return @"";
+    }
+    BOOL today = [[NSCalendar currentCalendar] isDateInToday:at];
+    return [NSDateFormatter localizedStringFromDate:at dateStyle:today ? NSDateFormatterNoStyle : NSDateFormatterMediumStyle timeStyle:NSDateFormatterMediumStyle];
+}
+
 static int32_t quit_look(void) {
-    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    NSMutableArray<NSRunningApplication *> *apps = [NSMutableArray array];
+    NSCountedSet<NSString *> *names = [NSCountedSet set];
     for (NSRunningApplication *app in [NSWorkspace sharedWorkspace].runningApplications) {
-        if (app.activationPolicy == NSApplicationActivationPolicyRegular && app.bundleURL != nil && app.localizedName != nil && app.processIdentifier != getpid() && ![app.bundleIdentifier isEqualToString:@"com.apple.finder"]) {
-            [lines addObject:[NSString stringWithFormat:@"%d\t%d\t%@\t%@", app.processIdentifier, quit_stayed(app), app.bundleURL.path, app.localizedName]];
+        if (quit_can_list(app)) {
+            [apps addObject:app];
+            [names addObject:quit_name(app)];
         }
+    }
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    for (NSRunningApplication *app in apps) {
+        NSString *name = quit_name(app);
+        [lines addObject:[NSString stringWithFormat:@"%d\t%d\t%d\t%@\t%@\t%@", app.processIdentifier, quit_stayed(app), quit_in_background(app), [names countForObject:name] > 1 ? quit_opened(app) : @"", app.bundleURL.path, name]];
     }
     bc_cartridge_news("quit", [lines componentsJoinedByString:@"\n"]);
     return 0;
+}
+
+static void quit_watch(BOOL on) {
+    static NSArray *watching = nil;
+    NSNotificationCenter *center = [NSWorkspace sharedWorkspace].notificationCenter;
+    if (on == (watching != nil)) {
+        return;
+    }
+    for (id one in watching) {
+        [center removeObserver:one];
+    }
+    watching = nil;
+    if (on) {
+        void (^look)(NSNotification *) = ^(NSNotification *note) {
+            (void)note;
+            quit_look();
+        };
+        watching = @[
+            [center addObserverForName:NSWorkspaceDidLaunchApplicationNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:look],
+            [center addObserverForName:NSWorkspaceDidTerminateApplicationNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:look],
+        ];
+    }
 }
 
 static void quit_ask(NSRunningApplication *app) {
@@ -41,7 +100,12 @@ static void quit_ask(NSRunningApplication *app) {
 }
 
 static int32_t quit_start(NSString *request) {
+    if ([request isEqualToString:@"off"]) {
+        quit_watch(NO);
+        return 0;
+    }
     if (request.length == 0 || [request isEqualToString:@"on"]) {
+        quit_watch(YES);
         return quit_look();
     }
     NSArray<NSString *> *parts = [request componentsSeparatedByString:@" "];
@@ -55,7 +119,7 @@ static int32_t quit_start(NSString *request) {
     }
     BOOL force = [parts[0] isEqualToString:@"force"];
     uint64_t gen = ++g_launch_gen;
-    NSString *still = [NSString stringWithFormat:@"%@ is still open.", app.localizedName];
+    NSString *still = [NSString stringWithFormat:@"%@ is still open.", quit_name(app)];
     if (!force) {
         quit_ask(app);
     }

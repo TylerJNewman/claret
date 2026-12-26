@@ -30,18 +30,33 @@ int main(void) {
 """
 
 
-def stuck_app(tmp):
-    exe = tmp / "Stucktest.app/Contents/MacOS/Stucktest"
+BACK = """
+#import <AppKit/AppKit.h>
+int main(void) {
+    [NSApplication sharedApplication];
+    NSApp.activationPolicy = NSApplicationActivationPolicyAccessory;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ exit(0); });
+    [NSApp run];
+}
+"""
+
+
+def test_app(tmp, name, code):
+    exe = tmp / f"{name}.app/Contents/MacOS/{name}"
     exe.parent.mkdir(parents=True)
-    (tmp / "stuck.m").write_text(STUCK)
-    subprocess.run(["clang", "-fobjc-arc", "-framework", "AppKit", str(tmp / "stuck.m"), "-o", str(exe)], check=True)
-    (exe.parents[1] / "Info.plist").write_text('<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.claret.stuck</string><key>CFBundleExecutable</key><string>Stucktest</string><key>CFBundleName</key><string>Stucktest</string></dict></plist>')
-    subprocess.run(["open", "-g", str(exe.parents[2])], check=True)
+    (tmp / f"{name}.m").write_text(code)
+    subprocess.run(["clang", "-fobjc-arc", "-framework", "AppKit", str(tmp / f"{name}.m"), "-o", str(exe)], check=True)
+    (exe.parents[1] / "Info.plist").write_text(f'<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>test.claret.{name.lower()}</string><key>CFBundleExecutable</key><string>{name}</string><key>CFBundleName</key><string>{name}</string></dict></plist>')
+    return exe.parents[2]
+
+
+def stuck_app(tmp):
+    subprocess.run(["open", "-g", str(test_app(tmp, "Stucktest", STUCK))], check=True)
     time.sleep(3)
 
 
 def running(name):
-    return subprocess.run(["pgrep", "-x", name], capture_output=True).returncode == 0
+    return len(subprocess.run(["pgrep", "-x", name], capture_output=True).stdout.split())
 
 
 def names(s):
@@ -71,28 +86,46 @@ def jobs(c, tmp, shots, ask):
     c.do("open", wait=1)
     s = c.do("type", text="quit stuckt")
     shot("quit")
-    res["quit: an app that did not quit can be force quit"] = running("Stucktest") and names(s) == ["Quit Stucktest", "Force Quit Stucktest"] and "Did not quit" in s["text"]
+    res["quit: an app that did not quit can be force quit"] = running("Stucktest") == 1 and names(s) == ["Quit Stucktest", "Force Quit Stucktest"] and "Did not quit" in s["text"]
     s = c.do("type", text="")
     res["quit: an app that did not quit is offered as soon as Claret opens"] = names(s) == ["Force Quit Stucktest"] and s["rows"][0]["kind"] == 0
     c.do("type", text="quit stuckt")
     c.key("down")
     c.key("return")
     time.sleep(1)
-    res["quit: Return closes the stuck app"] = not running("Stucktest")
+    res["quit: Return closes the stuck app"] = running("Stucktest") == 0
+
+    back = test_app(tmp, "Backtest", BACK)
+    c.do("open", wait=1)
+    c.do("type", text="quit backt")
+    for _ in range(2):
+        subprocess.run(["open", "-g", "-n", str(back)], check=True)
+        time.sleep(1.5)
+    s = c.do("open", wait=1)
+    s = c.do("type", text="quit backt")
+    shot("quit-background")
+    res["quit: two copies of a background app are listed when named"] = names(s) == ["Quit Backtest"] * 2 and len({x for x in s["text"] if x.startswith("In background  ·  Opened ")}) == 2
+    s = c.do("type", text="quit ")
+    res["quit: background apps stay out of the plain list"] = "Quit Backtest" not in names(s) and len(names(s)) > 0
+    c.do("type", text="quit backt")
+    c.key("return")
+    time.sleep(1.5)
+    res["quit: Return quits only the copy that was chosen"] = running("Backtest") == 1
+    subprocess.run(["pkill", "-x", "Backtest"])
 
     c.do("open", wait=1.6)
-    c.do("news", name="quit", text="1\t0\t/A/Notes.app\tNotes\n2\t0\t/A/Safari.app\tSafari")
+    c.do("news", name="quit", text="1\t0\t0\t\t/A/Notes.app\tNotes\n2\t0\t0\t\t/A/Safari.app\tSafari")
     c.do("type", text="quit")
-    s = c.do("news", name="quit", text="1\t0\t/A/Notes.app\tNotes\n2\t1\t/A/Safari.app\tSafari")
+    s = c.do("news", name="quit", text="1\t0\t0\t\t/A/Notes.app\tNotes\n2\t1\t0\t\t/A/Safari.app\tSafari")
     res["quit: news of a stuck app does not move the choice"] = names(s) == ["Quit Safari", "Force Quit Safari", "Quit Notes"] and s["selected"] == 2
-    c.do("news", name="quit", text="1\t1\t/A/Notes.app\tNotes\n2\t1\t/A/Safari.app\tSafari")
+    c.do("news", name="quit", text="1\t1\t0\t\t/A/Notes.app\tNotes\n2\t1\t0\t\t/A/Safari.app\tSafari")
     s = c.key("return")
     res["quit: Return never force quits an app that was chosen to quit"] = s["did"] == ["cartridge:quit 1 /A/Notes.app"]
 
     c.do("open", wait=1.6)
-    c.do("news", name="quit", text="1\t0\t/A/Notes.app\tNotes\n2\t0\t/A/Safari.app\tSafari")
+    c.do("news", name="quit", text="1\t0\t0\t\t/A/Notes.app\tNotes\n2\t0\t0\t\t/A/Safari.app\tSafari")
     c.do("type", text="quit")
-    s = c.do("news_then_return", name="quit", text="1\t0\t/A/Notes.app\tNotes\n2\t1\t/A/Safari.app\tSafari")
+    s = c.do("news_then_return", name="quit", text="1\t0\t0\t\t/A/Notes.app\tNotes\n2\t1\t0\t\t/A/Safari.app\tSafari")
     res["quit: Return at the same moment as news acts on the row that was showing"] = s["did"] == ["cartridge:quit 1 /A/Notes.app"]
 
     c.fresh()
