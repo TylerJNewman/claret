@@ -59,6 +59,7 @@ def jobs(c, tmp, shots, ask):
     c.fresh()
     s = c.do("type", text="18% tip on 62.50")
     shot("calculator")
+    res["calculator: VoiceOver reads the answer and the sum"] = "11.25, 18% of 62.50" in [a["label"] for a in s["ax"]]
     s = c.key("return")
     res["calculator: Return copies the answer"] = s["did"] == ["copy_text:11.25"] and not s["visible"]
 
