@@ -1,4 +1,5 @@
 #import "mac/bc_cartridge.h"
+#include <sys/sysctl.h>
 
 static const double QUIT_WAIT_SECS = 3.0;
 static const double QUIT_OFFER_SECS = 120.0;
@@ -33,10 +34,13 @@ static NSString *quit_name(NSRunningApplication *app) {
 }
 
 static NSString *quit_opened(NSRunningApplication *app) {
-    NSDate *at = app.launchDate;
-    if (at == nil) {
+    struct kinfo_proc info = {0};
+    size_t size = sizeof info;
+    int ask[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, app.processIdentifier};
+    if (sysctl(ask, 4, &info, &size, NULL, 0) != 0 || size == 0) {
         return @"";
     }
+    NSDate *at = [NSDate dateWithTimeIntervalSince1970:info.kp_proc.p_starttime.tv_sec];
     BOOL today = [[NSCalendar currentCalendar] isDateInToday:at];
     return [NSDateFormatter localizedStringFromDate:at dateStyle:today ? NSDateFormatterNoStyle : NSDateFormatterMediumStyle timeStyle:NSDateFormatterMediumStyle];
 }
@@ -59,25 +63,29 @@ static int32_t quit_look(void) {
     return 0;
 }
 
+@interface QuitWatch : NSObject
+@end
+
+@implementation QuitWatch
+- (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
+    (void)path, (void)object, (void)change, (void)context;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        quit_look();
+    });
+}
+@end
+
 static void quit_watch(BOOL on) {
-    static NSArray *watching = nil;
-    NSNotificationCenter *center = [NSWorkspace sharedWorkspace].notificationCenter;
+    static QuitWatch *watching = nil;
     if (on == (watching != nil)) {
         return;
     }
-    for (id one in watching) {
-        [center removeObserver:one];
-    }
-    watching = nil;
     if (on) {
-        void (^look)(NSNotification *) = ^(NSNotification *note) {
-            (void)note;
-            quit_look();
-        };
-        watching = @[
-            [center addObserverForName:NSWorkspaceDidLaunchApplicationNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:look],
-            [center addObserverForName:NSWorkspaceDidTerminateApplicationNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:look],
-        ];
+        watching = [QuitWatch new];
+        [[NSWorkspace sharedWorkspace] addObserver:watching forKeyPath:@"runningApplications" options:0 context:NULL];
+    } else {
+        [[NSWorkspace sharedWorkspace] removeObserver:watching forKeyPath:@"runningApplications"];
+        watching = nil;
     }
 }
 
