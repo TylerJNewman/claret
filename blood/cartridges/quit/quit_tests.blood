@@ -8,14 +8,16 @@ priv fn quit_rows_for(q: str) -> (Vec<CartridgeRow>, Vec<CartridgeRow>) {
     (deck.first, deck.last)
 }
 
-test "quit lists open apps with the stuck one first" {
+test "quit lists the app that did not quit first, and still offers a plain quit" {
     let rows = quit_rows_for("quit")
-    assert rows.0.len() == 3u64
-    assert rows.0[0].name == "Force Quit Safari"
-    assert rows.0[0].detail == "Not responding"
-    assert rows.0[0].target == "run:quit:force 11 /Applications/Safari.app"
-    assert rows.0[1].name == "Quit Notes"
-    assert rows.0[1].target == "run:quit:quit 10 /Applications/Notes.app"
+    assert rows.0.len() == 4u64
+    assert rows.0[0].name == "Quit Safari"
+    assert rows.0[0].target == "run:quit:quit 11 /Applications/Safari.app"
+    assert rows.0[1].name == "Force Quit Safari"
+    assert rows.0[1].detail == "Did not quit"
+    assert rows.0[1].target == "run:quit:force 11 /Applications/Safari.app"
+    assert rows.0[2].name == "Quit Notes"
+    assert rows.0[2].target == "run:quit:quit 10 /Applications/Notes.app"
 }
 
 test "quit narrows by any word of the name and forces only when asked" {
@@ -23,10 +25,11 @@ test "quit narrows by any word of the name and forces only when asked" {
     assert rows.0.len() == 1u64
     assert rows.0[0].name == "Quit Google Chrome"
     assert quit_rows_for("force quit notes").0[0].name == "Force Quit Notes"
+    assert quit_rows_for("force quit saf").0.len() == 1u64
     assert quit_rows_for("kill notes").0[0].target.starts_with("run:quit:force 10 ")
 }
 
-test "quit stays out of other searches unless an app is stuck" {
+test "quit stays out of other searches unless an app did not quit" {
     for q in ["quitter", "killer", "notes", "quicktime"] {
         let rows = quit_rows_for(q)
         assert rows.0.is_empty() && rows.1.is_empty()

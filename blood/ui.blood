@@ -355,8 +355,9 @@ priv fn render_deck(deck: Deck, mut rows: Vec<UiRow>) needs { MacUI } {
     push_ui_rows(rows, Vec.new<str>(), false, mode_flag_actions())
 }
 
-priv fn start_cartridges(deck: Deck) needs { MacUI } {
+priv fn start_cartridges(mut deck: Deck, mut buf: Vec<u8>) needs { MacUI } {
     for id in deck.on { let _ = MacUI.cartridge_start(id, "") }
+    read_cartridges(mut deck, mut buf)
 }
 
 priv fn read_cartridges(mut deck: Deck, mut buf: Vec<u8>) needs { MacUI } {
@@ -630,10 +631,11 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     }
                     set_deck_on(mut deck, on)
                     let _ = MacUI.cartridge_start(id, if vec_contains_str(on, id) { "on" } else { "off" })
+                    read_cartridges(mut deck, mut apps_buf)
                     state.cfg.cartridges = on
                 }
                 LauncherEffect.StartCartridges => {
-                    start_cartridges(deck)
+                    start_cartridges(mut deck, mut apps_buf)
                 }
                 LauncherEffect.ReadCartridges => {
                     read_cartridges(mut deck, mut apps_buf)
@@ -674,7 +676,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     state.walk_sig = new_walk_sig
                     apply_ui_config(state.cfg, state.walk_sig)
                     set_deck_on(mut deck, state.cfg.cartridges)
-                    start_cartridges(deck)
+                    start_cartridges(mut deck, mut apps_buf)
                     if !config_dir.is_empty() {
                         MacUI.watch_config(config_dir)
                     }

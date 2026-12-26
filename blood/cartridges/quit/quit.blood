@@ -2,7 +2,7 @@ namespace claret
 
 priv struct OpenApp {
     pid: str,
-    stuck: bool,
+    stayed: bool,
     path: str,
     name: str,
 }
@@ -12,7 +12,7 @@ priv fn open_apps_of(news: str) -> Vec<OpenApp> {
     for line in news.lines() {
         let parts = line.split("\t")
         if parts.len() == 4u64 {
-            out.push(OpenApp { pid: parts[0].clone(), stuck: parts[1] == "1", path: parts[2].clone(), name: parts[3].clone() })
+            out.push(OpenApp { pid: parts[0].clone(), stayed: parts[1] == "1", path: parts[2].clone(), name: parts[3].clone() })
         }
     }
     out
@@ -33,13 +33,12 @@ priv fn name_matches(name: str, q: str) -> bool {
 }
 
 priv fn quit_row(app: OpenApp, force: bool) -> CartridgeRow {
-    let hard = force || app.stuck
     CartridgeRow {
-        name: "${if hard { "Force Quit" } else { "Quit" }} ${app.name}",
-        detail: if app.stuck { "Not responding" } else if hard { "Loses unsaved work" } else { "" },
+        name: "${if force { "Force Quit" } else { "Quit" }} ${app.name}",
+        detail: if !force { "" } else if app.stayed { "Did not quit" } else { "Loses unsaved work" },
         icon: app.path.clone(),
-        keys: if hard { "Return to force quit. Unsaved work is lost" } else { "Return to quit" },
-        target: "run:quit:${if hard { "force" } else { "quit" }} ${app.pid} ${app.path}",
+        keys: if force { "Return to force quit. Unsaved work is lost" } else { "Return to quit" },
+        target: "run:quit:${if force { "force" } else { "quit" }} ${app.pid} ${app.path}",
     }
 }
 
@@ -50,16 +49,17 @@ pub fn quit_cartridge(mut deck: Deck) {
     let q = lower_ascii_str(deck.query.trim())
     let apps = open_apps_of(cartridge_news(deck, "quit"))
     if quit_words_of(q) is .Some(asked) {
-        for wants_stuck in [true, false] {
+        for stayed in [true, false] {
             for app in apps {
-                if app.stuck == wants_stuck && name_matches(app.name, asked.1) {
+                if app.stayed == stayed && name_matches(app.name, asked.1) {
                     deck.first.push(quit_row(app, asked.0))
+                    if stayed && !asked.0 { deck.first.push(quit_row(app, true)) }
                 }
             }
         }
     } else if q.is_empty() || q.len() >= 3u64 {
         for app in apps {
-            if app.stuck && name_matches(app.name, q) {
+            if app.stayed && name_matches(app.name, q) {
                 deck.last.push(quit_row(app, true))
             }
         }
