@@ -136,6 +136,13 @@ def jobs(c, tmp, shots, ask):
     off = config.read_text()
     c.key("return")
     res["list: Return turns one off and on again, and it is saved"] = "cartridges\tmeeting,quit,ask\n" in off and "cartridges\tmeeting,quit,ask,calculator\n" in config.read_text()
+    for name in ["down", "down", "down", "return"]:
+        s = c.key(name)
+    quit_off = "cartridges\tmeeting,ask,calculator\n" in config.read_text()
+    c.key("return")
+    c.fresh()
+    s = c.do("type", text="quit ")
+    res["list: turning Quit off and on again still lists open apps"] = quit_off and any(n.startswith("Quit ") for n in names(s))
     return res
 
 
