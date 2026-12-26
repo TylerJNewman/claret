@@ -26,6 +26,10 @@ static void p_note(NSString *op, const uint8_t *p, size_t n) {
 #define STUB(n) static int32_t p_##n(const uint8_t *p, size_t l) { p_note(@#n, p, l); return 0; }
 STUB(open_app) STUB(open_path) STUB(open_url) STUB(run_shell_cmd) STUB(open_text_file)
 STUB(reveal_path) STUB(quicklook_path) STUB(copy_text) STUB(copy_file) STUB(search_finder) STUB(run_window_cmd) STUB(quit_app)
+static int32_t p_cartridge_start(const uint8_t *i, size_t il, const uint8_t *r, size_t rl) {
+    if (rl > 0) p_note(@"cartridge", r, rl);
+    return bc_ui_cartridge_start(i, il, r, rl);
+}
 static int32_t p_open_with(const uint8_t *p, size_t l, const uint8_t *a, size_t al) { p_note(@"open_with", p, l); p_note(@"with_app", a, al); return 0; }
 
 static double p_ms(void) { return (double)(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - p_t0) / 1e6; }
@@ -104,7 +108,10 @@ static void p_do(NSDictionary *c) {
             location:[r convertPoint:NSMakePoint([c[@"x"] doubleValue], 20) toView:nil] modifierFlags:[c[@"mods"] unsignedIntegerValue]
             timestamp:0 windowNumber:g_panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]];
     } else if ([op isEqual:@"news"]) bc_cartridge_news([c[@"name"] UTF8String], c[@"text"]);
-    else if ([op isEqual:@"ax_menu"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformShowMenu];
+    else if ([op isEqual:@"news_then_return"]) {
+        bc_cartridge_news([c[@"name"] UTF8String], c[@"text"]);
+        dispatch_async(dispatch_get_main_queue(), ^{ p_key(36, 0, @"\r"); });
+    } else if ([op isEqual:@"ax_menu"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformShowMenu];
     else if ([op isEqual:@"ax_press"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformPress];
     else if ([op isEqual:@"shot"]) p_shot(c[@"path"]);
 }
@@ -149,7 +156,7 @@ const bc_ui_api_t *bc_ui_api(uint32_t v) {
     if (r == NULL) return NULL;
     t = *r;
 #define SET(n) t.n = p_##n;
-    SET(open_app) SET(open_path) SET(open_url) SET(run_shell_cmd) SET(open_text_file) SET(reveal_path) SET(quicklook_path) SET(copy_text) SET(copy_file) SET(search_finder) SET(run_window_cmd) SET(quit_app) SET(open_with)
+    SET(open_app) SET(open_path) SET(open_url) SET(run_shell_cmd) SET(open_text_file) SET(reveal_path) SET(quicklook_path) SET(copy_text) SET(copy_file) SET(search_finder) SET(run_window_cmd) SET(quit_app) SET(open_with) SET(cartridge_start)
     t.init = p_init;
     t.render_results = p_render;
     t.present_panel = p_present;

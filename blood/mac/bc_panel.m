@@ -128,6 +128,7 @@ static NSMutableArray<NSString *> *g_result_keys = nil;
 static NSScrollView *g_page = nil;
 static NSString *g_page_keys = nil;
 static NSArray *g_kept_row = nil;
+static BOOL g_cartridge_flag = NO;
 static NSMutableArray<ClaretRowView *> *g_row_views = nil;
 static NSView *g_tint_view = nil;
 static NSView *g_divider_top = nil;
@@ -298,7 +299,8 @@ static void bc_reselect_kept_row(void) {
 }
 
 void bc_cartridge_event(void) {
-    bc_emit_event(BC_EV_CARTRIDGE, 0);
+    g_cartridge_flag = YES;
+    bc_wake_app();
 }
 
 static void bc_trigger_activate(uint32_t idx) {
@@ -2433,6 +2435,7 @@ int32_t bc_ui_wait_event(
     while (!atomic_load(&g_should_stop) &&
            g_ev_count == 0 &&
            !g_config_changed_flag &&
+           !g_cartridge_flag &&
            !(bc_can_deliver_bg_ready() && (g_files_ready_flag || g_recent_ready_flag)) &&
            !(bc_can_deliver_apps_refresh() && g_apps_refresh_flag)) {
         @autoreleasepool {
@@ -2460,13 +2463,16 @@ int32_t bc_ui_wait_event(
             out_ev->row_index = g_ev_q[g_ev_head].row_index;
             g_ev_head = (g_ev_head + 1u) % BC_EV_Q_CAP;
             g_ev_count--;
-            if (out_ev->kind == BC_EV_CARTRIDGE && bc_has_selection()) {
-                g_kept_row = bc_row_identity((uint32_t)g_selected);
-            }
         } else if (g_config_changed_flag) {
             out_ev->kind = BC_EV_CONFIG_CHANGED;
             out_ev->row_index = 0;
             g_config_changed_flag = 0;
+        } else if (g_cartridge_flag) {
+            out_ev->kind = BC_EV_CARTRIDGE;
+            g_cartridge_flag = NO;
+            if (bc_has_selection()) {
+                g_kept_row = bc_row_identity((uint32_t)g_selected);
+            }
         } else if (bc_can_deliver_bg_ready() && g_recent_ready_flag) {
             out_ev->kind = BC_EV_RECENT_READY;
             out_ev->row_index = 0;
