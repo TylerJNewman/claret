@@ -14,6 +14,8 @@ Each concern has one named place. Do not braid concerns across layers.
 | User config | `blood/config.blood` | `std.sys.Fs` | `Config`, `config.tsv` parsing, `walk_sig` |
 | Usage projections | `blood/frecency.blood` | `std.sys.Fs`, `std.sys.Clock` | `FrecencyStat`, `BoostLookup`, `QueryHistEntry`, CLI `--record` |
 | Launcher lifecycle | `blood/launcher_machine.blood` | None (pure) | `LauncherState`, `LauncherEvent`, `LauncherEffect`, 10s resume, inline file rows, previous-app row order, `ItemAction`, `ActionCaps`, command icon IDs |
+| Cartridge slot | `blood/cartridges.blood`, `blood/mac/bc_cartridge.h`, `bc_cartridges.m` | None (pure); Cocoa in `bc_cartridges.m` | `Deck`, which cartridges are on, where their rows go, the one page view, native start and stop |
+| Cartridges | `blood/cartridges/<name>/` | Pure `.blood`; each `.m` owns its own Cocoa calls and permission | One job each. Off by default. Text news in, `CartridgeRow`s out |
 | Effectful UI shell | `blood/ui.blood`, `blood/main.blood` | `Fs`, `Clock`, `Stdio`, `MacUI` | Event decoding, effect interpretation, CLI entrypoint |
 | macOS platform adapter | `blood/mac/claret_abi.h`, `claret_bridge.c`, `bc_*.m` | Cocoa/POSIX/AX | Single `bc_ui_api_t` vtable, nonactivating `NSPanel`, OS actions, app names and running apps (`bc_apps.m`), background walker, atomic disk writes |
 
@@ -36,6 +38,14 @@ Each concern has one named place. Do not braid concerns across layers.
 6. **Zero headless UI linkage.** `otool -L blood/claret` must link only `/usr/lib/libSystem.B.dylib`.
 7. **Zero code comments and zero warnings.** Keep `blood/` free of `//` and `/*` comments and `blood lint` free of warnings, errors, and `silent_try_discard` advices.
 
+## Cartridges
+
+A cartridge is a folder with one pure function, `<name>_cartridge(mut deck)`, and one line in `plug_in_cartridges`. It reads `deck.query`, `deck.now` and its own `cartridge_news`, and adds rows to `deck.first` or `deck.last`. A row's target is `copy:`, `open:`, `query:`, `run:<name>:<request>` or `page:<name>:<request>`. A cartridge that needs macOS adds a `.m` file that registers itself, gets requests through `start`, and answers with `bc_cartridge_news` or `bc_page_put`. An empty request means the panel opened, and `on` and `off` mean it was just switched, so `on` is the only time to ask for a permission.
+
+- A cartridge never names another cartridge, and Claret names a cartridge only in that one line.
+- Cartridge rows carry no id, so what they show is never saved in usage or search history.
+- `eval/cartridges/check_removable.sh` removes each cartridge in turn and runs the checks and tests.
+
 ## Verification gate
 
 Run locally and verify green in `.github/workflows/ci.yml`:
@@ -47,4 +57,7 @@ python3 eval/test_concurrency.py blood/claret
 python3 eval/run_eval.py --passes 2 --iters 20 --include-test --arm blood-v4=blood/claret::--mode::v4
 python3 eval/run_eval_v2.py --variant check --passes 2 --skip-ui --no-report --flow-dir /tmp/bc-eval
 ruby -c Casks/claret.rb
+bash eval/cartridges/check_removable.sh
+python3 eval/cartridges/run.py
+python3 eval/cartridges/run.py --jobs
 ```

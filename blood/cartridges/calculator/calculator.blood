@@ -7,7 +7,6 @@ priv struct CalcInput {
     sum: str = "",
     operated: bool = false,
     pending: bool = false,
-    comma: bool,
 }
 
 priv fn calc_digit(b: u8) -> bool { b >= 48 && b <= 57 }
@@ -93,7 +92,7 @@ priv fn calc_word_at(s: str, at: u64, word: str) -> bool {
     !(after >= 97 && after <= 122)
 }
 
-pub fn calculate(text: str, comma: bool) -> Option<Calculation> {
+pub fn calculate(text: str) -> Option<Calculation> {
     if text.is_empty() || text.len() > 128 { return .None }
     if text.len() > 64 {
         let n = 0u64
@@ -107,20 +106,20 @@ pub fn calculate(text: str, comma: bool) -> Option<Calculation> {
     let start = if s.starts_with("=") { 1u64 } else { 0u64 }
     let end = if s.ends_with("=") { s.len() - 1 } else { s.len() }
     if start >= end { return .None }
-    calc_read(s[start..end].trim(), comma, forced) catch { std.Malformed { .. } => .None }
+    calc_read(s[start..end].trim(), forced) catch { std.Malformed { .. } => .None }
 }
 
-priv fn calc_read(s: str, comma: bool, forced: bool) -> Option<Calculation> fails { std.Malformed } {
-    let p = CalcInput { comma }
+priv fn calc_read(s: str, forced: bool) -> Option<Calculation> fails { std.Malformed } {
+    let p = CalcInput {}
     let n = calc_expr(s, mut p, 0, 0)?
     let answer = ""
     if p.at == s.len() {
         if !forced && !p.operated { return .None }
-        answer = calc_format(n.value, comma, false)
+        answer = calc_format(n.value, false)
     } else {
         if p.operated || s.starts_with("(") { return .None }
         let .Some(converted) = calc_convert(n.value, s[p.at..s.len()]) else { return .None }
-        answer = calc_format(converted.0, comma, true)
+        answer = calc_format(converted.0, true)
         answer.push(" ")
         answer.push(converted.1)
         p.sum.push(converted.2)
@@ -250,8 +249,8 @@ priv fn calc_grouped(s: str, sep: u8) -> bool {
 
 priv fn calc_number(s: str, mut p: CalcInput) -> CalcValue fails { std.Malformed } {
     let start = p.at
-    let local: u8 = if p.comma { 44 } else { 46 }
-    let foreign: u8 = if p.comma { 46 } else { 44 }
+    let local: u8 = 46
+    let foreign: u8 = 44
     let decimal = 0u64
     let local_count = 0u64
     let foreign_at = 0u64
@@ -292,8 +291,7 @@ priv fn calc_number(s: str, mut p: CalcInput) -> CalcValue fails { std.Malformed
         if calc_digit(s.byte(i)) { plain.push(s[i..i + 1]) }
         else if i + 1 == decimal { plain.push(".") }
     }
-    if p.comma && decimal != 0 { p.sum.push(plain.replace(".", ",")) }
-    else { p.sum.push(plain) }
+    p.sum.push(plain)
     if decimal == 0 {
         let whole = std.num.parse_u64(plain) ?? 10000000000000000000u64
         if whole <= CALC_MAX { return .Whole(whole, false) }
@@ -309,7 +307,7 @@ pub fn calculator_cartridge(mut deck: Deck) {
     if !cartridge_is_on(mut deck, "calculator", "Calculator", "Type a sum or a unit") {
         return
     }
-    if calculate(deck.query, false) is .Some(c) {
+    if calculate(deck.query) is .Some(c) {
         deck.first.push(CartridgeRow { name: c.answer.clone(), detail: c.sum.clone(), icon: "equal.circle", keys: "Return to copy the answer", target: "copy:${c.answer}" })
     }
 }

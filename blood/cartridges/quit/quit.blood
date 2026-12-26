@@ -36,7 +36,7 @@ priv fn quit_row(app: OpenApp, force: bool) -> CartridgeRow {
     let hard = force || app.stuck
     CartridgeRow {
         name: "${if hard { "Force Quit" } else { "Quit" }} ${app.name}",
-        detail: if app.stuck { "Not responding" } else { "" },
+        detail: if app.stuck { "Not responding" } else if hard { "Loses unsaved work" } else { "" },
         icon: app.path.clone(),
         keys: if hard { "Return to force quit. Unsaved work is lost" } else { "Return to quit" },
         target: "run:quit:${if hard { "force" } else { "quit" }} ${app.pid} ${app.path}",

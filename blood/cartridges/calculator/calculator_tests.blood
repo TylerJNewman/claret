@@ -17,27 +17,22 @@ test "calculator accepts sums, not search names" {
         ("99 kg to km", ""), ("1 usd to vnd", ""), ("sqrt(4)", "2"),
     ]
     for c in cases {
-        let result = calculate(c.0, false)
+        let result = calculate(c.0)
         if result is .Some(r) { assert r.answer == c.1 }
         else { assert c.1 == "" }
     }
 }
 
 test "calculator shows the separator it understood" {
-    let .Some(v) = calculate("1.500 + 0,25", true) else { assert false; return }
-    assert v.sum == "1500 + 0,25"
-    assert v.answer == "1500,25"
-    let .Some(p) = calculate("1.500 + 1", false) else { assert false; return }
+    let .Some(p) = calculate("1.500 + 1") else { assert false; return }
     assert p.sum == "1.500 + 1"
     assert p.answer == "2.5"
-    let .Some(g) = calculate("1,234.5 + 0,25", false) else { assert false; return }
+    let .Some(g) = calculate("1,234.5 + 0,25") else { assert false; return }
     assert g.sum == "1234.5 + 0.25"
     assert g.answer == "1234.75"
-    let .Some(f) = calculate("0.125 + 0,125", true) else { assert false; return }
-    assert f.answer == "0,25"
-    assert calculate("1,2.3 + 4", false) is .None
-    assert calculate("((((((((((((((((((((1+2))))))))))))))))))))", false) is .None
-    assert calculate("1 + 111111111111111111111111111111111111111111111111111111111111111", false) is .None
+    assert calculate("1,2.3 + 4") is .None
+    assert calculate("((((((((((((((((((((1+2))))))))))))))))))))") is .None
+    assert calculate("1 + 111111111111111111111111111111111111111111111111111111111111111") is .None
 }
 
 test "calculator unit table covers each dimension" {
@@ -52,48 +47,48 @@ test "calculator unit table covers each dimension" {
         ("1 MiB in KiB", "1024 KiB"),
     ]
     for c in cases {
-        let .Some(r) = calculate(c.0, false) else { assert false; return }
+        let .Some(r) = calculate(c.0) else { assert false; return }
         assert r.answer == c.1
     }
 }
 
 test "calculator refuses only plausible year-month names" {
     for text in ["1900-0", "2026-1", "2026-01", "2026-09", "2099-12", "2026-00"] {
-        assert calculate(text, false) is .None
+        assert calculate(text) is .None
     }
     for text in ["1500-20", "1899-12", "2100-12", "2026-13", "2026-00=", "2026 -1", "2026-1="] {
-        assert calculate(text, false) is .Some(_)
+        assert calculate(text) is .Some(_)
     }
 }
 
 test "calculator leaves digit names and slash dates to search" {
     for text in ["555-0100", "09-11", "2026/12/26", "12/26/2026", "26/12/2026", "01/02/1900",
         " 555-0100", "2026-12-26 ", "2026/12/26 ", "555-0100 "] {
-        assert calculate(text, false) is .None
+        assert calculate(text) is .None
     }
     for text in ["12/26", "12-26", "9-11", "15-7", "0-2", "100/5/2", "100/5/2000", "2026/13/26",
         "2026/12/32", "0/12/2026", "2026/12/26/2", "=2026/12/26", "12/26/2026=",
         "2026 /12/26", "555-0100="] {
-        assert calculate(text, false) is .Some(_)
+        assert calculate(text) is .Some(_)
     }
 }
 
 test "calculator zeros float cancellation but keeps small values" {
-    let .Some(z) = calculate("0.3 - 0.1 - 0.2", false) else { assert false; return }
+    let .Some(z) = calculate("0.3 - 0.1 - 0.2") else { assert false; return }
     assert z.answer == "0"
-    let .Some(whole) = calculate("10000000000000000.0 - 9999999999999998.0", false) else { assert false; return }
+    let .Some(whole) = calculate("10000000000000000.0 - 9999999999999998.0") else { assert false; return }
     assert whole.answer == "2"
-    let .Some(tiny) = calculate("0.0000000000000001 + 0", false) else { assert false; return }
+    let .Some(tiny) = calculate("0.0000000000000001 + 0") else { assert false; return }
     assert tiny.answer == "1e-16"
 }
 
 test "calculator accepts repeated grouping in either region" {
-    for c in [("=1,500,000", true), ("=1.500.000", false), ("=1,500,000", false), ("=1.500.000", true)] {
-        let .Some(r) = calculate(c.0, c.1) else { assert false; return }
+    for c in ["=1,500,000", "=1.500.000"] {
+        let .Some(r) = calculate(c) else { assert false; return }
         assert r.answer == "1500000"
         assert r.sum == "1500000"
     }
-    assert calculate("=1.50.000", false) is .None
+    assert calculate("=1.50.000") is .None
 }
 
 test "calculator accepts long and lowercase units and rounds conversions" {
@@ -110,7 +105,7 @@ test "calculator accepts long and lowercase units and rounds conversions" {
         ("1 kg in pounds", "2.204623 pounds"), ("1 kg in ounces", "35.273962 ounces"),
     ]
     for c in cases {
-        let .Some(r) = calculate(c.0, false) else { assert false; return }
+        let .Some(r) = calculate(c.0) else { assert false; return }
         assert r.answer == c.1
     }
 }
@@ -131,12 +126,12 @@ test "calculator retains complete work while typing" {
         ("5 km in miles", "5 km in miles", "3.106856 miles"),
     ]
     for c in cases {
-        let .Some(r) = calculate(c.0, false) else { assert false; return }
+        let .Some(r) = calculate(c.0) else { assert false; return }
         assert r.sum == c.1
         assert r.answer == c.2
     }
     for text in ["2+3x", "1920x1080", "8x8", "2+3/0", "2+3*)", "5 km in milx"] {
-        assert calculate(text, false) is .None
+        assert calculate(text) is .None
     }
 }
 
@@ -149,11 +144,11 @@ test "calculator reads the words people use" {
         ("2 cups in ml", "2 cups in mL", "473.176473 mL"),
     ]
     for c in cases {
-        let .Some(r) = calculate(c.0, false) else { assert false; return }
+        let .Some(r) = calculate(c.0) else { assert false; return }
         assert r.sum == c.1
         assert r.answer == c.2
     }
     for text in ["pi", "pie", "spotify", "3 x", "x 4", "10 mod 0", "what is", "5 ft 10", "20% offer"] {
-        assert calculate(text, false) is .None
+        assert calculate(text) is .None
     }
 }

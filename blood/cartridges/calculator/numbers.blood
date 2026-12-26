@@ -63,7 +63,7 @@ priv fn calc_apply(op: u8, left: CalcValue, right: CalcValue) -> CalcValue fails
     .Real(n)
 }
 
-priv fn calc_format(value: CalcValue, comma: bool, converted: bool) -> str {
+priv fn calc_format(value: CalcValue, converted: bool) -> str {
     if value is .Whole(m, negative) {
         if negative && m != 0 { return "-$m" }
         return "$m"
@@ -87,14 +87,13 @@ priv fn calc_format(value: CalcValue, comma: bool, converted: bool) -> str {
     while rounded % 10 == 0 { rounded /= 10 }
     let digits = "$rounded"
     let out = if n < 0.0 { "-" } else { "" }
-    let point = if comma { "," } else { "." }
     if exponent >= 12 || exponent < -6 {
         out.push(digits[0..1])
-        if digits.len() > 1 { out.push(point); out.push(digits[1..digits.len()]) }
+        if digits.len() > 1 { out.push("."); out.push(digits[1..digits.len()]) }
         out.push("e$exponent")
     } else if exponent < 0 {
         out.push("0")
-        out.push(point)
+        out.push(".")
         for _ in 0..(-exponent - 1).to_u64() { out.push("0") }
         out.push(digits)
     } else {
@@ -104,7 +103,7 @@ priv fn calc_format(value: CalcValue, comma: bool, converted: bool) -> str {
             for _ in digits.len()..split { out.push("0") }
         } else {
             out.push(digits[0..split])
-            out.push(point)
+            out.push(".")
             out.push(digits[split..digits.len()])
         }
     }

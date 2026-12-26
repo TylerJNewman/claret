@@ -88,33 +88,22 @@ pub fn add_cartridge_rows(mut deck: Deck, query: str, now: u64, mut rows: Vec<Ui
     deck.first.clear()
     deck.last.clear()
     plug_in_cartridges(mut deck)
-    if deck.first.is_empty() && deck.last.is_empty() {
-        return
+    if !deck.first.is_empty() || !deck.last.is_empty() {
+        place_cartridge_rows(deck.first, deck.last, mut rows)
     }
+}
+
+pub fn place_cartridge_rows(first: Vec<CartridgeRow>, last: Vec<CartridgeRow>, mut rows: Vec<UiRow>) {
     let all = Vec.with_capacity<UiRow>(max_result_rows())
-    let i: u64 = 0u64
-    while i < deck.first.len() && all.len() < max_result_rows() {
-        all.push(ui_row_of(deck.first[i]))
-        i += 1u64
+    for r in first {
+        if all.len() < max_result_rows() { all.push(ui_row_of(r)) }
     }
-    let room = max_result_rows() - all.len()
-    let kept_last = if deck.last.len() < room { deck.last.len() } else { room }
-    let j: u64 = 0u64
-    while j < rows.len() && j < room - kept_last {
-        all.push(clone_ui_row(rows[j]))
-        j += 1u64
+    let ends = std.num.min(last.len(), max_result_rows() - all.len())
+    for r in rows {
+        if all.len() + ends < max_result_rows() { all.push(clone_ui_row(r)) }
     }
-    let k: u64 = 0u64
-    while k < kept_last {
-        all.push(ui_row_of(deck.last[k]))
-        k += 1u64
-    }
-    rows.clear()
-    let n: u64 = 0u64
-    while n < all.len() {
-        rows.push(clone_ui_row(all[n]))
-        n += 1u64
-    }
+    for i in 0..ends { all.push(ui_row_of(last[i])) }
+    rows = move all
 }
 
 pub fn deck_rows(deck: Deck, mut rows: Vec<UiRow>) {
