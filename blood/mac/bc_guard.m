@@ -38,7 +38,7 @@ static void bc_guard_restart(void) {
     int n = 0;
     args[n++] = "/bin/sh";
     args[n++] = "-c";
-    args[n++] = "sleep 0.5; exec \"$0\" \"$@\"";
+    args[n++] = "sleep 0.5; case \"$XPC_SERVICE_NAME\" in com.*) launchctl kickstart \"gui/$(id -u)/$XPC_SERVICE_NAME\" && exit;; esac; exec \"$0\" \"$@\"";
     args[n++] = (char *)NSBundle.mainBundle.executablePath.fileSystemRepresentation;
     BOOL ui = NO;
     BOOL background = NO;
