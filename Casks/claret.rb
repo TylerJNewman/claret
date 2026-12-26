@@ -1,6 +1,6 @@
 cask "claret" do
-  version "0.9.0"
-  sha256 "1ae9fe8e8fea30e9b0bb36a8e1c5e8c23a8481f6b26ad883b73c7c2b60962d15"
+  version "0.9.1"
+  sha256 "305bf4ef65708d0e56169bdafcc8e3de440d1816bc621bce65d04cc168492fc8"
 
   url "https://github.com/TylerJNewman/claret/releases/download/v#{version}/Claret-v#{version}-macos-arm64.zip"
   name "Claret"
@@ -26,6 +26,7 @@ cask "claret" do
     "~/.local/state/claret",
     "~/Library/LaunchAgents/com.tylerjnewman.claret.plist",
     "~/Library/Logs/claret.log",
+    "~/Library/Logs/claret-stall.txt",
   ]
 
   caveats <<~EOS
