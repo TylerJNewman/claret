@@ -2,7 +2,7 @@
 
 enum {
     BC_MAX_RESULTS = 8,
-    BC_HEADER_H = 66,
+    BC_HEADER_H = 58,
     BC_FOOTER_H = 32,
     BC_ROW_H = 42,
     BC_LIST_PAD = 10,
@@ -121,6 +121,7 @@ static NSTextField *g_opens_label = nil;
 static NSTextField *g_heading = nil;
 static NSTextField *g_legend = nil;
 static CGFloat g_heading_h = 0.0;
+static CGFloat g_footer_h = 0.0;
 static NSString *g_note = @"";
 static NSView *g_divider_bottom = nil;
 static NSMutableArray<NSString *> *g_result_keys = nil;
@@ -1037,6 +1038,8 @@ static void bc_layout_footer(void) {
         NSString *none = bc_has_query_text() ? @"Return to search in Finder  ·  Esc to clear" : @"Esc to close";
         g_keys_label.stringValue = bc_is_welcome() ? @"" : picked ? g_result_keys[(NSUInteger)g_selected] : (g_result_count == 0 ? none : @"");
     }
+    BOOL footer = g_footer_h > 0.0;
+    g_divider_bottom.hidden = g_keys_label.hidden = !footer;
     CGFloat midY = BC_FOOTER_H * 0.5, right = g_panel_w - BC_EDGE + 2.0 * BC_LABEL_INSET;
     CGFloat w = bc_label_width(g_keys_label);
     g_keys_label.frame = bc_label_frame(g_keys_label, right - w, midY, w);
@@ -1052,8 +1055,10 @@ static void bc_layout_footer(void) {
     }
     g_hint_label.stringValue = bc_is_opening() ? @"Type “help” for tips" : g_note;
     CGFloat hw = bc_label_width(g_hint_label);
-    g_hint_label.frame = bc_label_frame(g_hint_label, BC_EDGE, midY, hw);
-    g_hint_label.hidden = g_capture || g_hint_label.stringValue.length == 0 || hw + w + 60.0 > g_panel_w;
+    g_hint_label.frame = footer
+        ? bc_label_frame(g_hint_label, BC_EDGE, midY, hw)
+        : bc_label_frame(g_hint_label, right - hw, g_panel.frame.size.height - BC_HEADER_H * 0.5, hw);
+    g_hint_label.hidden = g_capture || g_hint_label.stringValue.length == 0 || (footer && hw + w + 60.0 > g_panel_w);
 }
 
 static void bc_refresh_selection_visuals(void) {
@@ -1183,7 +1188,7 @@ static void bc_position_panel_for_height(CGFloat totalH) {
         if (g_droplet_view != nil) {
             g_droplet_view.frame = NSMakeRect(BC_EDGE + 3, headerY + (BC_HEADER_H - 20) * 0.5, 20, 20);
         }
-        g_empty_label.frame = NSMakeRect(20, 15 + BC_FOOTER_H, pw - 40, 22);
+        g_empty_label.frame = NSMakeRect(20, 15 + g_footer_h, pw - 40, 22);
         g_divider_bottom.frame = NSMakeRect(BC_EDGE, BC_FOOTER_H, pw - 2 * BC_EDGE, 1);
     }
 
@@ -2503,14 +2508,19 @@ void bc_ui_render_results(uint32_t mode_flags) {
                 : @"Nothing found. Check the spelling, or type just part of the name.";
         }
         g_heading_h = bc_is_welcome() && (g_result_caps[0] & BC_CAP_RUNNING) != 0u ? 22.0 : 0.0;
-        bc_position_panel_for_height(BC_HEADER_H + BC_FOOTER_H + listH + g_heading_h);
+        CGFloat footerH = bc_is_welcome() || g_result_count == 0 || (!bc_is_opening() && g_note.length > 0) ? BC_FOOTER_H : 0.0;
+        if (footerH != g_footer_h) {
+            g_footer_h = footerH;
+            g_laid_out_h = 0.0;
+        }
+        bc_position_panel_for_height(BC_HEADER_H + g_footer_h + listH + g_heading_h);
         [g_droplet_view setNeedsDisplay:YES];
         g_scroll_thumb.hidden = g_total <= g_result_count;
         if (!g_scroll_thumb.hidden) {
             CGFloat track = (CGFloat)g_result_count * BC_ROW_H;
             CGFloat h = MAX(28.0, track * (CGFloat)g_result_count / (CGFloat)g_total);
             CGFloat down = (track - h) * (CGFloat)g_first / (CGFloat)(g_total - g_result_count);
-            g_scroll_thumb.frame = NSMakeRect(g_panel_w - 7.0, BC_FOOTER_H + BC_LIST_PAD + track - h - down, 3.0, h);
+            g_scroll_thumb.frame = NSMakeRect(g_panel_w - 7.0, g_footer_h + BC_LIST_PAD + track - h - down, 3.0, h);
         }
         if (g_announce) {
             g_announce = NO;
