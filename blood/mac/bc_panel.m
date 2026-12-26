@@ -1039,7 +1039,10 @@ static void bc_trigger_actions(uint32_t idx) {
 - (NSString *)accessibilityLabel {
     static NSString *const KINDS[4] = { @"app", @"command", @"file", @"folder" };
     NSString *where = self.pathLabel.stringValue;
-    NSString *label = [NSString stringWithFormat:@"%@, %@", self.titleLabel.stringValue, KINDS[self.lastKind < 4 ? self.lastKind : 0]];
+    NSString *label = self.titleLabel.stringValue;
+    if (self.lastKind < 4) {
+        label = [NSString stringWithFormat:@"%@, %@", label, KINDS[self.lastKind]];
+    }
     if (self.rowIndex < g_result_count && (g_result_caps[self.rowIndex] & BC_CAP_RUNNING) != 0u) {
         label = [label stringByAppendingString:@", running"];
     }
