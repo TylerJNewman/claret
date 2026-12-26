@@ -21,6 +21,9 @@ cd "$ROOT_DIR/blood"
 "$BLOOD_BIN" test
 "$BLOOD_BIN" build --release --opt=s --lto=full -o "$ROOT_DIR/blood/claret"
 if [[ "$(uname -s)" == "Darwin" ]]; then
+  shopt -s nullglob
+  CARTRIDGES=("$ROOT_DIR"/blood/cartridges/*/*.m)
+  shopt -u nullglob
   clang -shared -O2 -std=c23 -fobjc-arc -Wall -Wextra \
     -I"$ROOT_DIR/blood" \
     -framework AppKit -framework ApplicationServices -framework Carbon -framework Foundation -framework Quartz -framework QuartzCore \
@@ -31,6 +34,8 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     "$ROOT_DIR/blood/mac/bc_apps.m" \
     "$ROOT_DIR/blood/mac/bc_frecency.m" \
     "$ROOT_DIR/blood/mac/bc_guard.m" \
+    "$ROOT_DIR/blood/mac/bc_cartridges.m" \
+    ${CARTRIDGES[@]+"${CARTRIDGES[@]}"} \
     -o "$ROOT_DIR/blood/libclaret_ui.dylib"
   strip "$ROOT_DIR/blood/claret"
   strip -x "$ROOT_DIR/blood/libclaret_ui.dylib"

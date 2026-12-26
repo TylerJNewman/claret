@@ -71,6 +71,11 @@ extern service MacUI {
     fn apps_for_file_copy(path: [u8], mut buf: [u8]) -> u64 = "bc_ui_apps_for_file_copy";
     fn open_with(path: [u8], app: [u8]) -> i32 = "bc_ui_open_with";
     fn quit_app(path: [u8]) -> i32 = "bc_ui_quit_app";
+    fn cartridge_start(id: [u8], request: [u8]) -> i32 = "bc_ui_cartridge_start";
+    fn cartridge_copy(id: [u8], mut buf: [u8]) -> u64 = "bc_ui_cartridge_copy";
+    fn page_copy(mut buf: [u8]) -> u64 = "bc_ui_page_copy";
+    fn page_stop() = "bc_ui_page_stop";
+    fn show_page(text: [u8], keys: [u8]) = "bc_ui_show_page";
     fn shutdown() = "bc_ui_shutdown";
 }
 
@@ -113,6 +118,11 @@ priv fn push_ui_rows(rows: Vec<UiRow>, recent_apps: Vec<str>, previous_first: bo
         let caps = row_caps_of(r.kind, r.target) | (if running { cap_running() } else { 0u32 }) | (if file_actions { cap_file() } else { 0u32 })
         if browsing && r.kind == 3u8 && (caps & cap_dismiss_on_activate()) != 0u32 {
             caps -= cap_dismiss_on_activate()
+        }
+        if r.kind == 4u8 {
+            MacUI.push_result(r.kind, caps, r.name, r.icon, r.detail, r.keys, 0i64)
+            i += 1
+            continue
         }
         MacUI.push_result(r.kind, caps, r.name, r.target, if previous_first && i == 0u64 { "Previous app" } else { row_detail_of(r.kind, r.target) }, "${choose}${row_keys_of(r.kind, r.target, running, mode_flags)}", r.mtime.to_i64())
         i += 1
@@ -260,6 +270,7 @@ priv fn render_ui_query(
     cur_ts: u64,
     scroll: u64,
     qstr: str,
+    mut deck: Deck,
     mut m: fuzzy.Matcher,
     mut scratch: QueryScratch,
     mut top: Vec<Hit>,
@@ -313,6 +324,9 @@ priv fn render_ui_query(
         }
         append_inline_files(mut rows, files)
     }
+    if !is_help_query(qstr) && !qstr.starts_with(">") && !is_path_query(qstr) {
+        add_cartridge_rows(mut deck, qstr, cur_ts, mut rows)
+    }
     MacUI.set_note(list_note(mode_flags, first, rows.len(), found), first.to_u32(), total.to_u32())
     push_ui_rows(rows, recent_apps, previous_first, mode_flags)
 }
@@ -332,6 +346,23 @@ priv fn render_looks(current: str, scroll: u64, mut rows: Vec<UiRow>) needs { Ma
         i += 1u64
     }
     MacUI.render_results(mode_flag_actions())
+}
+
+priv fn render_deck(deck: Deck, mut rows: Vec<UiRow>) needs { MacUI } {
+    deck_rows(deck, mut rows)
+    MacUI.set_title("Cartridges")
+    MacUI.set_note("", 0u32, 0u32)
+    push_ui_rows(rows, Vec.new<str>(), false, mode_flag_actions())
+}
+
+priv fn read_cartridges(mut deck: Deck, mut buf: Vec<u8>) needs { MacUI } {
+    let i: u64 = 0u64
+    while i < deck.on.len() {
+        let id = deck.on[i].clone()
+        let got = MacUI.cartridge_copy(id, mut buf.view_of_mut())
+        deck.news.insert(id, std.text.from_utf8_lossy(buf.view_of()[0u64..got]))
+        i += 1u64
+    }
 }
 
 priv fn ingest_file_snapshot() -> Option<FileIndex> needs { MacUI } {
@@ -459,6 +490,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
     let recent_index = empty_file_index()
     let recent_buf = Vec.filled<u8>(262144u64, 0u8)
 
+    let deck = make_deck(cfg.cartridges)
     let state = make_launcher_state(home, move cfg, walk_sig, cfg_stamp, now_ts)
 
     let init_rc = MacUI.init(if open_immediately { 1u32 } else { 0u32 })
@@ -480,7 +512,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
     let rows = Vec.with_capacity<UiRow>(24)
     let qbuf = Vec.filled<u8>(512u64, 0u8)
 
-    render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state.cur_ts, state.scroll, "", mut m, mut scratch, mut top, mut rows)
+    render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state.cur_ts, state.scroll, "", mut deck, mut m, mut scratch, mut top, mut rows)
 
     let running = true
     while running {
@@ -510,6 +542,10 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
             recent_apps = read_recent_apps(mut apps_buf)
         }
 
+        if ev.kind == 21u32 {
+            let got = MacUI.page_copy(mut apps_buf.view_of_mut())
+            qstr = std.text.from_utf8_lossy(apps_buf.view_of()[0u64..got])
+        }
         let lev = decode_ui_event(ev, qstr, ev_ts, ev_stamp)
         let effects = step_launcher(mut state, lev, rows)
         let ei: u64 = 0u64
@@ -522,7 +558,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     MacUI.set_query(query, if select_all { 1u32 } else { 0u32 })
                 }
                 LauncherEffect.RenderQuery { query } => {
-                    render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state.cur_ts, state.scroll, query, mut m, mut scratch, mut top, mut rows)
+                    render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state.cur_ts, state.scroll, query, mut deck, mut m, mut scratch, mut top, mut rows)
                 }
                 LauncherEffect.RenderActions { row } => {
                     MacUI.set_title(row.name)
@@ -577,6 +613,46 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     }
                     apply_ui_config(state.cfg, state.walk_sig)
                 }
+                LauncherEffect.RenderDeck => {
+                    render_deck(deck, mut rows)
+                }
+                LauncherEffect.ToggleCartridge { id } => {
+                    let on = toggled_cartridges(state.cfg.cartridges, id)
+                    if save_config_line(config_path, "cartridges", cartridge_list_value(on)) {
+                        state.last_cfg_stamp = MacUI.config_stamp(config_path)
+                        if !config_dir.is_empty() {
+                            MacUI.watch_config(config_dir)
+                        }
+                    }
+                    set_deck_on(mut deck, on)
+                    let _ = MacUI.cartridge_start(id, if vec_contains_str(on, id) { "on" } else { "off" })
+                    state.cfg.cartridges = on
+                }
+                LauncherEffect.StartCartridges => {
+                    let ci: u64 = 0u64
+                    while ci < deck.on.len() {
+                        let _ = MacUI.cartridge_start(deck.on[ci], "")
+                        ci += 1u64
+                    }
+                }
+                LauncherEffect.ReadCartridges => {
+                    read_cartridges(mut deck, mut apps_buf)
+                }
+                LauncherEffect.StartPage { id, request, title } => {
+                    rows.clear()
+                    MacUI.set_title(title)
+                    MacUI.set_note("", 0u32, 0u32)
+                    let _ = MacUI.cartridge_start(id, request)
+                }
+                LauncherEffect.StopPage => {
+                    MacUI.page_stop()
+                }
+                LauncherEffect.ShowPage { text } => {
+                    MacUI.show_page(if text.is_empty() { "Working…" } else { text }, if text.is_empty() { "Esc to go back" } else { "↑↓ to scroll  ·  Return to copy  ·  Esc to go back" })
+                }
+                LauncherEffect.CopyPage { text } => {
+                    let _ = MacUI.copy_text(text)
+                }
                 LauncherEffect.ShowFailure { message } => {
                     rows.clear()
                     MacUI.show_notice(message, 0u32)
@@ -597,6 +673,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     state.cfg = new_cfg
                     state.walk_sig = new_walk_sig
                     apply_ui_config(state.cfg, state.walk_sig)
+                    set_deck_on(mut deck, state.cfg.cartridges)
                     if !config_dir.is_empty() {
                         MacUI.watch_config(config_dir)
                     }
@@ -631,7 +708,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     if ingest_file_snapshot() is .Some(fi_new) {
                         file_index = fi_new
                         if rerender_query is .Some(rq) {
-                            render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state.cur_ts, state.scroll, rq, mut m, mut scratch, mut top, mut rows)
+                            render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state.cur_ts, state.scroll, rq, mut deck, mut m, mut scratch, mut top, mut rows)
                         }
                     }
                 }
@@ -639,7 +716,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     if ingest_recent_snapshot(mut recent_buf) is .Some(ri_new) {
                         recent_index = ri_new
                         if rerender_query is .Some(rq) {
-                            render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state.cur_ts, state.scroll, rq, mut m, mut scratch, mut top, mut rows)
+                            render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state.cur_ts, state.scroll, rq, mut deck, mut m, mut scratch, mut top, mut rows)
                         }
                     }
                 }
@@ -674,8 +751,12 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                         ItemAction.ChangeHotkey => -1,
                         ItemAction.ChangeLook => -1,
                         ItemAction.SetQuery { .. } => -1,
+                        ItemAction.ChooseCartridges => -1,
+                        ItemAction.OpenPage { .. } => -1,
+                        ItemAction.CopyText { text } => MacUI.copy_text(text),
+                        ItemAction.RunCartridge { id, request } => MacUI.cartridge_start(id, request),
                     }
-                    if act_rc == 0 {
+                    if act_rc == 0 && !row.id.is_empty() {
                         let norm_q = normalize_history_query(query)
                         let rec_qh = should_record_usage_for_action(norm_q, action)
                         commit_usage_after_action(frec_path, qh_path, mut frec_table, mut boosts, mut index, mut qh, row, norm_q, rec_qh, ats)

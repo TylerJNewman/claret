@@ -45,6 +45,9 @@ pub struct UiRow {
     score: i64,
     entry_idx: u64,
     mtime: u64,
+    detail: str = "",
+    icon: str = "",
+    keys: str = "",
 }
 
 priv fn read_u16_le(b: [u8], off: u64) -> u16 {

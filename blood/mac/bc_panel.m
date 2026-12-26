@@ -125,6 +125,8 @@ static CGFloat g_footer_h = 0.0;
 static NSString *g_note = @"";
 static NSView *g_divider_bottom = nil;
 static NSMutableArray<NSString *> *g_result_keys = nil;
+static NSScrollView *g_page = nil;
+static NSString *g_page_keys = nil;
 static NSMutableArray<ClaretRowView *> *g_row_views = nil;
 static NSView *g_tint_view = nil;
 static NSView *g_divider_top = nil;
@@ -274,6 +276,10 @@ void bc_fail(uint64_t gen, NSString *message) {
         g_failure[n] = '\0';
         bc_emit_event(BC_EV_FAILED, 0);
     });
+}
+
+void bc_cartridge_event(void) {
+    bc_emit_event(BC_EV_CARTRIDGE, 0);
 }
 
 static void bc_trigger_activate(uint32_t idx) {
@@ -715,12 +721,13 @@ static NSImage *bc_icon_for_result(uint8_t kind, uint32_t caps, NSString *target
     } else {
         key = [NSString stringWithFormat:@"%u:%@", kind, target];
     }
+    BOOL drawn = kind == 4 && ![target hasPrefix:@"/"];
     NSImage *cached = g_icon_cache[key];
     if (cached != nil) {
         return cached;
     }
     NSImage *img = nil;
-    if ((kind == 0 || kind == 2 || kind == 3) && target.length > 0) {
+    if (kind != 1 && !drawn && target.length > 0) {
         img = bc_load_file_icon(key, target);
         if (img == nil) {
             return [NSImage imageWithSystemSymbolName:(kind == 3 ? @"folder" : (kind == 2 ? @"doc" : @"app")) accessibilityDescription:nil];
@@ -731,7 +738,7 @@ static NSImage *bc_icon_for_result(uint8_t kind, uint32_t caps, NSString *target
         img = bc_look_image(look - 1u, 18.0, bc_rgba(l->r, l->g, l->b, 1.0));
     }
     if (img == nil) {
-        NSString *sym = bc_symbol_for_icon_id(icon_id);
+        NSString *sym = drawn ? target : bc_symbol_for_icon_id(icon_id);
         if (@available(macOS 11.0, *)) {
             NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:14.0 weight:NSFontWeightMedium];
             img = [[NSImage imageWithSystemSymbolName:sym accessibilityDescription:nil] imageWithSymbolConfiguration:cfg];
@@ -1071,7 +1078,7 @@ static void bc_layout_footer(void) {
         g_keys_label.stringValue = @"Esc to cancel";
     } else {
         NSString *none = bc_has_query_text() ? @"Return to search in Finder  ·  Esc to clear" : @"Esc to close";
-        g_keys_label.stringValue = bc_is_welcome() ? @"" : picked ? g_result_keys[(NSUInteger)g_selected] : (g_result_count == 0 ? none : @"");
+        g_keys_label.stringValue = g_page_keys != nil ? g_page_keys : bc_is_welcome() ? @"" : picked ? g_result_keys[(NSUInteger)g_selected] : (g_result_count == 0 ? none : @"");
     }
     BOOL footer = g_footer_h > 0.0;
     g_divider_bottom.hidden = g_keys_label.hidden = !footer;
@@ -1132,6 +1139,13 @@ static void bc_announce_selection(void) {
 }
 
 static void bc_move_selection(int32_t by) {
+    if (g_page_keys != nil) {
+        NSPoint at = g_page.contentView.bounds.origin;
+        CGFloat last = MAX(0.0, g_page.documentView.frame.size.height - g_page.contentView.bounds.size.height);
+        [g_page.contentView scrollToPoint:NSMakePoint(0.0, MAX(0.0, MIN(last, at.y + (CGFloat)by * 48.0)))];
+        [g_page reflectScrolledClipView:g_page.contentView];
+        return;
+    }
     if (g_result_count == 0) {
         return;
     }
@@ -1352,7 +1366,7 @@ static void bc_clear_search_field(void) {
 static void bc_return_pressed(void) {
     if (bc_has_selection()) {
         bc_trigger_activate((uint32_t)g_selected);
-    } else if (g_result_count == 0 && !g_capture && bc_has_query_text()) {
+    } else if (g_page_keys != nil || (g_result_count == 0 && !g_capture && bc_has_query_text())) {
         bc_emit_event(BC_EV_ACTIVATE, UINT32_MAX);
     }
 }
@@ -2517,6 +2531,8 @@ static void bc_refresh_row_icons(void) {
 void bc_ui_render_results(uint32_t mode_flags) {
     @autoreleasepool {
         bc_set_capture(0);
+        g_page_keys = nil;
+        g_page.hidden = YES;
         g_mode_flags = mode_flags;
         if (g_selected >= (int32_t)g_result_count) {
             g_selected = 0;
@@ -2593,6 +2609,51 @@ void bc_ui_show_notice(const uint8_t *msg_ptr, size_t msg_len, uint32_t capture)
         g_empty_label.stringValue = [[NSString alloc] initWithBytes:msg_ptr length:msg_len encoding:NSUTF8StringEncoding] ?: @"";
         bc_set_capture(capture != 0u ? 1 : 0);
         bc_layout_footer();
+    }
+}
+
+void bc_ui_show_page(const uint8_t *text_ptr, size_t text_len, const uint8_t *keys_ptr, size_t keys_len) {
+    @autoreleasepool {
+        if (g_page_keys == nil) {
+            bc_ui_clear_results();
+            bc_ui_render_results(BC_MODE_ACTIONS);
+            g_empty_label.hidden = YES;
+        }
+        if (g_page == nil) {
+            g_page = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, g_panel_w, 100)];
+            g_page.drawsBackground = NO;
+            g_page.hasVerticalScroller = YES;
+            g_page.scrollerStyle = NSScrollerStyleOverlay;
+            NSTextView *made = [[NSTextView alloc] initWithFrame:g_page.bounds];
+            made.editable = NO;
+            made.selectable = NO;
+            made.drawsBackground = NO;
+            made.textContainerInset = NSMakeSize(0, 12);
+            made.textContainer.lineFragmentPadding = 0;
+            g_page.documentView = made;
+            [g_vev addSubview:g_page];
+        }
+        g_page_keys = [[NSString alloc] initWithBytes:keys_ptr length:keys_len encoding:NSUTF8StringEncoding] ?: @"";
+        NSString *text = [[NSString alloc] initWithBytes:text_ptr length:text_len encoding:NSUTF8StringEncoding] ?: @"";
+        NSMutableParagraphStyle *roomy = [[NSMutableParagraphStyle alloc] init];
+        roomy.lineSpacing = 3.0;
+        NSTextView *tv = (NSTextView *)g_page.documentView;
+        [tv.textStorage setAttributedString:[[NSAttributedString alloc] initWithString:text attributes:@{
+            NSFontAttributeName: [NSFont systemFontOfSize:14.0],
+            NSForegroundColorAttributeName: bc_rgba(g_theme.txt_pri_r, g_theme.txt_pri_g, g_theme.txt_pri_b, g_theme.txt_pri_a),
+            NSParagraphStyleAttributeName: roomy,
+        }]];
+        CGFloat w = g_panel_w - 2.0 * (BC_EDGE + 3.0);
+        [tv setFrameSize:NSMakeSize(w, 10)];
+        [tv.layoutManager ensureLayoutForTextContainer:tv.textContainer];
+        CGFloat full = ceil([tv.layoutManager usedRectForTextContainer:tv.textContainer].size.height) + 24.0;
+        CGFloat h = MIN(full, 380.0);
+        [tv setFrameSize:NSMakeSize(w, full)];
+        g_page.frame = NSMakeRect(BC_EDGE + 3.0, BC_FOOTER_H, w, h);
+        g_page.hidden = NO;
+        g_page.accessibilityLabel = text;
+        g_footer_h = BC_FOOTER_H;
+        bc_position_panel_for_height(BC_HEADER_H + BC_FOOTER_H + h);
     }
 }
 
@@ -2738,6 +2799,11 @@ static const bc_ui_api_t G_UI_API = {
     .apps_for_file_copy = bc_ui_apps_for_file_copy,
     .open_with = bc_ui_open_with,
     .quit_app = bc_ui_quit_app,
+    .cartridge_start = bc_ui_cartridge_start,
+    .cartridge_copy = bc_ui_cartridge_copy,
+    .page_copy = bc_ui_page_copy,
+    .page_stop = bc_ui_page_stop,
+    .show_page = bc_ui_show_page,
     .shutdown = bc_ui_shutdown,
 };
 

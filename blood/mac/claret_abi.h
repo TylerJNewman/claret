@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 enum {
-    BC_UI_ABI_VERSION = 10,
+    BC_UI_ABI_VERSION = 11,
 };
 
 enum {
@@ -30,6 +30,7 @@ enum {
     BC_EV_COPY_FILE = 18,
     BC_EV_SCROLL = 19,
     BC_EV_FAILED = 20,
+    BC_EV_CARTRIDGE = 21,
 };
 
 enum {
@@ -154,6 +155,11 @@ typedef struct {
     uint64_t (*apps_for_file_copy)(const uint8_t *path_ptr, size_t path_len, uint8_t *buf_ptr, size_t buf_cap);
     int32_t (*open_with)(const uint8_t *path_ptr, size_t path_len, const uint8_t *app_ptr, size_t app_len);
     int32_t (*quit_app)(const uint8_t *path_ptr, size_t path_len);
+    int32_t (*cartridge_start)(const uint8_t *id_ptr, size_t id_len, const uint8_t *request_ptr, size_t request_len);
+    uint64_t (*cartridge_copy)(const uint8_t *id_ptr, size_t id_len, uint8_t *buf_ptr, size_t buf_cap);
+    uint64_t (*page_copy)(uint8_t *buf_ptr, size_t buf_cap);
+    void (*page_stop)(void);
+    void (*show_page)(const uint8_t *text_ptr, size_t text_len, const uint8_t *keys_ptr, size_t keys_len);
     void (*shutdown)(void);
 } bc_ui_api_t;
 
@@ -249,6 +255,11 @@ uint64_t bc_ui_running_apps_copy(uint8_t *buf_ptr, size_t buf_cap);
 uint64_t bc_ui_apps_for_file_copy(const uint8_t *path_ptr, size_t path_len, uint8_t *buf_ptr, size_t buf_cap);
 int32_t bc_ui_open_with(const uint8_t *path_ptr, size_t path_len, const uint8_t *app_ptr, size_t app_len);
 int32_t bc_ui_quit_app(const uint8_t *path_ptr, size_t path_len);
+int32_t bc_ui_cartridge_start(const uint8_t *id_ptr, size_t id_len, const uint8_t *request_ptr, size_t request_len);
+uint64_t bc_ui_cartridge_copy(const uint8_t *id_ptr, size_t id_len, uint8_t *buf_ptr, size_t buf_cap);
+uint64_t bc_ui_page_copy(uint8_t *buf_ptr, size_t buf_cap);
+void bc_ui_page_stop(void);
+void bc_ui_show_page(const uint8_t *text_ptr, size_t text_len, const uint8_t *keys_ptr, size_t keys_len);
 void bc_ui_shutdown(void);
 
 #endif

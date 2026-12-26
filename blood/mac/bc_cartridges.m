@@ -1,0 +1,87 @@
+#import "mac/bc_cartridge.h"
+
+static bc_cartridge_t g_cartridges[16];
+static uint32_t g_cartridge_count = 0;
+static NSMutableDictionary<NSString *, NSString *> *g_news = nil;
+static NSString *g_page_text = @"";
+static BOOL g_event_sent = NO;
+
+static NSString *bc_text(const uint8_t *ptr, size_t len) {
+    return ptr != NULL && len > 0 ? ([[NSString alloc] initWithBytes:ptr length:len encoding:NSUTF8StringEncoding] ?: @"") : @"";
+}
+
+static uint64_t bc_copy_out(NSString *text, uint8_t *buf, size_t cap) {
+    NSUInteger used = 0;
+    if (buf != NULL && text.length > 0) {
+        [text getBytes:buf maxLength:cap usedLength:&used encoding:NSUTF8StringEncoding options:0 range:NSMakeRange(0, text.length) remainingRange:NULL];
+    }
+    return used;
+}
+
+static void bc_tell(void) {
+    if (!g_event_sent) {
+        g_event_sent = YES;
+        bc_cartridge_event();
+    }
+}
+
+void bc_cartridge_add(bc_cartridge_t cartridge) {
+    if (g_cartridge_count < 16) {
+        g_cartridges[g_cartridge_count++] = cartridge;
+    }
+}
+
+void bc_cartridge_news(const char *name, NSString *news) {
+    NSString *id = @(name);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (g_news == nil) {
+            g_news = [NSMutableDictionary dictionary];
+        }
+        if (![g_news[id] isEqualToString:news]) {
+            g_news[id] = news;
+            bc_tell();
+        }
+    });
+}
+
+void bc_page_put(NSString *text) {
+    g_page_text = text;
+    bc_tell();
+}
+
+int32_t bc_ui_cartridge_start(const uint8_t *id_ptr, size_t id_len, const uint8_t *request_ptr, size_t request_len) {
+    @autoreleasepool {
+        NSString *id = bc_text(id_ptr, id_len);
+        g_event_sent = NO;
+        for (uint32_t i = 0; i < g_cartridge_count; i++) {
+            if ([id isEqualToString:@(g_cartridges[i].name)]) {
+                return g_cartridges[i].start(bc_text(request_ptr, request_len));
+            }
+        }
+        return 0;
+    }
+}
+
+uint64_t bc_ui_cartridge_copy(const uint8_t *id_ptr, size_t id_len, uint8_t *buf_ptr, size_t buf_cap) {
+    @autoreleasepool {
+        return bc_copy_out(g_news[bc_text(id_ptr, id_len)], buf_ptr, buf_cap);
+    }
+}
+
+uint64_t bc_ui_page_copy(uint8_t *buf_ptr, size_t buf_cap) {
+    @autoreleasepool {
+        g_event_sent = NO;
+        return bc_copy_out(g_page_text, buf_ptr, buf_cap);
+    }
+}
+
+void bc_ui_page_stop(void) {
+    @autoreleasepool {
+        for (uint32_t i = 0; i < g_cartridge_count; i++) {
+            if (g_cartridges[i].stop != NULL) {
+                g_cartridges[i].stop();
+            }
+        }
+        g_page_text = @"";
+    }
+}

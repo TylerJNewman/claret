@@ -12,6 +12,10 @@ pub enum ItemAction {
     ChangeHotkey,
     ChangeLook,
     SetQuery { query: str },
+    ChooseCartridges,
+    CopyText { text: str },
+    RunCartridge { id: str, request: str },
+    OpenPage { id: str, request: str },
 }
 
 @derive(Copy)
@@ -39,6 +43,8 @@ pub enum PanelMode {
     OpenWith { query: str, row: UiRow },
     PickingHotkey,
     PickingLook,
+    PickingCartridges,
+    Page { query: str, text: str },
 }
 
 pub struct LauncherState {
@@ -70,6 +76,7 @@ pub enum LauncherEvent {
     TabBack,
     ScrollTo { first: u64 },
     HotkeyPicked { spec: str },
+    CartridgeNews { page: str },
     Failed { message: str },
     Quit,
 }
@@ -98,6 +105,14 @@ pub enum LauncherEffect {
     SaveHotkey { spec: str },
     RenderLooks,
     SaveLook { look: str },
+    RenderDeck,
+    ToggleCartridge { id: str },
+    StartCartridges,
+    ReadCartridges,
+    StartPage { id: str, request: str, title: str },
+    StopPage,
+    ShowPage { text: str },
+    CopyPage { text: str },
     ShowFailure { message: str },
     Stop,
 }
@@ -211,6 +226,9 @@ pub fn row_action_of(kind: u8, target: str) -> Option<ItemAction> {
         if target == "change look" {
             return .Some(ItemAction.ChangeLook)
         }
+        if target == "choose cartridges" {
+            return .Some(ItemAction.ChooseCartridges)
+        }
         if target == "show help" {
             return .Some(ItemAction.SetQuery { query: "help" })
         }
@@ -231,6 +249,9 @@ pub fn row_action_of(kind: u8, target: str) -> Option<ItemAction> {
         }
         return .Some(ItemAction.RunWindow { cmd: target.clone() })
     }
+    if kind == 4u8 {
+        return cartridge_action_of(target)
+    }
     .None
 }
 
@@ -248,6 +269,7 @@ pub fn row_icon_id_of(action: ItemAction) -> u32 {
             else { 5u32 }
         }
         ItemAction.ChangeLook => 31u32,
+        ItemAction.ChooseCartridges => 1u32,
         ItemAction.EnterFileSearch => 6u32,
         ItemAction.ChangeHotkey => 21u32,
         ItemAction.SetQuery { .. } => 22u32,
@@ -284,6 +306,7 @@ pub fn help_rows(mut rows: Vec<UiRow>) {
     rows.push(text_row("Show in Finder, preview or copy", "help:actions"))
     rows.push(text_row("Change Claret's Look", "change look"))
     rows.push(text_row("Change Claret's Shortcut", "change shortcut"))
+    rows.push(text_row("Add Cartridges", "choose cartridges"))
 }
 
 pub fn action_rows(row: UiRow, running: bool, mut rows: Vec<UiRow>) {
@@ -354,6 +377,7 @@ pub fn row_detail_of(kind: u8, target: str) -> str {
     else if target == "help:folders" { "Type ~/" }
     else if target == "help:actions" { "Right-click it, or press Command K" }
     else if target == "change look" { "Pick a symbol and color" }
+    else if target == "choose cartridges" { "Turn extras on or off" }
     else if target == "act:open" { "Return" }
     else if target == "act:browse" { "Tab" }
     else if target == "act:reveal" { "Command Return" }
@@ -412,6 +436,7 @@ pub fn row_keys_of(kind: u8, target: str, running: bool, mode_flags: u32) -> str
     else if target == "help:actions" { "Return to pick a file  ·  Esc to go back" }
     else if target == "change shortcut" { "Return to change shortcut" }
     else if target == "change look" { "Return to see the looks" }
+    else if target == "choose cartridges" { "Return to see the cartridges" }
     else { "Return to run" }
 }
 
@@ -450,6 +475,16 @@ pub fn row_caps_of(kind: u8, target: str) -> u32 {
             }
             ItemAction.ChangeLook => {
                 caps |= icon_bits
+            }
+            ItemAction.ChooseCartridges => {
+                caps |= icon_bits
+            }
+            ItemAction.OpenPage { .. } => {}
+            ItemAction.CopyText { .. } => {
+                caps |= cap_dismiss_on_activate()
+            }
+            ItemAction.RunCartridge { .. } => {
+                caps |= cap_dismiss_on_activate()
             }
             ItemAction.OpenApp { .. } => {
                 caps |= cap_dismiss_on_activate() | cap_revealable() | cap_copyable() | cap_quicklookable()
@@ -493,6 +528,10 @@ pub fn should_record_usage_for_action(norm_q: str, action: ItemAction) -> bool {
         ItemAction.ReloadConfig => false,
         ItemAction.ChangeHotkey => false,
         ItemAction.ChangeLook => false,
+        ItemAction.ChooseCartridges => false,
+        ItemAction.CopyText { .. } => false,
+        ItemAction.RunCartridge { .. } => false,
+        ItemAction.OpenPage { .. } => false,
         ItemAction.SetQuery { .. } => false,
         _ => true,
     }
@@ -507,6 +546,9 @@ pub fn clone_ui_row(r: UiRow) -> UiRow {
         score: r.score,
         entry_idx: r.entry_idx,
         mtime: r.mtime,
+        detail: r.detail.clone(),
+        icon: r.icon.clone(),
+        keys: r.keys.clone(),
     }
 }
 
@@ -576,6 +618,8 @@ pub fn decode_ui_event(ev: UiEvent, qstr: str, now_ts: u64, cfg_stamp: u64) -> L
         LauncherEvent.TabBack
     } else if ev.kind == 19u32 {
         LauncherEvent.ScrollTo { first: ev.row_index.to_u64() }
+    } else if ev.kind == 21u32 {
+        LauncherEvent.CartridgeNews { page: qstr.clone() }
     } else if ev.kind == 20u32 {
         LauncherEvent.Failed { message: qstr.clone() }
     } else if ev.kind == 17u32 {
@@ -592,6 +636,8 @@ priv fn active_query_of(mode: PanelMode) -> str {
         PanelMode.OpenWith { query, .. } => query.clone(),
         PanelMode.PickingHotkey => "",
         PanelMode.PickingLook => "",
+        PanelMode.PickingCartridges => "",
+        PanelMode.Page { query, .. } => query.clone(),
         PanelMode.Hidden { .. } => "",
     }
 }
@@ -655,6 +701,18 @@ priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out:
                 out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
                 out.push(LauncherEffect.RenderLooks)
             }
+            ItemAction.ChooseCartridges => {
+                state.mode = PanelMode.PickingCartridges
+                state.scroll = 0u64
+                out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
+                out.push(LauncherEffect.RenderDeck)
+            }
+            ItemAction.OpenPage { id, request } => {
+                state.mode = PanelMode.Page { query: cur_q, text: "" }
+                out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
+                out.push(LauncherEffect.StartPage { id: id.clone(), request: request.clone(), title: row.name.clone() })
+                out.push(LauncherEffect.ShowPage { text: "" })
+            }
             ItemAction.ReloadConfig => {
                 state.mode = PanelMode.Hidden { resume_query: "", dismissed_at: 0u64 }
                 state.last_refresh_ts = now_ts
@@ -699,6 +757,7 @@ priv fn run_secondary(mut state: LauncherState, op: SecondaryOp, row: UiRow, now
 
 pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRow>) -> Vec<LauncherEffect> {
     let out = Vec.with_capacity<LauncherEffect>(8u64)
+    let had_page = state.mode is PanelMode.Page { .. }
     match ev {
         LauncherEvent.Quit => {
             out.push(LauncherEffect.Stop)
@@ -725,6 +784,9 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             out.push(LauncherEffect.SyncQuery { query: active_q.clone(), select_all: resumed })
             out.push(LauncherEffect.RenderQuery { query: active_q.clone() })
             out.push(LauncherEffect.PresentPanel)
+            if !state.cfg.cartridges.is_empty() {
+                out.push(LauncherEffect.StartCartridges)
+            }
 
             if cfg_stamp != state.last_cfg_stamp {
                 state.last_cfg_stamp = cfg_stamp
@@ -828,7 +890,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             }
         }
         LauncherEvent.ShowActions { row_index } => {
-            if state.mode is PanelMode.Visible { .. } && row_index < rows.len() && !rows[row_index].target.starts_with("help:") {
+            if state.mode is PanelMode.Visible { .. } && row_index < rows.len() && !rows[row_index].target.starts_with("help:") && rows[row_index].kind != 4u8 {
                 let row = clone_ui_row(rows[row_index])
                 state.mode = PanelMode.Actions { query: active_query_of(state.mode), row: clone_ui_row(row) }
                 out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
@@ -849,6 +911,17 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             out.push(LauncherEffect.ShowFailure { message: message.clone() })
             out.push(LauncherEffect.PresentPanel)
         }
+        LauncherEvent.CartridgeNews { page } => {
+            out.push(LauncherEffect.ReadCartridges)
+            if state.mode is PanelMode.Page { query, .. } {
+                if !page.is_empty() {
+                    state.mode = PanelMode.Page { query: query.clone(), text: page.clone() }
+                    out.push(LauncherEffect.ShowPage { text: page.clone() })
+                }
+            } else if state.mode is PanelMode.Visible { query } {
+                out.push(LauncherEffect.RenderQuery { query: query.clone() })
+            }
+        }
         LauncherEvent.HotkeyPicked { spec } => {
             if state.mode is PanelMode.PickingHotkey {
                 let problem = hotkey_problem(spec)
@@ -860,7 +933,11 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             }
         }
         LauncherEvent.ActivateRow { row_index, now_ts } => {
-            if rows.is_empty() && state.mode is PanelMode.Visible { .. } {
+            if state.mode is PanelMode.Page { text, .. } {
+                if !text.is_empty() {
+                    close_with(mut state, LauncherEffect.CopyPage { text: text.clone() }, mut out)
+                }
+            } else if rows.is_empty() && state.mode is PanelMode.Visible { .. } {
                 let q = active_query_of(state.mode)
                 let words = std.text.from_utf8_lossy(trim_file_prefix(q))
                 if !words.is_empty() {
@@ -871,6 +948,10 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                 if state.mode is PanelMode.PickingLook {
                     out.push(LauncherEffect.SaveLook { look: rows[row_index].target.clone() })
                     out.push(LauncherEffect.RenderLooks)
+                } else if state.mode is PanelMode.PickingCartridges {
+                    let picked = rows[row_index].target
+                    out.push(LauncherEffect.ToggleCartridge { id: picked[7u64..picked.len()].clone() })
+                    out.push(LauncherEffect.RenderDeck)
                 } else if state.mode is PanelMode.OpenWith { row, .. } {
                     close_with(mut state, LauncherEffect.OpenWithApp { path: row.target.clone(), app: rows[row_index].target.clone() }, mut out)
                 } else if acted_row_of(state.mode) is .Some(acted) {
@@ -900,6 +981,9 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                 }
             }
         }
+    }
+    if had_page && !(state.mode is PanelMode.Page { .. }) {
+        out.push(LauncherEffect.StopPage)
     }
     out
 }

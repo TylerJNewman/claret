@@ -266,6 +266,26 @@ uint64_t bc_ui_running_apps_copy(uint8_t *buf_ptr, size_t buf_cap) {
     return g_api != NULL ? g_api->running_apps_copy(buf_ptr, buf_cap) : 0;
 }
 
+int32_t bc_ui_cartridge_start(const uint8_t *id_ptr, size_t id_len, const uint8_t *request_ptr, size_t request_len) {
+    return g_api != NULL ? g_api->cartridge_start(id_ptr, id_len, request_ptr, request_len) : -1;
+}
+
+uint64_t bc_ui_cartridge_copy(const uint8_t *id_ptr, size_t id_len, uint8_t *buf_ptr, size_t buf_cap) {
+    return g_api != NULL ? g_api->cartridge_copy(id_ptr, id_len, buf_ptr, buf_cap) : 0;
+}
+
+uint64_t bc_ui_page_copy(uint8_t *buf_ptr, size_t buf_cap) {
+    return g_api != NULL ? g_api->page_copy(buf_ptr, buf_cap) : 0;
+}
+
+void bc_ui_page_stop(void) {
+    if (g_api != NULL) g_api->page_stop();
+}
+
+void bc_ui_show_page(const uint8_t *text_ptr, size_t text_len, const uint8_t *keys_ptr, size_t keys_len) {
+    if (g_api != NULL) g_api->show_page(text_ptr, text_len, keys_ptr, keys_len);
+}
+
 void bc_ui_shutdown(void) {
     if (g_api != NULL) g_api->shutdown();
 }
