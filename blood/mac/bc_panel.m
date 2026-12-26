@@ -238,6 +238,7 @@ static void bc_dismiss_panel_visual(uint32_t reason, int emit_hidden) {
     bc_set_capture(0);
     if (g_panel != nil && g_panel.isVisible) {
         [g_panel orderOut:nil];
+        bc_guard_stop();
         if (emit_hidden) {
             bc_emit_event(BC_EV_HIDDEN, reason);
         }
@@ -646,6 +647,44 @@ static NSString *bc_row_detail(uint32_t i) {
         : path;
 }
 
+static NSImage *bc_icon_for_result(uint8_t kind, uint32_t caps, NSString *target);
+
+static void bc_refresh_row_icons(void);
+
+static NSImage *bc_load_file_icon(NSString *key, NSString *target) {
+    static NSMutableSet<NSString *> *loading = nil;
+    if (loading == nil) {
+        loading = [NSMutableSet set];
+    }
+    if ([loading containsObject:key]) {
+        return nil;
+    }
+    [loading addObject:key];
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    __block NSImage *loaded = nil;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+        @autoreleasepool {
+            loaded = [[NSWorkspace sharedWorkspace] iconForFile:target];
+            dispatch_semaphore_signal(done);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (![loading containsObject:key]) {
+                    return;
+                }
+                [loading removeObject:key];
+                if (loaded != nil) {
+                    g_icon_cache[key] = loaded;
+                    bc_refresh_row_icons();
+                }
+            });
+        }
+    });
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC)) != 0) {
+        return nil;
+    }
+    [loading removeObject:key];
+    return loaded;
+}
+
 static NSImage *bc_icon_for_result(uint8_t kind, uint32_t caps, NSString *target) {
     if (g_icon_cache == nil) {
         g_icon_cache = [NSMutableDictionary dictionary];
@@ -681,7 +720,10 @@ static NSImage *bc_icon_for_result(uint8_t kind, uint32_t caps, NSString *target
     }
     NSImage *img = nil;
     if ((kind == 0 || kind == 2 || kind == 3) && target.length > 0) {
-        img = [[NSWorkspace sharedWorkspace] iconForFile:target];
+        img = bc_load_file_icon(key, target);
+        if (img == nil) {
+            return [NSImage imageWithSystemSymbolName:(kind == 3 ? @"folder" : (kind == 2 ? @"doc" : @"app")) accessibilityDescription:nil];
+        }
     }
     if (look > 0u && look <= 10u) {
         const bc_look_t *l = &BC_LOOKS[look - 1u];
@@ -1285,6 +1327,7 @@ void bc_ui_present_panel(void) {
     }
     @autoreleasepool {
         bc_position_panel_for_height(g_panel.frame.size.height);
+        bc_guard_start();
         [g_panel makeKeyAndOrderFront:nil];
         bc_focus_search_editor(nil, NO, g_pending_select_all != 0, YES);
         g_pending_select_all = 0;
@@ -2408,6 +2451,16 @@ void bc_ui_push_result(
     }
 }
 
+static void bc_refresh_row_icons(void) {
+    for (uint32_t i = 0; i < g_result_count; i++) {
+        NSImage *icon = bc_icon_for_result(g_result_kinds[i], g_result_caps[i], g_result_targets[i]);
+        ClaretRowView *rv = g_row_views[i];
+        if (rv.iconView.image != icon) {
+            rv.iconView.image = icon;
+        }
+    }
+}
+
 void bc_ui_render_results(uint32_t mode_flags) {
     @autoreleasepool {
         bc_set_capture(0);
@@ -2423,11 +2476,8 @@ void bc_ui_render_results(uint32_t mode_flags) {
                 rv.lastSelected = -1;
             }
             rv.runningDot.hidden = (g_result_caps[i] & BC_CAP_RUNNING) == 0;
-            NSImage *icon = bc_icon_for_result(g_result_kinds[i], g_result_caps[i], g_result_targets[i]);
-            if (rv.iconView.image != icon) {
-                rv.iconView.image = icon;
-            }
         }
+        bc_refresh_row_icons();
         bc_refresh_selection_visuals();
 
         CGFloat listH = g_result_count > 0 ? ((CGFloat)g_result_count * BC_ROW_H + BC_LIST_PAD * 2) : 56.0;

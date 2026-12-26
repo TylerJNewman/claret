@@ -30,6 +30,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     "$ROOT_DIR/blood/mac/bc_walker.m" \
     "$ROOT_DIR/blood/mac/bc_apps.m" \
     "$ROOT_DIR/blood/mac/bc_frecency.m" \
+    "$ROOT_DIR/blood/mac/bc_guard.m" \
     -o "$ROOT_DIR/blood/libclaret_ui.dylib"
   strip "$ROOT_DIR/blood/claret"
   strip -x "$ROOT_DIR/blood/libclaret_ui.dylib"
