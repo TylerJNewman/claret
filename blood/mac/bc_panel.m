@@ -761,6 +761,13 @@ static CGFloat bc_label_width(NSTextField *label) {
     return ceil(label.intrinsicContentSize.width) + 2.0 * BC_LABEL_INSET;
 }
 
+static void bc_refresh_selection_visuals(void);
+
+static void bc_trigger_actions(uint32_t idx) {
+    g_title_icon = g_result_kinds[idx] == 1 ? nil : bc_icon_for_result(g_result_kinds[idx], g_result_caps[idx], g_result_targets[idx]);
+    bc_emit_event(BC_EV_ACTIONS, idx);
+}
+
 @interface ClaretDropletView : NSView
 @end
 
@@ -961,11 +968,31 @@ static CGFloat bc_label_width(NSTextField *label) {
     [CATransaction commit];
 }
 
-- (void)mouseDown:(NSEvent *)event {
+- (void)showActions {
+    if (self.rowIndex < g_result_count && (g_mode_flags & BC_MODE_ACTIONS) == 0u) {
+        g_selected = (int32_t)self.rowIndex;
+        bc_refresh_selection_visuals();
+        bc_trigger_actions(self.rowIndex);
+    }
+}
+
+- (void)rightMouseDown:(NSEvent *)event {
     (void)event;
+    [self showActions];
+}
+
+- (void)activate {
     if (self.rowIndex < g_result_count) {
         g_selected = (int32_t)self.rowIndex;
         bc_trigger_activate(self.rowIndex);
+    }
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    if ((event.modifierFlags & NSEventModifierFlagControl) != 0u) {
+        [self showActions];
+    } else {
+        [self activate];
     }
 }
 
@@ -995,7 +1022,15 @@ static CGFloat bc_label_width(NSTextField *label) {
     if (self.rowIndex >= g_result_count) {
         return NO;
     }
-    [self mouseDown:[[NSEvent alloc] init]];
+    [self activate];
+    return YES;
+}
+
+- (BOOL)accessibilityPerformShowMenu {
+    if (self.rowIndex >= g_result_count) {
+        return NO;
+    }
+    [self showActions];
     return YES;
 }
 
@@ -1594,9 +1629,7 @@ static void bc_capture_key(NSEvent *event) {
             if ((g_mode_flags & BC_MODE_ACTIONS) != 0u) {
                 bc_emit_event(BC_EV_BACK, 0);
             } else if (bc_has_selection()) {
-                uint32_t at = (uint32_t)g_selected;
-                g_title_icon = g_result_kinds[at] == 1 ? nil : bc_icon_for_result(g_result_kinds[at], g_result_caps[at], g_result_targets[at]);
-                bc_emit_event(BC_EV_ACTIONS, (uint32_t)g_selected);
+                bc_trigger_actions((uint32_t)g_selected);
             }
             return YES;
         }
