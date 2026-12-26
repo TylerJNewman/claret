@@ -104,7 +104,7 @@ def jobs(c, tmp, shots, ask):
     s = c.do("open", wait=1)
     s = c.do("type", text="quit backt")
     shot("quit-background")
-    res["quit: two copies of a background app are listed when named"] = names(s) == ["Quit Backtest"] * 2 and sum(x.startswith("In background  ·  Opened ") for x in s["text"]) == 2
+    res["quit: two copies of a background app are listed when named"] = names(s) == ["Quit Backtest"] * 2 and len({x for x in s["text"] if x.startswith("In background  ·  Opened ")}) == 2
     s = c.do("type", text="quit ")
     res["quit: background apps stay out of the plain list"] = "Quit Backtest" not in names(s) and len(names(s)) > 0
     c.do("type", text="quit backt")

@@ -38,7 +38,7 @@ static NSString *quit_opened(NSRunningApplication *app) {
         return @"";
     }
     BOOL today = [[NSCalendar currentCalendar] isDateInToday:at];
-    return [NSDateFormatter localizedStringFromDate:at dateStyle:today ? NSDateFormatterNoStyle : NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle];
+    return [NSDateFormatter localizedStringFromDate:at dateStyle:today ? NSDateFormatterNoStyle : NSDateFormatterMediumStyle timeStyle:NSDateFormatterMediumStyle];
 }
 
 static int32_t quit_look(void) {
