@@ -1,0 +1,313 @@
+namespace claret
+
+priv struct Calculation { sum: str, answer: str }
+
+priv struct CalcInput {
+    at: u64 = 0,
+    sum: str = "",
+    operated: bool = false,
+    pending: bool = false,
+}
+
+priv fn calc_digit(b: u8) -> bool { b >= 48 && b <= 57 }
+priv fn calc_byte(s: str, at: u64) -> u8 { if at < s.len() { s.byte(at) } else { 0 } }
+priv fn calc_space(b: u8) -> bool { b == 32 || (b >= 9 && b <= 13) }
+
+priv fn calc_skip(s: str, mut p: CalcInput) {
+    while calc_space(calc_byte(s, p.at)) { p.at += 1 }
+}
+
+priv fn calc_filename(s: str) -> bool {
+    let dashes = 0u64
+    let first = s.len()
+    let digits = 0u64
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if calc_space(b) { return false }
+        if b == 45 {
+            if dashes == 0 { first = i }
+            dashes += 1
+        }
+        if calc_digit(b) { digits += 1 }
+    }
+    if dashes >= 2 { return true }
+    if dashes == 0 || first == 0 || first + 1 == s.len() || digits != s.len() - 1 { return false }
+    if first == 4 && (s.len() == 6 || s.len() == 7) {
+        let year = std.num.parse_u64(s[0..4].clone()) ?? 0
+        let month = std.num.parse_u64(s[5..s.len()].clone()) ?? 13
+        if year >= 1900 && year <= 2099 && month <= 12 && (month != 0 || s.len() == 6) { return true }
+    }
+    (first > 1 && s.byte(0) == 48) || (first + 2 < s.len() && s.byte(first + 1) == 48)
+}
+
+priv fn calc_slash_date(s: str) -> bool {
+    let first = 0u64
+    let second = 0u64
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == 47 {
+            if first == 0 && i > 0 { first = i }
+            else if first != 0 && second == 0 && i > first + 1 { second = i }
+            else { return false }
+        } else if !calc_digit(b) { return false }
+    }
+    if second == 0 || second + 1 == s.len() { return false }
+    let a = std.num.parse_u64(s[0..first]) ?? 0
+    let b = std.num.parse_u64(s[first + 1..second]) ?? 0
+    let c = std.num.parse_u64(s[second + 1..s.len()]) ?? 0
+    if first == 4 && a >= 1900 && a <= 2099 { return calc_day_month(b, c) }
+    s.len() - second - 1 == 4 && c >= 1900 && c <= 2099 && calc_day_month(a, b)
+}
+
+priv fn calc_day_month(a: u64, b: u64) -> bool {
+    a >= 1 && a <= 31 && b >= 1 && b <= 31 && (a <= 12 || b <= 12)
+}
+
+priv fn calc_question(text: str) -> str {
+    let s = lower_ascii_str(text.trim())
+    for lead in ["what is ", "what's ", "whats ", "calculate "] {
+        if s.starts_with(lead) { return s[lead.len()..s.len()].clone() }
+    }
+    s
+}
+
+priv fn calc_height(s: str) -> str {
+    let marks = s.replace("'", " ft ").replace("\"", " in ")
+    let words = Vec.new<str>()
+    for w in marks.split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+    if words.len() < 6 || (words[1] != "ft" && words[1] != "feet" && words[1] != "foot") { return s.clone() }
+    if words[3] != "in" && words[3] != "inches" && words[3] != "inch" { return s.clone() }
+    if words[4] != "in" && words[4] != "to" { return s.clone() }
+    let feet = std.num.parse_u64(words[0]) ?? 100000
+    let inches = std.num.parse_u64(words[2]) ?? 100000
+    if feet >= 100000 || inches >= 100000 { return s.clone() }
+    "${feet * 12 + inches} in in ${words[5]}"
+}
+
+priv fn calc_word_at(s: str, at: u64, word: str) -> bool {
+    let end = at + word.len()
+    if end > s.len() { return false }
+    for i in 0..word.len() { if s.byte(at + i) != word.byte(i) { return false } }
+    let after = calc_byte(s, end)
+    !(after >= 97 && after <= 122)
+}
+
+pub fn calculate(text: str) -> Option<Calculation> {
+    if text.is_empty() || text.len() > 128 { return .None }
+    if text.len() > 64 {
+        let n = 0u64
+        for _ in text.chars() { n += 1; if n > 64 { return .None } }
+    }
+    let plain = calc_height(calc_question(text))
+    let s = plain.trim()
+    let forced = s.starts_with("=") || s.ends_with("=")
+    if !forced && ((s.contains("-") && calc_filename(s)) ||
+        (s.contains("/") && calc_slash_date(s))) { return .None }
+    let start = if s.starts_with("=") { 1u64 } else { 0u64 }
+    let end = if s.ends_with("=") { s.len() - 1 } else { s.len() }
+    if start >= end { return .None }
+    calc_read(s[start..end].trim(), forced) catch { std.Malformed { .. } => .None }
+}
+
+priv fn calc_read(s: str, forced: bool) -> Option<Calculation> fails { std.Malformed } {
+    let p = CalcInput {}
+    let n = calc_expr(s, mut p, 0, 0)?
+    let answer = ""
+    if p.at == s.len() {
+        if !forced && !p.operated { return .None }
+        answer = calc_format(n.value, false)
+    } else {
+        if p.operated || s.starts_with("(") { return .None }
+        let .Some(converted) = calc_convert(n.value, s[p.at..s.len()]) else { return .None }
+        answer = calc_format(converted.0, true)
+        answer.push(" ")
+        answer.push(converted.1)
+        p.sum.push(converted.2)
+    }
+    .Some(Calculation { sum: move p.sum, answer: move answer })
+}
+
+@derive(Copy)
+priv struct CalcTerm { value: CalcValue, percent: bool = false }
+
+priv fn calc_expr(s: str, mut p: CalcInput, min: u8, depth: u8) -> CalcTerm fails { std.Malformed } {
+    if depth == 16 { fail std.Malformed { at: p.at } }
+    calc_skip(s, mut p)
+    if p.at == s.len() { p.pending = true; fail std.Malformed { at: p.at } }
+    let term = match calc_byte(s, p.at) {
+        40 => {
+            p.at += 1
+            p.sum.push("(")
+            let inside = calc_expr(s, mut p, 0, depth + 1)?
+            if calc_byte(s, p.at) != 41 {
+                p.pending = p.at == s.len()
+                fail std.Malformed { at: p.at }
+            }
+            p.at += 1
+            p.sum.push(")")
+            inside
+        }
+        45 => {
+            p.at += 1
+            p.sum.push("−")
+            let inside = calc_expr(s, mut p, 4, depth + 1)?
+            CalcTerm { value: calc_negate(inside.value), percent: inside.percent }
+        }
+        36 => {
+            p.at += 1
+            CalcTerm { value: calc_number(s, mut p)? }
+        }
+        112 => {
+            if !calc_word_at(s, p.at, "pi") { fail std.Malformed { at: p.at } }
+            p.at += 2
+            p.sum.push("π")
+            CalcTerm { value: .Real(3.141592653589793) }
+        }
+        115 => {
+            if !calc_word_at(s, p.at, "sqrt") { fail std.Malformed { at: p.at } }
+            p.at += 4
+            p.sum.push("√")
+            let inside = calc_expr(s, mut p, 5, depth + 1)?
+            p.operated = true
+            CalcTerm { value: calc_apply(94, inside.value, .Real(0.5))? }
+        }
+        _ => CalcTerm { value: calc_number(s, mut p)? },
+    }
+    calc_skip(s, mut p)
+    if calc_byte(s, p.at) == 37 && !term.percent {
+        term = CalcTerm { value: .Real(calc_float(term.value) / 100.0), percent: true }
+        p.operated = true
+        p.at += 1
+        p.sum.push("%")
+    }
+    while true {
+        calc_skip(s, mut p)
+        let op = calc_byte(s, p.at)
+        let width = 1u64
+        if op == 195 {
+            let tail = calc_byte(s, p.at + 1)
+            if tail == 151 { op = 42; width = 2 }
+            if tail == 183 { op = 47; width = 2 }
+        }
+        let of = false
+        let off = false
+        if op == 120 && p.at > 0 && calc_space(calc_byte(s, p.at - 1)) && calc_space(calc_byte(s, p.at + 1)) { op = 42 }
+        if op == 109 && calc_word_at(s, p.at, "mod") { op = 37; width = 3 }
+        if term.percent && calc_word_at(s, p.at, "off") { op = 42; width = 3; off = true }
+        if term.percent && calc_word_at(s, p.at, "tip on") { op = 42; width = 6; of = true }
+        if op == 111 && term.percent {
+            if s.len() - p.at == 1 || (s.len() - p.at == 2 && s.byte(p.at + 1) == 102) {
+                p.at = s.len()
+                break
+            }
+            if calc_byte(s, p.at + 1) == 102 && calc_space(calc_byte(s, p.at + 2)) {
+                op = 42
+                width = 2
+                of = true
+            }
+        }
+        let prec: u8 = match op { 43 | 45 => 1, 42 | 47 | 37 => 2, 94 => 4, _ => 0 }
+        if prec == 0 || prec < min { break }
+        let kept = p.sum.len()
+        let worked = p.operated
+        p.at += width
+        p.sum.push(if off { " off " } else if of { " of " } else {
+            match op { 43 => " + ", 45 => " − ", 42 => " × ", 47 => " ÷ ", 37 => " mod ", _ => " ^ " }
+        })
+        let right = calc_expr(s, mut p, if op == 94 { prec } else { prec + 1 }, depth + 1) catch {
+            std.Malformed { .. } => {
+                if !p.pending { fail std.Malformed { at: p.at } }
+                p.sum = p.sum[0..kept].clone()
+                p.operated = worked
+                return term
+            },
+        }
+        p.operated = true
+        let value = right.value
+        if off { term = CalcTerm { value: .Real(1.0 - calc_float(term.value)) } }
+        if right.percent && (op == 43 || op == 45) { value = .Real(calc_float(term.value) * calc_float(value)) }
+        term = CalcTerm { value: calc_apply(op, term.value, value)? }
+    }
+    term
+}
+priv fn calc_grouped(s: str, sep: u8) -> bool {
+    if s.starts_with("0") { return false }
+    let group = 0u64
+    let seen = false
+    for i in 0..s.len() {
+        if s.byte(i) == sep {
+            if group == 0 || group > 3 || (seen && group != 3) { return false }
+            seen = true
+            group = 0
+        } else {
+            if !calc_digit(s.byte(i)) { return false }
+            group += 1
+        }
+    }
+    seen && group == 3
+}
+
+priv fn calc_number(s: str, mut p: CalcInput) -> CalcValue fails { std.Malformed } {
+    let start = p.at
+    let local: u8 = 46
+    let foreign: u8 = 44
+    let decimal = 0u64
+    let local_count = 0u64
+    let foreign_at = 0u64
+    let foreign_count = 0u64
+    let digits = 0u64
+    while p.at < s.len() {
+        let b = s.byte(p.at)
+        if b == local {
+            decimal = p.at + 1
+            local_count += 1
+        } else if b == foreign {
+            foreign_at = p.at + 1
+            foreign_count += 1
+        } else if calc_digit(b) { digits += 1 }
+        else { break }
+        p.at += 1
+    }
+    if digits == 0 {
+        p.pending = p.at == s.len() && p.at == start + 1
+        fail std.Malformed { at: start }
+    }
+    if local_count > 1 {
+        let end = if foreign_count == 0 { p.at } else { foreign_at - 1 }
+        if foreign_count > 1 || (foreign_count == 1 && foreign_at < decimal) || !calc_grouped(s[start..end], local) {
+            fail std.Malformed { at: start }
+        }
+        decimal = foreign_at
+    } else if foreign_count != 0 {
+        if decimal != 0 && foreign_at > decimal { fail std.Malformed { at: start } }
+        let end = if decimal == 0 { p.at } else { decimal - 1 }
+        if !calc_grouped(s[start..end], foreign) {
+            if decimal != 0 || foreign_count != 1 { fail std.Malformed { at: start } }
+            decimal = foreign_at
+        }
+    }
+    let plain = ""
+    for i in start..p.at {
+        if calc_digit(s.byte(i)) { plain.push(s[i..i + 1]) }
+        else if i + 1 == decimal { plain.push(".") }
+    }
+    p.sum.push(plain)
+    if decimal == 0 {
+        let whole = std.num.parse_u64(plain) ?? 10000000000000000000u64
+        if whole <= CALC_MAX { return .Whole(whole, false) }
+    }
+    if plain.starts_with(".") { plain = "0$plain" }
+    if plain.ends_with(".") { plain.push("0") }
+    let real = std.num.parse_f64(plain)?
+    if !real.is_finite() { fail std.Malformed { at: start } }
+    .Real(real)
+}
+
+pub fn calculator_cartridge(mut deck: Deck) {
+    if !cartridge_is_on(mut deck, "calculator", "Calculator", "Type a sum or a unit") {
+        return
+    }
+    if calculate(deck.query) is .Some(c) {
+        deck.first.push(CartridgeRow { name: c.answer.clone(), detail: c.sum.clone(), icon: "equal.circle", keys: "Return to copy the answer", target: "copy:${c.answer}" })
+    }
+}

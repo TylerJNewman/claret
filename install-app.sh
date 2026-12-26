@@ -147,6 +147,11 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
+for extra in "$ROOT_DIR"/blood/cartridges/*/Info.plist; do
+  [[ -f "$extra" ]] && /usr/libexec/PlistBuddy -c "Merge $extra" "$APP_DIR/Contents/Info.plist" >/dev/null
+done
+cp "$ROOT_DIR/THIRD_PARTY.md" "$APP_DIR/Contents/Resources/THIRD_PARTY.md"
+
 codesign --force --deep --sign - --identifier com.tylerjnewman.claret "$APP_DIR" 2>/dev/null
 
 OLD_PLIST="$LAUNCH_AGENTS_DIR/com.bloodcast.launcher.plist"

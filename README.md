@@ -112,6 +112,15 @@ cmd	Notes	open	~/Documents/Notes
 cmd	Sleep Display	shell	pmset displaysleepnow
 ```
 
+## Cartridges
+
+Cartridges are extras you can add. They are all off until you turn them on: type `cartridges`, press `Return`, and pick from the list.
+
+- **Calculator**: type `18% tip on 62.50`, `20% off 80`, `5 km in miles` or `sqrt 2`. Press `Return` to copy the answer.
+- **Ask and Search**: type `ask`, then a question. Claret passes it to the Codex command on your Mac, signed in as you, and shows the answer. `google` and `github` search those sites. Your question goes to the service you pick.
+- **Next Meeting**: type `meeting` to see what is next and join the call. A meeting that is about to start also shows when you open Claret. It asks for access to your calendar when you turn it on.
+- **Quit a Stuck App**: type `quit` to close an app. One that has stopped responding is listed first. It needs Accessibility access to tell which app is stuck.
+
 ## Shortcuts
 
 | Shortcut | Action |
@@ -136,5 +145,7 @@ cmd	Sleep Display	shell	pmset displaysleepnow
 Type `help` or `?` to see how to use Claret.
 
 ## License
+
+Parts of the cartridges come from other open source projects. See [THIRD_PARTY.md](THIRD_PARTY.md).
 
 [MIT](LICENSE)

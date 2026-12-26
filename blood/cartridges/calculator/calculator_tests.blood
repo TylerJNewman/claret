@@ -1,0 +1,154 @@
+namespace claret
+
+test "calculator accepts sums, not search names" {
+    let cases = [
+        ("12*7", "84"), ("(80+15)/3", "31.6666666667"), ("(-2)^3", "-8"),
+        ("-2^2", "-4"), ("2^3^2", "512"), ("3 × 4 ÷ 2", "6"),
+        ("20% of 80", "16"), ("80 + 10%", "88"), ("80 - 10%", "72"),
+        ("24/7", "3.42857142857"), ("2026 - 12", "2014"), ("2026-12=", "2014"),
+        ("=10", "10"), ("0.1 + 0.2", "0.3"), ("1,5 + .5", "2"),
+        ("9999999999999999998 + 1", "9999999999999999999"),
+        ("9999999999999999999 + 1", "1e19"),
+        ("5 km in miles", "3.106856 miles"), ("30 c to f", "86 °F"),
+        ("1 kB in B", "1000 B"), ("1 KiB in B", "1024 B"),
+        ("10", ""), ("1password", ""), ("7-zip", ""), ("3d", ""),
+        ("2026-12", ""), ("2026-12-26", ""), ("01-2", ""), ("7--2", ""),
+        ("1/0", ""), ("10^309", ""), ("(-2)^0.5", ""), ("1 + 2 x", ""),
+        ("99 kg to km", ""), ("1 usd to vnd", ""), ("sqrt(4)", "2"),
+    ]
+    for c in cases {
+        let result = calculate(c.0)
+        if result is .Some(r) { assert r.answer == c.1 }
+        else { assert c.1 == "" }
+    }
+}
+
+test "calculator shows the separator it understood" {
+    let .Some(p) = calculate("1.500 + 1") else { assert false; return }
+    assert p.sum == "1.500 + 1"
+    assert p.answer == "2.5"
+    let .Some(g) = calculate("1,234.5 + 0,25") else { assert false; return }
+    assert g.sum == "1234.5 + 0.25"
+    assert g.answer == "1234.75"
+    assert calculate("1,2.3 + 4") is .None
+    assert calculate("((((((((((((((((((((1+2))))))))))))))))))))") is .None
+    assert calculate("1 + 111111111111111111111111111111111111111111111111111111111111111") is .None
+}
+
+test "calculator unit table covers each dimension" {
+    let cases = [
+        ("1 mile in m", "1609.344 m"),
+        ("1 lb to kg", "0.453592 kg"),
+        ("32 °F in °C", "0 °C"),
+        ("1 acre to m²", "4046.856422 m²"),
+        ("1 gal to L", "3.785412 L"),
+        ("1 mph in km/h", "1.609344 km/h"),
+        ("1 day in h", "24 h"),
+        ("1 MiB in KiB", "1024 KiB"),
+    ]
+    for c in cases {
+        let .Some(r) = calculate(c.0) else { assert false; return }
+        assert r.answer == c.1
+    }
+}
+
+test "calculator refuses only plausible year-month names" {
+    for text in ["1900-0", "2026-1", "2026-01", "2026-09", "2099-12", "2026-00"] {
+        assert calculate(text) is .None
+    }
+    for text in ["1500-20", "1899-12", "2100-12", "2026-13", "2026-00=", "2026 -1", "2026-1="] {
+        assert calculate(text) is .Some(_)
+    }
+}
+
+test "calculator leaves digit names and slash dates to search" {
+    for text in ["555-0100", "09-11", "2026/12/26", "12/26/2026", "26/12/2026", "01/02/1900",
+        " 555-0100", "2026-12-26 ", "2026/12/26 ", "555-0100 "] {
+        assert calculate(text) is .None
+    }
+    for text in ["12/26", "12-26", "9-11", "15-7", "0-2", "100/5/2", "100/5/2000", "2026/13/26",
+        "2026/12/32", "0/12/2026", "2026/12/26/2", "=2026/12/26", "12/26/2026=",
+        "2026 /12/26", "555-0100="] {
+        assert calculate(text) is .Some(_)
+    }
+}
+
+test "calculator zeros float cancellation but keeps small values" {
+    let .Some(z) = calculate("0.3 - 0.1 - 0.2") else { assert false; return }
+    assert z.answer == "0"
+    let .Some(whole) = calculate("10000000000000000.0 - 9999999999999998.0") else { assert false; return }
+    assert whole.answer == "2"
+    let .Some(tiny) = calculate("0.0000000000000001 + 0") else { assert false; return }
+    assert tiny.answer == "1e-16"
+}
+
+test "calculator accepts repeated grouping in either region" {
+    for c in ["=1,500,000", "=1.500.000"] {
+        let .Some(r) = calculate(c) else { assert false; return }
+        assert r.answer == "1500000"
+        assert r.sum == "1500000"
+    }
+    assert calculate("=1.50.000") is .None
+}
+
+test "calculator accepts long and lowercase units and rounds conversions" {
+    let cases = [
+        ("5 gb IN mb", "5000 MB"), ("1 TB in GB", "1000 GB"), ("1 TiB to gib", "1024 GiB"),
+        ("1 week in d", "7 d"), ("1 t in kilograms", "1000 kg"),
+        ("1 square metres in cm²", "10000 cm²"), ("1 litre in ml", "1000 mL"),
+        ("1 kilometers to millimetres", "1000000 mm"), ("1 centimeters in meters", "0.01 m"),
+        ("1 grams in milligrams", "1000 mg"), ("0 celsius in kelvin", "273.15 K"),
+        ("32 fahrenheit to celsius", "0 °C"), ("5 km in miles", "3.106856 miles"),
+        ("1 L to gallons", "0.264172 US gal"), ("1 mm in km", "0.000001 km"),
+        ("1 cm² in km²", "1e-10 km²"), ("1 cm in inches", "0.393701 inches"),
+        ("1 m in feet", "3.28084 feet"), ("1 m in yards", "1.093613 yards"),
+        ("1 kg in pounds", "2.204623 pounds"), ("1 kg in ounces", "35.273962 ounces"),
+    ]
+    for c in cases {
+        let .Some(r) = calculate(c.0) else { assert false; return }
+        assert r.answer == c.1
+    }
+}
+
+test "calculator retains complete work while typing" {
+    let cases = [
+        ("(80+15)/", "(80 + 15)", "95"),
+        ("(80+15)/3", "(80 + 15) ÷ 3", "31.6666666667"),
+        ("2+3*(", "2 + 3", "5"),
+        ("2+3*(4+", "2 + 3", "5"),
+        ("(2+3* -4)-1", "(2 + 3 × −4) − 1", "-11"),
+        ("2+3 + .", "2 + 3", "5"),
+        ("20% of", "20%", "0.2"), ("20% of 80", "20% of 80", "16"),
+        ("5 km in m", "5 km in m", "5000 m"),
+        ("5 km in mi", "5 km in miles", "3.106856 miles"),
+        ("5 km in mil", "5 km in miles", "3.106856 miles"),
+        ("5 km in mile", "5 km in miles", "3.106856 miles"),
+        ("5 km in miles", "5 km in miles", "3.106856 miles"),
+    ]
+    for c in cases {
+        let .Some(r) = calculate(c.0) else { assert false; return }
+        assert r.sum == c.1
+        assert r.answer == c.2
+    }
+    for text in ["2+3x", "1920x1080", "8x8", "2+3/0", "2+3*)", "5 km in milx"] {
+        assert calculate(text) is .None
+    }
+}
+
+test "calculator reads the words people use" {
+    let cases = [
+        ("20% off 80", "20% off 80", "64"), ("18% tip on 62.50", "18% of 62.50", "11.25"),
+        ("$45 * 3", "45 × 3", "135"), ("3 x 4", "3 × 4", "12"), ("10 mod 3", "10 mod 3", "1"),
+        ("sqrt(144) + 1", "√(144) + 1", "13"), ("2 * pi", "2 × π", "6.28318530718"),
+        ("What is 12*7", "12 × 7", "84"), ("5'10\" in cm", "70 inches in cm", "177.8 cm"),
+        ("2 cups in ml", "2 cups in mL", "473.176473 mL"),
+    ]
+    for c in cases {
+        let .Some(r) = calculate(c.0) else { assert false; return }
+        assert r.sum == c.1
+        assert r.answer == c.2
+    }
+    for text in ["pi", "pie", "spotify", "3 x", "x 4", "10 mod 0", "what is", "5 ft 10", "20% offer"] {
+        assert calculate(text) is .None
+    }
+}

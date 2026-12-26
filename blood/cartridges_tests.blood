@@ -1,0 +1,86 @@
+namespace claret
+
+priv fn test_row(name: str) -> CartridgeRow {
+    CartridgeRow { name: name.clone(), detail: "", icon: "circle", keys: "", target: "copy:${name}" }
+}
+
+test "a list of cartridges is read, toggled and written back" {
+    let on = parse_cartridge_list(" Calculator, ask,ask,none ")
+    assert on.len() == 2u64
+    assert on[0] == "calculator" && on[1] == "ask"
+    assert cartridge_list_value(toggled_cartridges(on, "ask")) == "calculator"
+    assert cartridge_list_value(toggled_cartridges(on, "quit")) == "calculator,ask,quit"
+    assert cartridge_list_value(Vec.new<str>()) == "none"
+    assert parse_cartridge_list("none").is_empty()
+    assert default_config().cartridges.is_empty()
+    assert parse_config("cartridges\tcalculator,ask\n").cartridges.len() == 2u64
+    assert with_config_line("cartridges\tnone\n", "cartridges", "ask") == "cartridges\task\n"
+}
+
+test "every cartridge starts off, and an unknown one is ignored" {
+    let deck = make_deck(["not a cartridge"])
+    assert deck.on.is_empty()
+    for q in ["", "12*7", "quit", "meeting", "ask why", "google x"] {
+        let rows = Vec.new<UiRow>()
+        add_cartridge_rows(mut deck, q, 0u64, mut rows)
+        assert rows.is_empty()
+    }
+    let listed = Vec.new<UiRow>()
+    deck_rows(deck, mut listed)
+    assert listed.len() == deck.cards.len()
+    for r in listed { assert r.detail.ends_with("Off") }
+}
+
+test "a cartridge row does one thing and is never remembered" {
+    let r = ui_row_of(test_row("4"))
+    assert r.id.is_empty()
+    assert row_action_of(r.kind, r.target) is .Some(ItemAction.CopyText { .. })
+    assert row_caps_of(r.kind, r.target) == cap_dismiss_on_activate()
+    assert row_action_of(4u8, "open:https://x.test") is .Some(ItemAction.OpenUrl { .. })
+    assert row_action_of(4u8, "run:quit:force 1 /A.app") is .Some(ItemAction.RunCartridge { .. })
+    assert row_action_of(4u8, "run:broken") is .None
+    assert (row_caps_of(4u8, "page:ask:x why") & cap_dismiss_on_activate()) == 0u32
+}
+
+test "cartridge rows keep the list to eight" {
+    let rows = Vec.new<UiRow>()
+    for n in 0..8 { rows.push(text_row("app $n", "app $n")) }
+    place_cartridge_rows([test_row("top")], [test_row("end")], mut rows)
+    assert rows.len() == 8u64
+    assert rows[0].name == "top"
+    assert rows[1].name == "app 0"
+    assert rows[7].name == "end"
+}
+
+test "a page opens, fills, copies on Return, and stops when it closes" {
+    let cfg = default_config()
+    cfg.cartridges.push("ask")
+    let st = make_launcher_state("/home/u", move cfg, 0u64, 100u64, 1000u64)
+    let none = Vec.new<UiRow>()
+    let shown = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+    assert shown[2] is LauncherEffect.PresentPanel
+    assert shown[3] is LauncherEffect.StartCartridges
+    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "ask why" }, none)
+    let rows: Vec<UiRow> = [ui_row_of(CartridgeRow { name: "Ask X", detail: "", icon: "", keys: "", target: "page:ask:x why" })]
+    let opened = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
+    assert opened[1] is LauncherEffect.StartPage { .. }
+    assert opened[2] is LauncherEffect.ShowPage { text: "" }
+    assert step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, none).is_empty()
+    let filled = step_launcher(mut st, LauncherEvent.CartridgeNews { page: "Because." }, none)
+    assert filled[1] is LauncherEffect.ShowPage { text: "Because." }
+    let copied = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1004u64 }, none)
+    assert copied[1] is LauncherEffect.CopyPage { text: "Because." }
+    assert copied[copied.len() - 1u64] is LauncherEffect.StopPage
+}
+
+test "Esc leaves a page and brings back what was typed" {
+    let st = make_launcher_state("/home/u", default_config(), 0u64, 100u64, 1000u64)
+    let none = Vec.new<UiRow>()
+    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "ask why" }, none)
+    let rows: Vec<UiRow> = [ui_row_of(CartridgeRow { name: "Ask X", detail: "", icon: "", keys: "", target: "page:ask:x why" })]
+    let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
+    let back = step_launcher(mut st, LauncherEvent.Back, none)
+    assert back[0] is LauncherEffect.SyncQuery { query: "ask why", select_all: false }
+    assert back[2] is LauncherEffect.StopPage
+}

@@ -1317,6 +1317,7 @@ priv fn load_live_index(home: str, cfg: Config, boosts: BoostLookup, app_names: 
     push_cmd_alias(mut names, mut targets, mut initials, mut hot, mut cold, "Hotkey")
     push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Change Claret's Look", "change look", boosts, mut id_scratch)
     push_cmd_alias(mut names, mut targets, mut initials, mut hot, mut cold, "Change Symbol and Color")
+    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Cartridges", "choose cartridges", boosts, mut id_scratch)
     push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Sleep", "shell:${sleep_cmd()}", boosts, mut id_scratch)
     push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Start Screen Saver", "shell:${screen_saver_cmd()}", boosts, mut id_scratch)
     push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Toggle Dark Mode", "shell:${dark_mode_cmd()}", boosts, mut id_scratch)

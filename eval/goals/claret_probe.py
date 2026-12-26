@@ -11,6 +11,7 @@ def build_probe(out):
     fw = [x for f in ("AppKit", "ApplicationServices", "Carbon", "Foundation", "Quartz", "QuartzCore") for x in ("-framework", f)]
     mac = ROOT / "blood/mac"
     srcs = [str(p) for p in sorted(mac.glob("bc_*.m")) if p.name != "bc_panel.m"]
+    srcs += [str(p) for p in sorted(ROOT.glob("blood/cartridges/*/*.m"))]
     subprocess.run(["clang", "-shared", "-O2", "-std=c23", "-fobjc-arc", f"-I{ROOT}/blood", *fw,
                     str(Path(__file__).with_name("probe.m")), *srcs, "-o", str(out)], check=True)
 

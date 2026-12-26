@@ -1,0 +1,63 @@
+namespace claret
+
+priv fn meeting_rows_at(now: u64, q: str, news: str) -> (Vec<CartridgeRow>, Vec<CartridgeRow>) {
+    let deck = make_deck(["meeting"])
+    deck.news.insert("meeting", news.clone())
+    deck.query = q.clone()
+    deck.now = now
+    meeting_cartridge(mut deck)
+    (deck.first, deck.last)
+}
+
+priv fn sample_day() -> str {
+    "ok\n10000\t11800\tStandup\tme@acme.com\t\t\tJoin: https://meet.google.com/abc-defg-hij.\n20000\t21800\tDentist\t\t\t12 High St\t\n"
+}
+
+test "links are found in any field, and only when they open a room" {
+    let cases = [
+        ("Join https://acme.zoom.us/j/123?pwd=x, thanks", "Zoom", "https://acme.zoom.us/j/123?pwd=x"),
+        ("<a href=\"https://teams.microsoft.com/l/meetup-join/19%3a\">", "Teams", "https://teams.microsoft.com/l/meetup-join/19%3a"),
+        ("(https://whereby.com/room)", "Whereby", "https://whereby.com/room"),
+        ("https://acme.webex.com/meet/jo", "Webex", "https://acme.webex.com/meet/jo"),
+        ("Agenda https://docs.google.com/d/1 then https://us02web.zoom.us/my/jo", "Zoom", "https://us02web.zoom.us/my/jo"),
+    ]
+    for c in cases {
+        let .Some(l) = meeting_link([c.0.clone()], "") else { assert false; return }
+        assert l.service == c.1
+        assert l.url == c.2
+    }
+    for text in ["", "https://zoom.us/download", "https://meet.google.com/", "https://notzoom.us/j/1", "http://", "https://"] {
+        assert meeting_link([text.clone()], "") is .None
+    }
+}
+
+test "a Google Meet link opens in the account that was invited" {
+    let .Some(l) = meeting_link(["https://meet.google.com/abc"], "me@acme.com") else { assert false; return }
+    assert l.url == "https://meet.google.com/abc?authuser=me@acme.com"
+}
+
+test "meeting lists what is next and joins it" {
+    let rows = meeting_rows_at(9700u64, "meet", sample_day())
+    assert rows.0.len() == 2u64
+    assert rows.0[0].name == "Standup"
+    assert rows.0[0].detail == "In 5 min  ·  Google Meet"
+    assert rows.0[0].target == "open:https://meet.google.com/abc-defg-hij?authuser=me@acme.com"
+    assert rows.0[1].detail == "In 2 h 52 min"
+    assert rows.0[1].target == "open:/System/Applications/Calendar.app"
+}
+
+test "a meeting joins the opening list only around its start" {
+    assert meeting_rows_at(9000u64, "", sample_day()).1.is_empty()
+    assert meeting_rows_at(9100u64, "", sample_day()).1[0].name == "Standup"
+    assert meeting_rows_at(10300u64, "", sample_day()).1[0].detail == "Started 5 min ago  ·  Google Meet"
+    assert meeting_rows_at(11000u64, "", sample_day()).1.is_empty()
+    assert meeting_rows_at(9700u64, "notes", sample_day()).0.is_empty()
+}
+
+test "meeting says when it has no access or nothing to show" {
+    assert meeting_rows_at(0u64, "meeting", "ask").0[0].target == "run:meeting:on"
+    assert meeting_rows_at(0u64, "meeting", "no").0[0].target.starts_with("open:x-apple.systempreferences:")
+    assert meeting_rows_at(0u64, "", "ask").1.is_empty()
+    assert meeting_rows_at(90000u64, "agenda", sample_day()).0[0].name == "No meetings in the next 24 hours"
+    assert meeting_rows_at(0u64, "meeting", "").0.is_empty()
+}
