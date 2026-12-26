@@ -2,7 +2,7 @@ namespace claret
 
 priv fn quit_rows_for(q: str) -> (Vec<CartridgeRow>, Vec<CartridgeRow>) {
     let deck = make_deck(["quit"])
-    deck.news.insert("quit", "10\t0\t/Applications/Notes.app\tNotes\n11\t1\t/Applications/Safari.app\tSafari\n12\t0\t/Applications/Google Chrome.app\tGoogle Chrome")
+    deck.news.insert("quit", "9\t0\t1\t\t/Applications/Raycast.app\tRaycast\n10\t0\t0\t\t/Applications/Notes.app\tNotes\n11\t1\t0\t\t/Applications/Safari.app\tSafari\n12\t0\t0\t\t/Applications/Google Chrome.app\tGoogle Chrome\n13\t0\t0\t10:34 AM\t/Applications/Thorium.app\tThorium\n14\t0\t0\t11:30 AM\t/Applications/Thorium.app\tThorium")
     deck.query = q.clone()
     quit_cartridge(mut deck)
     (deck.first, deck.last)
@@ -10,7 +10,7 @@ priv fn quit_rows_for(q: str) -> (Vec<CartridgeRow>, Vec<CartridgeRow>) {
 
 test "quit lists the app that did not quit first, and still offers a plain quit" {
     let rows = quit_rows_for("quit")
-    assert rows.0.len() == 4u64
+    assert rows.0.len() == 6u64
     assert rows.0[0].name == "Quit Safari"
     assert rows.0[0].target == "run:quit:quit 11 /Applications/Safari.app"
     assert rows.0[1].name == "Force Quit Safari"
@@ -36,4 +36,21 @@ test "quit stays out of other searches unless an app did not quit" {
     }
     assert quit_rows_for("saf").1[0].name == "Force Quit Safari"
     assert quit_rows_for("").1.len() == 1u64
+}
+
+test "quit shows a background app only when it is named" {
+    for r in quit_rows_for("quit").0 { assert r.name != "Quit Raycast" }
+    let rows = quit_rows_for("quit ray").0
+    assert rows.len() == 1u64
+    assert rows[0].name == "Quit Raycast"
+    assert rows[0].detail == "In background"
+    assert quit_rows_for("force quit ray").0[0].detail == "In background  ·  Loses unsaved work"
+}
+
+test "quit tells two copies of one app apart" {
+    let rows = quit_rows_for("quit thor").0
+    assert rows.len() == 2u64
+    assert rows[0].detail == "Opened 10:34 AM"
+    assert rows[1].detail == "Opened 11:30 AM"
+    assert rows[1].target == "run:quit:quit 14 /Applications/Thorium.app"
 }

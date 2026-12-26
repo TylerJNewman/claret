@@ -3,6 +3,8 @@ namespace claret
 priv struct OpenApp {
     pid: str,
     stayed: bool,
+    background: bool,
+    opened: str,
     path: str,
     name: str,
 }
@@ -11,8 +13,8 @@ priv fn open_apps_of(news: str) -> Vec<OpenApp> {
     let out = Vec.new<OpenApp>()
     for line in news.lines() {
         let parts = line.split("\t")
-        if parts.len() == 4u64 {
-            out.push(OpenApp { pid: parts[0].clone(), stayed: parts[1] == "1", path: parts[2].clone(), name: parts[3].clone() })
+        if parts.len() == 6u64 {
+            out.push(OpenApp { pid: parts[0].clone(), stayed: parts[1] == "1", background: parts[2] == "1", opened: parts[3].clone(), path: parts[4].clone(), name: parts[5].clone() })
         }
     }
     out
@@ -32,10 +34,18 @@ priv fn name_matches(name: str, q: str) -> bool {
     q.is_empty() || n.starts_with(q) || n.contains(" ${q}")
 }
 
+priv fn quit_detail(app: OpenApp, force: bool) -> str {
+    let parts = Vec.new<str>()
+    if app.background { parts.push("In background") }
+    if !app.opened.is_empty() { parts.push("Opened ${app.opened}") }
+    if force { parts.push(if app.stayed { "Did not quit" } else { "Loses unsaved work" }) }
+    std.text.join(parts, "  ·  ")
+}
+
 priv fn quit_row(app: OpenApp, force: bool) -> CartridgeRow {
     CartridgeRow {
         name: "${if force { "Force Quit" } else { "Quit" }} ${app.name}",
-        detail: if !force { "" } else if app.stayed { "Did not quit" } else { "Loses unsaved work" },
+        detail: quit_detail(app, force),
         icon: app.path.clone(),
         keys: if force { "Return to force quit. Unsaved work is lost" } else { "Return to quit" },
         target: "run:quit:${if force { "force" } else { "quit" }} ${app.pid} ${app.path}",
@@ -49,11 +59,12 @@ pub fn quit_cartridge(mut deck: Deck) {
     let q = lower_ascii_str(deck.query.trim())
     let apps = open_apps_of(cartridge_news(deck, "quit"))
     if quit_words_of(q) is .Some(asked) {
-        for stayed in [true, false] {
+        for turn in 0..3 {
             for app in apps {
-                if app.stayed == stayed && name_matches(app.name, asked.1) {
+                let place = if app.stayed { 0 } else if app.background { 2 } else { 1 }
+                if place == turn && (turn < 2 || !asked.1.is_empty()) && name_matches(app.name, asked.1) {
                     deck.first.push(quit_row(app, asked.0))
-                    if stayed && !asked.0 { deck.first.push(quit_row(app, true)) }
+                    if app.stayed && !asked.0 { deck.first.push(quit_row(app, true)) }
                 }
             }
         }
