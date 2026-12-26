@@ -2,6 +2,8 @@ namespace claret
 
 priv fn plug_in_cartridges(mut deck: Deck) {
     calculator_cartridge(mut deck)
+    meeting_cartridge(mut deck)
+    quit_cartridge(mut deck)
 }
 
 pub struct CartridgeCard {

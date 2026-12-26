@@ -1,0 +1,77 @@
+namespace claret
+
+pub struct MeetingLink { service: str, url: str }
+
+priv struct MeetingSite { host: str, service: str, rooms: str }
+
+priv const MEETING_SITES: Vec<MeetingSite> = [
+    MeetingSite { host: "zoom.us", service: "Zoom", rooms: "/j/|/s/|/w/|/my/" },
+    MeetingSite { host: "zoom.com", service: "Zoom", rooms: "/j/|/s/|/w/|/my/" },
+    MeetingSite { host: "zoomgov.com", service: "Zoom", rooms: "/j/|/s/|/w/|/my/" },
+    MeetingSite { host: "meet.google.com", service: "Google Meet", rooms: "/" },
+    MeetingSite { host: "teams.microsoft.com", service: "Teams", rooms: "/l/meetup-join/|/meet/" },
+    MeetingSite { host: "teams.microsoft.us", service: "Teams", rooms: "/l/meetup-join/|/meet/" },
+    MeetingSite { host: "teams.live.com", service: "Teams", rooms: "/l/meetup-join/|/meet/" },
+    MeetingSite { host: "webex.com", service: "Webex", rooms: "/" },
+    MeetingSite { host: "meet.jit.si", service: "Jitsi", rooms: "/" },
+    MeetingSite { host: "8x8.vc", service: "Jitsi", rooms: "/" },
+    MeetingSite { host: "whereby.com", service: "Whereby", rooms: "/" },
+    MeetingSite { host: "chime.aws", service: "Chime", rooms: "/" },
+    MeetingSite { host: "gotomeeting.com", service: "GoTo", rooms: "/" },
+    MeetingSite { host: "gotomeet.me", service: "GoTo", rooms: "/" },
+    MeetingSite { host: "app.goto.com", service: "GoTo", rooms: "/" },
+    MeetingSite { host: "bluejeans.com", service: "BlueJeans", rooms: "/" },
+]
+
+priv fn link_ends(b: u8) -> bool {
+    b <= 32u8 || b == 34u8 || b == 39u8 || b == 60u8 || b == 62u8
+}
+
+priv fn link_tail(b: u8) -> bool {
+    b == 46u8 || b == 44u8 || b == 59u8 || b == 58u8 || b == 33u8 || b == 63u8 || b == 41u8 || b == 93u8 || b == 125u8
+}
+
+priv fn web_links(text: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let from: u64 = 0u64
+    while from < text.len() {
+        let at = text.find_from("https://", from) ?? text.len()
+        if at == text.len() { break }
+        let end = at
+        while end < text.len() && !link_ends(text.byte(end)) { end += 1u64 }
+        let last = end
+        while last > at && link_tail(text.byte(last - 1u64)) { last -= 1u64 }
+        out.push(text[at..last].clone())
+        from = end
+    }
+    out
+}
+
+priv fn service_of(url: str) -> str {
+    let low = lower_ascii_str(url)
+    let slash = low.find_from("/", 8u64) ?? low.len()
+    let host = low[8u64..slash]
+    let path = low[slash..low.len()]
+    for site in MEETING_SITES {
+        if host == site.host || host.ends_with(".${site.host}") {
+            for room in site.rooms.split("|") {
+                if path.len() > room.len() && path.starts_with(room) { return site.service.clone() }
+            }
+            return ""
+        }
+    }
+    ""
+}
+
+pub fn meeting_link(texts: Vec<str>, account: str) -> Option<MeetingLink> {
+    for text in texts {
+        for url in web_links(text) {
+            let service = service_of(url)
+            if service == "Google Meet" && account.contains("@") && !url.contains("authuser=") {
+                return .Some(MeetingLink { service: service, url: "${url}${if url.contains("?") { "&" } else { "?" }}authuser=${account}" })
+            }
+            if !service.is_empty() { return .Some(MeetingLink { service: service, url: url.clone() }) }
+        }
+    }
+    .None
+}

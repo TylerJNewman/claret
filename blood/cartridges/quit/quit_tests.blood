@@ -1,0 +1,36 @@
+namespace claret
+
+priv fn quit_rows_for(q: str) -> (Vec<CartridgeRow>, Vec<CartridgeRow>) {
+    let deck = make_deck(["quit"])
+    deck.news.insert("quit", "10\t0\t/Applications/Notes.app\tNotes\n11\t1\t/Applications/Safari.app\tSafari\n12\t0\t/Applications/Google Chrome.app\tGoogle Chrome")
+    deck.query = q.clone()
+    quit_cartridge(mut deck)
+    (deck.first, deck.last)
+}
+
+test "quit lists open apps with the stuck one first" {
+    let rows = quit_rows_for("quit")
+    assert rows.0.len() == 3u64
+    assert rows.0[0].name == "Force Quit Safari"
+    assert rows.0[0].detail == "Not responding"
+    assert rows.0[0].target == "run:quit:force 11 /Applications/Safari.app"
+    assert rows.0[1].name == "Quit Notes"
+    assert rows.0[1].target == "run:quit:quit 10 /Applications/Notes.app"
+}
+
+test "quit narrows by any word of the name and forces only when asked" {
+    let rows = quit_rows_for("Quit chr")
+    assert rows.0.len() == 1u64
+    assert rows.0[0].name == "Quit Google Chrome"
+    assert quit_rows_for("force quit notes").0[0].name == "Force Quit Notes"
+    assert quit_rows_for("kill notes").0[0].target.starts_with("run:quit:force 10 ")
+}
+
+test "quit stays out of other searches unless an app is stuck" {
+    for q in ["quitter", "killer", "notes", "quicktime"] {
+        let rows = quit_rows_for(q)
+        assert rows.0.is_empty() && rows.1.is_empty()
+    }
+    assert quit_rows_for("saf").1[0].name == "Force Quit Safari"
+    assert quit_rows_for("").1.len() == 1u64
+}

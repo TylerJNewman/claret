@@ -139,6 +139,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
     <string>0.9.1</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Claret uses this to switch between light and dark mode when you ask it to.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Claret shows your next meeting and its link when you turn on the Next Meeting cartridge.</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>

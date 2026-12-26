@@ -1,0 +1,81 @@
+namespace claret
+
+priv struct Meeting {
+    start: u64,
+    end: u64,
+    title: str,
+    link: Option<MeetingLink>,
+}
+
+priv fn meetings_of(news: str, now: u64) -> Vec<Meeting> {
+    let out = Vec.new<Meeting>()
+    for line in news.lines() {
+        let p = line.split("\t")
+        if p.len() != 7u64 { continue }
+        let start = std.num.parse_u64(p[0]) ?? 0
+        let end = std.num.parse_u64(p[1]) ?? 0
+        if end <= now { continue }
+        out.push(Meeting { start: start, end: end, title: if p[2].is_empty() { "Untitled meeting" } else { p[2].clone() }, link: meeting_link([p[4].clone(), p[5].clone(), p[6].clone()], p[3]) })
+    }
+    out
+}
+
+pub fn wait_words(start: u64, now: u64) -> str {
+    if start <= now { return if now - start < 60u64 { "Now" } else { "Started ${(now - start) / 60u64} min ago" } }
+    let mins = (start - now + 59u64) / 60u64
+    if mins < 60u64 { "In ${mins} min" }
+    else if mins % 60u64 == 0u64 { "In ${mins / 60u64} h" }
+    else { "In ${mins / 60u64} h ${mins % 60u64} min" }
+}
+
+priv fn meeting_row(m: Meeting, now: u64) -> CartridgeRow {
+    let wait = wait_words(m.start, now)
+    match m.link {
+        .Some(link) => CartridgeRow { name: m.title.clone(), detail: "${wait}  ·  ${link.service}", icon: "video", keys: "Return to join", target: "open:${link.url}" },
+        .None => CartridgeRow { name: m.title.clone(), detail: wait, icon: "calendar", keys: "Return to open Calendar", target: "open:/System/Applications/Calendar.app" },
+    }
+}
+
+priv fn asks_for_meetings(q: str) -> bool {
+    if q.len() < 3u64 { return false }
+    for words in ["next meeting", "join meeting", "meetings", "agenda"] {
+        if words.starts_with(q) { return true }
+    }
+    false
+}
+
+pub fn meeting_cartridge(mut deck: Deck) {
+    if !cartridge_is_on(mut deck, "meeting", "Next Meeting", "Type meeting") { return }
+    let q = lower_ascii_str(deck.query.trim())
+    let asked = asks_for_meetings(q)
+    if !asked && !q.is_empty() { return }
+    let news = cartridge_news(deck, "meeting")
+    let now = deck.now
+    if news == "ask" || news == "no" {
+        if asked {
+            deck.first.push(CartridgeRow {
+                name: "Let Claret see your calendar",
+                detail: "",
+                icon: "calendar.badge.exclamationmark",
+                keys: if news == "ask" { "Return to allow it" } else { "Return to open Privacy & Security" },
+                target: if news == "ask" { "run:meeting:on" } else { "open:x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars" },
+            })
+        }
+        return
+    }
+    let meetings = meetings_of(news, now)
+    if asked {
+        for m in meetings {
+            if deck.first.len() < 4u64 { deck.first.push(meeting_row(m, now)) }
+        }
+        if deck.first.is_empty() && !news.is_empty() {
+            deck.first.push(CartridgeRow { name: "No meetings in the next 24 hours", detail: "", icon: "calendar", keys: "Return to open Calendar", target: "open:/System/Applications/Calendar.app" })
+        }
+        return
+    }
+    for m in meetings {
+        if m.start <= now + 900u64 && now <= m.start + 900u64 && deck.last.is_empty() {
+            deck.last.push(meeting_row(m, now))
+        }
+    }
+}
