@@ -98,10 +98,13 @@ def jobs(c, tmp, shots, ask):
     back = test_app(tmp, "Backtest", BACK)
     c.do("open", wait=1)
     c.do("type", text="quit backt")
+    copies = []
     for _ in range(2):
-        subprocess.run(["open", "-g", "-n", str(back)], check=True)
+        copies.append(subprocess.Popen([str(back / "Contents/MacOS/Backtest")]))
         time.sleep(1.5)
-    s = c.do("open", wait=1)
+    s = c.do("type", text="quit backt")
+    res["quit: a background app opened while Claret is open is listed"] = names(s) == ["Quit Backtest"] * 2
+    c.do("open", wait=1)
     s = c.do("type", text="quit backt")
     shot("quit-background")
     res["quit: two copies of a background app are listed when named"] = names(s) == ["Quit Backtest"] * 2 and len({x for x in s["text"] if x.startswith("In background  ·  Opened ")}) == 2
@@ -110,8 +113,15 @@ def jobs(c, tmp, shots, ask):
     c.do("type", text="quit backt")
     c.key("return")
     time.sleep(1.5)
-    res["quit: Return quits only the copy that was chosen"] = running("Backtest") == 1
-    subprocess.run(["pkill", "-x", "Backtest"])
+    res["quit: Return quits only the copy that was chosen"] = sum(p.poll() is None for p in copies) == 1
+    c.do("open", wait=1)
+    left = names(c.do("type", text="quit backt"))
+    [p for p in copies if p.poll() is None][0].kill()
+    time.sleep(1.5)
+    s = c.do("type", text="quit backt")
+    res["quit: a background app that quit leaves the list"] = left == ["Quit Backtest"] and "Quit Backtest" not in names(s)
+    for p in copies:
+        p.kill()
 
     c.do("open", wait=1.6)
     c.do("news", name="quit", text="1\t0\t0\t\t/A/Notes.app\tNotes\n2\t0\t0\t\t/A/Safari.app\tSafari")
