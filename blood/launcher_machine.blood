@@ -755,9 +755,21 @@ priv fn run_secondary(mut state: LauncherState, op: SecondaryOp, row: UiRow, now
     }
 }
 
+priv fn needs_open_panel(ev: LauncherEvent) -> bool {
+    match ev {
+        LauncherEvent.QueryChanged { .. } => true,
+        LauncherEvent.ActivateRow { .. } => true,
+        LauncherEvent.RowSecondary { .. } => true,
+        _ => false,
+    }
+}
+
 pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRow>) -> Vec<LauncherEffect> {
     let out = Vec.with_capacity<LauncherEffect>(8u64)
     let had_page = state.mode is PanelMode.Page { .. }
+    if state.mode is PanelMode.Hidden { .. } && needs_open_panel(ev) {
+        return move out
+    }
     match ev {
         LauncherEvent.Quit => {
             out.push(LauncherEffect.Stop)
