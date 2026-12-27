@@ -129,6 +129,7 @@ static NSScrollView *g_page = nil;
 static NSString *g_page_keys = nil;
 static NSArray *g_kept_row = nil;
 static BOOL g_cartridge_flag = NO;
+BOOL g_cartridge_answer = NO;
 static NSMutableArray<ClaretRowView *> *g_row_views = nil;
 static NSView *g_tint_view = nil;
 static NSView *g_divider_top = nil;
@@ -943,6 +944,8 @@ static void bc_trigger_actions(uint32_t idx) {
     [CATransaction setDisableActions:YES];
     BOOL isCmd = (kind == 1);
     BOOL hasPath = (kind == 2 || kind == 3);
+    BOOL quoted = self.rowIndex < g_result_count && g_result_details[self.rowIndex].length > 0;
+    self.pathLabel.lineBreakMode = quoted ? NSLineBreakByTruncatingTail : NSLineBreakByTruncatingHead;
     self.titleLabel.lineBreakMode = hasPath ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail;
     CGFloat detailW = !hasPath && self.pathLabel.stringValue.length > 0 ? bc_label_width(self.pathLabel) : 0.0;
     self.accentBar.layer.backgroundColor = bc_rgba(g_theme.acc_r, g_theme.acc_g, g_theme.acc_b, 1.0).CGColor;
@@ -977,7 +980,9 @@ static void bc_trigger_actions(uint32_t idx) {
         titleW = MIN(bc_label_width(self.titleLabel), room - detailW);
         detailW = room - titleW;
     } else if (detailW > 0.0) {
-        titleW -= detailW + 8.0;
+        CGFloat room = titleW - 8.0;
+        detailW = MIN(detailW, MAX(room - bc_label_width(self.titleLabel), floor(room * 0.4)));
+        titleW = room - detailW;
     }
     self.titleLabel.frame = bc_label_frame(self.titleLabel, textX, BC_ROW_H * 0.5, titleW);
     CGFloat baseline = self.titleLabel.frame.origin.y + round((self.pathLabel.font.descender - self.titleLabel.font.descender) * 2.0) * 0.5 - 0.5;
@@ -2476,7 +2481,10 @@ int32_t bc_ui_wait_event(
         } else if (g_cartridge_flag) {
             out_ev->kind = BC_EV_CARTRIDGE;
             g_cartridge_flag = NO;
-            if (bc_has_selection()) {
+            if (g_cartridge_answer) {
+                g_cartridge_answer = NO;
+                g_selected = 0;
+            } else if (bc_has_selection()) {
                 g_kept_row = bc_row_identity((uint32_t)g_selected);
             }
         } else if (bc_can_deliver_bg_ready() && g_recent_ready_flag) {

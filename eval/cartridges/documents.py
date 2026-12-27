@@ -123,6 +123,15 @@ def main():
             wait_for(c, "inside deposit", lambda s: len(docs_in(s)) > 0)
             s = c.key("return")
             res["Return opens the document"] = s["did"] == [f"open_path:{docs}/Leases/Harbour Street.pdf"]
+            wait_for(c, "inside net", lambda s: docs_in(s)[:1] == ["Partial.docx"])
+            s = c.do("type", text="inside net due")
+            end = time.time() + 5
+            while docs_in(s)[:1] != ["Terms 2026.docx"] and time.time() < end:
+                s = c.do(wait=0.1)
+            s = c.key("return")
+            res["Return opens the first result after more words are typed"] = s["did"] == [f"open_path:{docs}/Terms 2026.docx"]
+            wait_for(c, "inside quarterly", lambda s: len(docs_in(s)) > 0)
+            shot(c, "inside-long")
             wait_for(c, "inside deposit", lambda s: len(docs_in(s)) > 0)
             s = c.key("k", CMD)
             shot(c, "inside-actions")
@@ -137,7 +146,7 @@ def main():
             time.sleep(1)
             s = c.do()
             shot(c, "markdown-failed")
-            res["a copy that fails says so"] = s["visible"] and any("was not copied" in t for t in s["text"])
+            res["a copy that fails says so"] = s["visible"] and any("was not copied" in t for t in s["text"]) and not any("Harbour" in t for t in s["text"])
 
             typed = []
             for q in ["inside quarterly", "inside harbor margin", "inside net 30", "inside carbon budget review", "inside lantern"] * 4:

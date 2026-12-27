@@ -38,6 +38,7 @@ static BOOL g_docs_sweeping = NO;
 static double g_docs_rested = 0.0;
 static double g_docs_asked = 0.0;
 static NSString *g_docs_words = nil;
+static BOOL g_docs_waiting = NO;
 
 static dispatch_queue_t docs_queue(BOOL finding) {
     static dispatch_queue_t reader, finder;
@@ -413,7 +414,8 @@ static void docs_scan(NSString *asked, unsigned turn, unsigned life) {
     if (current) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (turn == atomic_load(&g_docs_turn) && life == atomic_load(&g_docs_life)) {
-                bc_cartridge_news("documents", news);
+                (g_docs_waiting ? bc_cartridge_answer : bc_cartridge_news)("documents", news);
+                g_docs_waiting = NO;
             }
         });
     }
@@ -574,6 +576,7 @@ static int32_t docs_start(NSString *request) {
     } else if ([request hasPrefix:@"find"]) {
         g_docs_words = [[request substringFromIndex:4] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
         g_docs_asked = docs_now();
+        g_docs_waiting = YES;
         docs_find();
     } else {
         docs_look();

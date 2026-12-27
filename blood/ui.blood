@@ -659,6 +659,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 }
                 LauncherEffect.ShowFailure { message } => {
                     rows.clear()
+                    MacUI.set_title("")
                     MacUI.show_notice(message, 0u32)
                 }
                 LauncherEffect.PresentPanel => {
