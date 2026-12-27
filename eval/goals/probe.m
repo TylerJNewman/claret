@@ -40,7 +40,21 @@ static void p_present(void) {
     dispatch_async(dispatch_get_main_queue(), ^{ bc_stop_outside_click_watch(); });
 }
 
+static BOOL p_is_key = NO;
+static ClaretRowView *p_dragged = nil;
+@implementation ClaretRowView (Probe)
+- (NSDraggingSession *)beginDraggingSessionWithItems:(NSArray<NSDraggingItem *> *)items event:(NSEvent *)event source:(id<NSDraggingSource>)source {
+    (void)event;
+    NSURL *url = items[0].item;
+    NSDragOperation out = [source draggingSession:(id)self sourceOperationMaskForDraggingContext:NSDraggingContextOutsideApplication];
+    NSString *said = [NSString stringWithFormat:@"%lu %@", (unsigned long)out, url.path];
+    p_note(@"drag", (const uint8_t *)said.UTF8String, strlen(said.UTF8String));
+    p_dragged = self;
+    return nil;
+}
+@end
 @implementation ClaretPanel (Probe)
+- (BOOL)isKeyWindow { return p_is_key; }
 - (void)makeKeyAndOrderFront:(id)s { (void)s; self.alphaValue = 0; self.ignoresMouseEvents = YES; [self orderFrontRegardless]; }
 @end
 
@@ -77,6 +91,10 @@ static void p_key(unsigned short code, NSEventModifierFlags f, NSString *ch) {
     if ((f & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) && [g_panel performKeyEquivalent:e]) return;
     [g_panel sendEvent:e];
 }
+static void p_mouse(ClaretRowView *r, NSEventType type, CGFloat x, CGFloat y, NSEventModifierFlags mods) {
+    [g_panel sendEvent:[NSEvent mouseEventWithType:type location:[r convertPoint:NSMakePoint(x, y) toView:nil] modifierFlags:mods
+        timestamp:0 windowNumber:g_panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]];
+}
 static void p_shot(NSString *path) {
     NSView *v = g_panel.contentView;
     NSBitmapImageRep *b = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:(NSInteger)(v.bounds.size.width * 2) pixelsHigh:(NSInteger)(v.bounds.size.height * 2)
@@ -102,12 +120,25 @@ static void p_do(NSDictionary *c) {
         NSEvent *e = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:[r convertPoint:NSMakePoint(60, 20) toView:nil] modifierFlags:0
             timestamp:0 windowNumber:g_panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
         [r mouseDown:e];
+        [r mouseUp:e];
     } else if ([op isEqual:@"send_click"]) {
         ClaretRowView *r = g_row_views[[c[@"row"] unsignedIntegerValue]];
-        [g_panel sendEvent:[NSEvent mouseEventWithType:[c[@"right"] boolValue] ? NSEventTypeRightMouseDown : NSEventTypeLeftMouseDown
-            location:[r convertPoint:NSMakePoint([c[@"x"] doubleValue], 20) toView:nil] modifierFlags:[c[@"mods"] unsignedIntegerValue]
-            timestamp:0 windowNumber:g_panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]];
-    } else if ([op isEqual:@"news"]) bc_cartridge_news([c[@"name"] UTF8String], c[@"text"]);
+        BOOL right = [c[@"right"] boolValue];
+        p_mouse(r, right ? NSEventTypeRightMouseDown : NSEventTypeLeftMouseDown, [c[@"x"] doubleValue], 20, [c[@"mods"] unsignedIntegerValue]);
+        p_mouse(r, right ? NSEventTypeRightMouseUp : NSEventTypeLeftMouseUp, [c[@"x"] doubleValue], 20, [c[@"mods"] unsignedIntegerValue]);
+    } else if ([op isEqual:@"mouse"]) {
+        NSEventType type = [c[@"do"] isEqual:@"down"] ? NSEventTypeLeftMouseDown : [c[@"do"] isEqual:@"up"] ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDragged;
+        p_mouse(g_row_views[[c[@"row"] unsignedIntegerValue]], type, [c[@"x"] doubleValue], [c[@"y"] doubleValue], 0);
+    } else if ([op isEqual:@"drop"]) {
+        [p_dragged draggingSession:(id)p_dragged endedAtPoint:NSZeroPoint operation:[c[@"as"] unsignedIntegerValue]];
+    } else if ([op isEqual:@"key_window"]) {
+        p_is_key = [c[@"on"] boolValue];
+        if (!p_is_key) [g_delegate windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:g_panel]];
+    } else if ([op isEqual:@"flags"]) {
+        [g_panel sendEvent:[NSEvent keyEventWithType:NSEventTypeFlagsChanged location:NSZeroPoint modifierFlags:[c[@"mods"] unsignedIntegerValue] timestamp:0
+            windowNumber:g_panel.windowNumber context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:55]];
+    } else if ([op isEqual:@"opened_with_cmd"]) g_cmd_down = YES;
+    else if ([op isEqual:@"news"]) bc_cartridge_news([c[@"name"] UTF8String], c[@"text"]);
     else if ([op isEqual:@"news_then_return"]) {
         bc_cartridge_news([c[@"name"] UTF8String], c[@"text"]);
         dispatch_async(dispatch_get_main_queue(), ^{ p_key(36, 0, @"\r"); });

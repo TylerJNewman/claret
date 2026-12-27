@@ -1,0 +1,88 @@
+namespace claret
+
+priv struct SendNews {
+    state: str,
+    at: u64,
+    name: str,
+    folder: str,
+    note: str,
+    shows: str,
+}
+
+priv fn send_leaf(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len() - 1u64].clone()
+}
+
+priv fn send_app_row(app: UiRow, file: str) -> CartridgeRow {
+    CartridgeRow { name: "Open in ${app.name}", detail: "", icon: app.target.clone(), keys: "Return to open it there  ·  Esc to go back", target: "with:${app.target}\t${file}" }
+}
+
+priv fn send_folder_row(folder: UiRow, file: str) -> CartridgeRow {
+    CartridgeRow { name: "Move to ${folder.name}", detail: folder.detail.clone(), icon: folder.target.clone(), keys: "Return to move it there  ·  Esc to go back", target: "run:send:move\t${file}\t${folder.target}" }
+}
+
+priv fn send_can_hold(folder: str, file: str) -> bool {
+    folder != file && !folder.starts_with("${file}/") && "${folder}/${send_leaf(file)}" != file
+}
+
+priv fn send_places(mut deck: Deck) {
+    let q = lower_ascii_str(deck.query.trim())
+    for turn in 0..2 {
+        for r in deck.found {
+            let first = lower_ascii_str(r.name).starts_with(q)
+            if first == (turn == 0) {
+                if r.kind == 0u8 {
+                    deck.first.push(send_app_row(r, deck.file))
+                } else if send_can_hold(r.target, deck.file) {
+                    deck.first.push(send_folder_row(r, deck.file))
+                }
+            }
+        }
+    }
+}
+
+priv fn send_news_of(news: str) -> Vec<SendNews> {
+    let out = Vec.new<SendNews>()
+    for line in news.lines() {
+        let p = line.split("\t")
+        if p.len() == 6u64 {
+            out.push(SendNews { state: p[0].clone(), at: std.num.parse_u64(p[1]) ?? 0u64, name: p[2].clone(), folder: p[3].clone(), note: p[4].clone(), shows: p[5].clone() })
+        }
+    }
+    out
+}
+
+priv fn send_news_row(n: SendNews) -> CartridgeRow {
+    if n.state == "moved" {
+        CartridgeRow { name: "Put ${n.name} Back", detail: "Moved to ${n.folder}", icon: "arrow.uturn.backward", keys: "Return to undo the move", target: "run:send:undo" }
+    } else if n.state == "busy" {
+        CartridgeRow { name: "Moving ${n.name}…", detail: "To ${n.folder}", icon: "arrow.right.circle", keys: "Return to show the folder", target: "open:${n.shows}" }
+    } else {
+        CartridgeRow { name: n.note.clone(), detail: "", icon: "exclamationmark.circle", keys: "Return to show the folder", target: "open:${n.shows}" }
+    }
+}
+
+pub fn send_cartridge(mut deck: Deck) {
+    if !cartridge_is_on(mut deck, "send", "Send to…", "Command K on a file, to open or move it") {
+        return
+    }
+    if deck.picking {
+        deck.title = "Send ${send_leaf(deck.file)} to…"
+        send_places(mut deck)
+        return
+    }
+    if !deck.file.is_empty() {
+        deck.actions.push(CartridgeRow { name: "Send to…", detail: "An app or a folder", icon: "paperplane", keys: "Return to pick an app or folder  ·  Esc to go back", target: "pick:send:${deck.file}" })
+        return
+    }
+    let q = lower_ascii_str(deck.query.trim())
+    for n in send_news_of(cartridge_news(deck, "send")) {
+        let fresh = n.state != "moved" || deck.now < n.at + 600u64
+        if q == "undo" && n.state != "failed" {
+            deck.first.push(send_news_row(n))
+        } else if fresh && (q.is_empty() || (q.len() >= 3u64 && lower_ascii_str(n.name).starts_with(q))) {
+            deck.last.push(send_news_row(n))
+        }
+    }
+}

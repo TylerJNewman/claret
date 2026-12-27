@@ -10,6 +10,8 @@ enum {
     BC_TEXT_X = 62,
     BC_CARET_GAP = 2,
     BC_LABEL_INSET = 2,
+    BC_DRAG_SLOP = 4,
+    BC_KEYS_DELAY_MS = 300,
     BC_EV_Q_CAP = 64,
     BC_WAKE_SUBTYPE = 0x4243,
     BC_WAKE_DATA1 = 0x4243574B,
@@ -129,6 +131,12 @@ static NSScrollView *g_page = nil;
 static NSString *g_page_keys = nil;
 static NSArray *g_kept_row = nil;
 static BOOL g_cartridge_flag = NO;
+static NSArray *g_pressed_row = nil;
+static NSPoint g_pressed_at;
+static BOOL g_dragging = NO;
+static BOOL g_cmd_down = NO;
+static BOOL g_keys_shown = NO;
+static uint64_t g_keys_gen = 0;
 static NSMutableArray<ClaretRowView *> *g_row_views = nil;
 static NSView *g_tint_view = nil;
 static NSView *g_divider_top = nil;
@@ -238,8 +246,33 @@ static void bc_set_capture(int on) {
     }
 }
 
+static void bc_show_keys(BOOL shown);
+
+static void bc_cmd_changed(NSEventModifierFlags flags) {
+    NSEventModifierFlags held = flags & (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagControl | NSEventModifierFlagOption);
+    BOOL pressed = !g_cmd_down && held == NSEventModifierFlagCommand;
+    g_cmd_down = (held & NSEventModifierFlagCommand) != 0u;
+    uint64_t gen = ++g_keys_gen;
+    if (!pressed) {
+        bc_show_keys(NO);
+        return;
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, BC_KEYS_DELAY_MS * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (gen == g_keys_gen && g_panel.isVisible) {
+            bc_show_keys(YES);
+        }
+    });
+}
+
+static void bc_cmd_reset(void) {
+    g_cmd_down = YES;
+    g_keys_gen++;
+    bc_show_keys(NO);
+}
+
 static void bc_dismiss_panel_visual(uint32_t reason, int emit_hidden) {
     bc_stop_outside_click_watch();
+    bc_cmd_reset();
     bc_set_capture(0);
     if (g_panel != nil && g_panel.isVisible) {
         [g_panel orderOut:nil];
@@ -256,7 +289,9 @@ static void bc_start_outside_click_watch(void) {
     g_outside_click_monitor = [NSEvent addGlobalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown)
                                                                      handler:^(NSEvent *ev) {
         (void)ev;
-        bc_dismiss_panel_visual(BC_DISMISS_BLUR, 1);
+        if (!g_dragging) {
+            bc_dismiss_panel_visual(BC_DISMISS_BLUR, 1);
+        }
     }];
 }
 
@@ -719,6 +754,10 @@ static NSImage *bc_icon_for_result(uint8_t kind, uint32_t caps, NSString *target
     }
     uint32_t icon_id = (caps >> 8) & 0x1Fu;
     uint32_t look = (caps >> 16) & 0xFu;
+    BOOL drawn = kind == 4 && ![target hasPrefix:@"/"];
+    if (kind == 4 && !drawn) {
+        kind = target.pathExtension.length == 0 ? 3 : 0;
+    }
     NSString *key = nil;
     if (kind == 1) {
         key = [NSString stringWithFormat:@"cmd:%u:%u", icon_id, look];
@@ -742,7 +781,6 @@ static NSImage *bc_icon_for_result(uint8_t kind, uint32_t caps, NSString *target
     } else {
         key = [NSString stringWithFormat:@"%u:%@", kind, target];
     }
-    BOOL drawn = kind == 4 && ![target hasPrefix:@"/"];
     NSImage *cached = g_icon_cache[key];
     if (cached != nil) {
         return cached;
@@ -848,7 +886,8 @@ static void bc_trigger_actions(uint32_t idx) {
 }
 @end
 
-@interface ClaretRowView : NSView
+@interface ClaretRowView : NSView <NSDraggingSource>
+@property (nonatomic, strong) NSView *keyBox;
 @property (nonatomic, assign) uint32_t rowIndex;
 @property (nonatomic, strong) NSTextField *returnHint;
 @property (nonatomic, assign) int lastSelected;
@@ -914,6 +953,13 @@ static void bc_trigger_actions(uint32_t idx) {
         self.pathLabel.hidden = YES;
         [self addSubview:self.pathLabel];
 
+        self.keyBox = [[NSView alloc] initWithFrame:NSZeroRect];
+        self.keyBox.wantsLayer = YES;
+        self.keyBox.layer.cornerRadius = 5.0;
+        self.keyBox.layer.borderWidth = 1.0;
+        self.keyBox.hidden = YES;
+        [self addSubview:self.keyBox];
+
         self.returnHint = [NSTextField labelWithString:@"↩"];
         self.returnHint.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium];
         self.returnHint.accessibilityElement = NO;
@@ -945,7 +991,10 @@ static void bc_trigger_actions(uint32_t idx) {
     self.accentBar.layer.backgroundColor = bc_rgba(g_theme.acc_r, g_theme.acc_g, g_theme.acc_b, 1.0).CGColor;
     self.runningDot.layer.backgroundColor = bc_rgba(g_theme.acc_r, g_theme.acc_g, g_theme.acc_b, 1.0).CGColor;
     self.iconBg.layer.backgroundColor = bc_rgba(g_theme.txt_mut_r, g_theme.txt_mut_g, g_theme.txt_mut_b, 0.12).CGColor;
-    self.returnHint.hidden = !selected;
+    BOOL keyed = g_keys_shown;
+    self.returnHint.stringValue = keyed ? [NSString stringWithFormat:@"⌘%u", self.rowIndex + 1u] : @"↩";
+    self.returnHint.hidden = !selected && !keyed;
+    self.keyBox.hidden = !keyed;
     self.layer.borderWidth = selected ? 1.0 : 0.0;
     if (selected) {
         self.layer.borderColor = bc_rgba(g_theme.acc_r, g_theme.acc_g, g_theme.acc_b, g_theme.is_light ? 0.36 : 0.44).CGColor;
@@ -961,13 +1010,13 @@ static void bc_trigger_actions(uint32_t idx) {
         self.pathLabel.textColor = bc_rgba(g_theme.txt_mut_r, g_theme.txt_mut_g, g_theme.txt_mut_b, g_theme.txt_mut_a);
     }
     CGFloat textX = BC_TEXT_X - BC_LIST_PAD, right = rowW - (BC_EDGE - BC_LIST_PAD) + BC_LABEL_INSET;
-    if (selected) {
+    if (selected || keyed) {
         CGFloat hintW = bc_label_width(self.returnHint);
         self.returnHint.frame = bc_label_frame(self.returnHint, right - hintW + BC_LABEL_INSET, BC_ROW_H * 0.5, hintW);
-        right -= hintW + 8.0;
+        right -= hintW + (keyed ? 20.0 : 8.0);
     }
     CGFloat titleW = right - textX;
-    self.pathLabel.hidden = !hasPath && detailW == 0.0;
+    self.pathLabel.hidden = keyed || (!hasPath && detailW == 0.0);
     if (hasPath) {
         CGFloat room = titleW - 12.0;
         detailW = MIN(bc_label_width(self.pathLabel), floor(room * 0.4));
@@ -979,6 +1028,14 @@ static void bc_trigger_actions(uint32_t idx) {
     self.titleLabel.frame = bc_label_frame(self.titleLabel, textX, BC_ROW_H * 0.5, titleW);
     CGFloat baseline = self.titleLabel.frame.origin.y + round((self.pathLabel.font.descender - self.titleLabel.font.descender) * 2.0) * 0.5 - 0.5;
     self.pathLabel.frame = NSMakeRect(right - detailW, baseline, detailW, ceil(self.pathLabel.intrinsicContentSize.height));
+    if (keyed) {
+        CGFloat keyW = bc_label_width(self.returnHint), boxW = keyW + 8.0, edge = rowW - (BC_EDGE - BC_LIST_PAD);
+        self.keyBox.frame = NSMakeRect(edge - boxW, (BC_ROW_H - 22.0) * 0.5, boxW, 22.0);
+        self.returnHint.frame = bc_label_frame(self.returnHint, edge - boxW + 4.0 + BC_LABEL_INSET, BC_ROW_H * 0.5, keyW);
+        self.returnHint.textColor = self.titleLabel.textColor;
+        self.keyBox.layer.borderColor = bc_rgba(g_theme.txt_mut_r, g_theme.txt_mut_g, g_theme.txt_mut_b, 0.45).CGColor;
+        self.keyBox.layer.backgroundColor = bc_rgba(g_theme.txt_mut_r, g_theme.txt_mut_g, g_theme.txt_mut_b, 0.12).CGColor;
+    }
     self.iconBg.hidden = !isCmd;
     if (isCmd) {
         self.iconView.frame = NSMakeRect(20, 12, 18, 18);
@@ -1019,9 +1076,69 @@ static void bc_trigger_actions(uint32_t idx) {
 - (void)mouseDown:(NSEvent *)event {
     if ((event.modifierFlags & NSEventModifierFlagControl) != 0u) {
         [self showActions];
-    } else {
+    } else if (self.rowIndex < g_result_count) {
+        g_selected = (int32_t)self.rowIndex;
+        g_pressed_row = bc_row_identity(self.rowIndex);
+        g_pressed_at = event.locationInWindow;
+        bc_refresh_selection_visuals();
+    }
+}
+
+- (BOOL)isPressedRow {
+    return g_pressed_row != nil && self.rowIndex < g_result_count && [bc_row_identity(self.rowIndex) isEqual:g_pressed_row];
+}
+
+- (void)mouseUp:(NSEvent *)event {
+    BOOL same = [self isPressedRow];
+    g_pressed_row = nil;
+    if (same && NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], self.bounds)) {
         [self activate];
     }
+}
+
+- (void)mouseDragged:(NSEvent *)event {
+    NSPoint from = g_pressed_at, to = event.locationInWindow;
+    if (![self isPressedRow] || (g_result_caps[self.rowIndex] & BC_CAP_DRAGGABLE) == 0u || hypot(to.x - from.x, to.y - from.y) < BC_DRAG_SLOP) {
+        return;
+    }
+    NSString *path = g_result_targets[self.rowIndex];
+    g_pressed_row = nil;
+    if (access(path.fileSystemRepresentation, F_OK) != 0) {
+        return;
+    }
+    NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:[NSURL fileURLWithPath:path]];
+    [item setDraggingFrame:self.iconView.frame contents:self.iconView.image];
+    g_dragging = YES;
+    [self beginDraggingSessionWithItems:@[ item ] event:event source:self];
+}
+
+- (NSDragOperation)draggingSession:(NSDraggingSession *)session sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
+    (void)session;
+    return context == NSDraggingContextOutsideApplication ? NSDragOperationCopy | NSDragOperationLink : NSDragOperationNone;
+}
+
+- (void)draggingSession:(NSDraggingSession *)session endedAtPoint:(NSPoint)point operation:(NSDragOperation)operation {
+    (void)session;
+    (void)point;
+    g_dragging = NO;
+    if (operation != NSDragOperationNone) {
+        bc_dismiss_panel_visual(BC_DISMISS_ACTIVATED, 1);
+    } else if (!g_panel.isKeyWindow) {
+        bc_dismiss_panel_visual(BC_DISMISS_BLUR, 1);
+    }
+}
+
+- (NSView *)hitTest:(NSPoint)point {
+    return [super hitTest:point] != nil ? self : nil;
+}
+
+- (BOOL)mouseDownCanMoveWindow {
+    return NO;
+}
+
+- (BOOL)acceptsFirstMouse:(NSEvent *)event {
+    (void)event;
+    return YES;
 }
 
 - (BOOL)isAccessibilityElement {
@@ -1101,7 +1218,7 @@ static void bc_layout_footer(void) {
     if (g_capture) {
         g_keys_label.stringValue = @"Esc to cancel";
     } else {
-        NSString *none = bc_has_query_text() ? @"Return to search in Finder  ·  Esc to clear" : @"Esc to close";
+        NSString *none = (g_mode_flags & BC_MODE_ACTIONS) != 0u ? @"Esc to go back" : bc_has_query_text() ? @"Return to search in Finder  ·  Esc to clear" : @"Esc to close";
         g_keys_label.stringValue = g_page_keys != nil ? g_page_keys : bc_is_welcome() ? @"" : picked ? g_result_keys[(NSUInteger)g_selected] : (g_result_count == 0 ? none : @"");
     }
     BOOL footer = g_footer_h > 0.0;
@@ -1140,6 +1257,17 @@ static void bc_refresh_selection_visuals(void) {
         }
     }
     bc_layout_footer();
+}
+
+static void bc_show_keys(BOOL shown) {
+    if (g_keys_shown == shown) {
+        return;
+    }
+    g_keys_shown = shown;
+    for (ClaretRowView *rv in g_row_views) {
+        rv.lastSelected = -1;
+    }
+    bc_refresh_selection_visuals();
 }
 
 static BOOL bc_scroll_to(int64_t first) {
@@ -1424,6 +1552,7 @@ void bc_ui_present_panel(void) {
         [g_panel makeKeyAndOrderFront:nil];
         bc_focus_search_editor(nil, NO, g_pending_select_all != 0, YES);
         g_pending_select_all = 0;
+        g_cmd_down = ([NSEvent modifierFlags] & NSEventModifierFlagCommand) != 0u;
         [g_panel displayIfNeeded];
         [CATransaction flush];
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1521,6 +1650,11 @@ static void bc_capture_key(NSEvent *event) {
 }
 
 - (void)sendEvent:(NSEvent *)event {
+    if (event.type == NSEventTypeFlagsChanged) {
+        bc_cmd_changed(event.modifierFlags);
+    } else if (event.type == NSEventTypeKeyDown) {
+        g_keys_gen++;
+    }
     if (g_capture && event.type == NSEventTypeKeyDown) {
         bc_capture_key(event);
         return;
@@ -1565,6 +1699,7 @@ static void bc_capture_key(NSEvent *event) {
 }
 
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
+    g_keys_gen++;
     if (g_capture) {
         bc_capture_key(event);
         return YES;
@@ -1724,8 +1859,9 @@ static void bc_capture_key(NSEvent *event) {
 
 - (void)windowDidResignKey:(NSNotification *)notification {
     (void)notification;
+    bc_cmd_reset();
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (g_panel != nil && g_panel.isVisible && !g_panel.isKeyWindow) {
+        if (g_panel != nil && g_panel.isVisible && !g_panel.isKeyWindow && !g_dragging) {
             bc_dismiss_panel_visual(BC_DISMISS_BLUR, 1);
         }
     });

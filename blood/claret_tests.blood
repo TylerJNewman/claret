@@ -1131,6 +1131,9 @@ test "Return goes into a folder while browsing, and opens it in Finder from a se
     assert opened[0] is LauncherEffect.HidePanel
     assert (row_caps_of(3u8, "/home/u/Trips") & cap_file()) != 0u32
     assert (row_caps_of(0u8, "/Applications/Safari.app") & cap_file()) == 0u32
+    for row in [(2u8, "/home/u/a.txt", true), (3u8, "/home/u/Trips", true), (0u8, "/Applications/Safari.app", false), (1u8, "act:copyfile", false), (4u8, "copy:/a.txt", false)] {
+        assert ((row_caps_of(row.0, row.1) & cap_draggable()) != 0u32) == row.2
+    }
 }
 
 test "a long folder scrolls one row at a time, and typing goes back to the top" {
