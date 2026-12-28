@@ -1,0 +1,98 @@
+namespace claret
+
+test "an app left in a folder with its old name is shown by its official name" {
+    let none = Map.new<str, Vec<str>>()
+    let named = name_apps(parse_app_facts("/Applications/Codex.app\tcom.openai.codex\tCodex\tChatGPT\tChatGPT\tCodex\n"), none)
+    let names = named.lookup("/Applications/Codex.app") ?? Vec.new<str>()
+    assert names.len() == 2u64
+    assert names[0] == "ChatGPT"
+    assert names[1] == "Codex"
+}
+
+test "two copies of one app keep names that tell them apart" {
+    let none = Map.new<str, Vec<str>>()
+    let raw = "/Applications/Codex.app\tcom.openai.codex\tCodex\tChatGPT\tChatGPT\tCodex\n/Applications/ChatGPT.app\tcom.openai.codex\tChatGPT\tChatGPT\tChatGPT\tCodex\n"
+    let named = name_apps(parse_app_facts(raw), none)
+    assert (named.lookup("/Applications/Codex.app") ?? Vec.new<str>())[0] == "Codex"
+    assert (named.lookup("/Applications/ChatGPT.app") ?? Vec.new<str>())[0] == "ChatGPT"
+}
+
+test "a name the person gave an app in Finder stays" {
+    let none = Map.new<str, Vec<str>>()
+    let named = name_apps(parse_app_facts("/Applications/My Editor.app\tcom.example.code\tMy Editor\tCode\tCode\tVS Code\n"), none)
+    let names = named.lookup("/Applications/My Editor.app") ?? Vec.new<str>()
+    assert names[0] == "My Editor"
+    assert has_name(names, "code")
+    assert has_name(names, "VS Code")
+}
+
+test "an app that drops its old name is still found by it" {
+    provide { std.sys.MemFs } {
+        let path = default_app_names_path("/home/u")
+        let past = load_past_app_names(path) ?? Map.new<str, Vec<str>>()
+        assert past.is_empty()
+        let before = parse_app_facts("/Applications/Birdie.app\tcom.example.bird\tBirdie\tBirdie\tBirdie\n")
+        assert learn_app_names(before, mut past)
+        assert !learn_app_names(before, mut past)
+        assert save_past_app_names(path, past, 7u64)
+
+        let kept = load_past_app_names(path) ?? Map.new<str, Vec<str>>()
+        let after = parse_app_facts("/Applications/Heron.app\tcom.example.bird\tHeron\tHeron\tHeron\n")
+        let app_names = name_apps(after, kept)
+        std.sys.Fs.make_dir_all("/Applications/Heron.app")?
+        let boosts = make_boost_lookup(Map.new<str, FrecencyStat>(), 1798145000u64)
+        let idx = load_live_index("/home/u", default_config(), boosts, app_names)
+        let m = fuzzy.Matcher.new(.Insensitive)
+        let scratch = make_query_scratch()
+        let top = Vec.with_capacity<Hit>(24u64)
+        let rows = Vec.with_capacity<UiRow>(24u64)
+        for typed in ["birdie", "heron"] {
+            query_index(idx, typed, 24u64, 4u8, mut m, mut scratch, mut top)
+            populate_rows_from_hits(idx, top, mut rows)
+            assert rows[0].name == "Heron"
+            assert rows[0].target == "/Applications/Heron.app"
+        }
+    }
+}
+
+test "an old name goes to the app that uses it now, and a shared id teaches nothing" {
+    let past = Map.new<str, Vec<str>>()
+    let _ = learn_app_names(parse_app_facts("/Applications/Birdie.app\tcom.example.bird\tBirdie\tBirdie\tBirdie\n"), mut past)
+    let now = parse_app_facts("/Applications/Heron.app\tcom.example.bird\tHeron\tHeron\tHeron\n/Applications/Birdie.app\tcom.other.birdie\tBirdie\tBirdie\tBirdie\n")
+    let named = name_apps(now, past)
+    assert !has_name(named.lookup("/Applications/Heron.app") ?? Vec.new<str>(), "Birdie")
+
+    let shared = Map.new<str, Vec<str>>()
+    assert !learn_app_names(parse_app_facts("/Applications/One.app\tcom.github.Electron\tOne\tOne\tOne\n/Applications/Two.app\tcom.github.Electron\tTwo\tTwo\tTwo\n"), mut shared)
+    assert !learn_app_names(parse_app_facts("/Applications/Bare.app\t\tBare\t\t\n"), mut shared)
+}
+
+test "the file name of an app still finds it when macOS shows another name" {
+    let apps = parse_app_facts("/Applications/Things3.app\tcom.example.things\tThings\t\t\n")
+    let named = name_apps(apps, Map.new<str, Vec<str>>())
+    let names = named.lookup("/Applications/Things3.app") ?? Vec.new<str>()
+    assert names[0] == "Things"
+    assert has_name(names, "Things3")
+}
+
+test "the newest old names are the ones kept, and a damaged file is left alone" {
+    let past = Map.new<str, Vec<str>>()
+    for i in 0..20 {
+        let line = "/Applications/N${i}.app\tcom.example.often\tN${i}\tN${i}\tN${i}\n"
+        assert learn_app_names(parse_app_facts(line), mut past)
+        assert !learn_app_names(parse_app_facts(line), mut past)
+    }
+    let names = past.lookup("com.example.often") ?? Vec.new<str>()
+    assert names.len() == 16u64
+    assert names[0] == "N4"
+    assert names[15] == "N19"
+    provide { std.sys.MemFs } {
+        let path = default_app_names_path("/home/u")
+        std.sys.Fs.make_dir_all("/home/u/.local/state/claret")?
+        let bad = Vec.with_capacity<u8>(2u64)
+        bad.push(255u8)
+        bad.push(10u8)
+        std.sys.Fs.write(path, bad)?
+        assert load_past_app_names(path) is .None
+    }
+}

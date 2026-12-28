@@ -9,7 +9,7 @@ const char *const BC_APP_DIRS[] = {
 };
 
 static NSString *const BC_FINDER_PATH = @"/System/Library/CoreServices/Finder.app";
-static const NSUInteger BC_MAX_APP_NAMES = 7;
+static const NSUInteger BC_MAX_APP_FACTS = 12;
 static const int64_t BC_FOCUS_SETTLE_NS = 250 * (int64_t)NSEC_PER_MSEC;
 static const int64_t BC_RUNNING_DEBOUNCE_NS = 60 * (int64_t)NSEC_PER_MSEC;
 
@@ -40,19 +40,6 @@ static NSString *bc_clean_app_name(id raw) {
     return s;
 }
 
-static void bc_add_app_name(NSMutableArray<NSString *> *names, id raw) {
-    NSString *s = bc_clean_app_name(raw);
-    if (s == nil || names.count >= BC_MAX_APP_NAMES) {
-        return;
-    }
-    for (NSString *have in names) {
-        if ([have caseInsensitiveCompare:s] == NSOrderedSame) {
-            return;
-        }
-    }
-    [names addObject:s];
-}
-
 static NSArray *bc_describe_app(NSFileManager *fm, NSString *path) {
     struct stat st;
     NSString *plist = [path stringByAppendingPathComponent:@"Contents/Info.plist"];
@@ -64,19 +51,25 @@ static NSArray *bc_describe_app(NSFileManager *fm, NSString *path) {
         return cached;
     }
     NSDictionary *info = CFBridgingRelease(CFBundleCopyInfoDictionaryInDirectory((__bridge CFURLRef)[NSURL fileURLWithPath:path isDirectory:YES]));
-    NSMutableArray<NSString *> *names = [NSMutableArray array];
-    bc_add_app_name(names, [fm displayNameAtPath:path]);
-    bc_add_app_name(names, path.lastPathComponent);
-    bc_add_app_name(names, info[@"CFBundleDisplayName"]);
-    bc_add_app_name(names, info[@"CFBundleName"]);
+    NSString *file = bc_clean_app_name(path.lastPathComponent) ?: @"";
+    NSMutableArray<NSString *> *facts = [NSMutableArray array];
+    id raw_id = info[@"CFBundleIdentifier"];
+    NSString *bundle_id = [raw_id isKindOfClass:[NSString class]] ? raw_id : @"";
+    BOOL plain_id = [bundle_id rangeOfCharacterFromSet:[NSCharacterSet controlCharacterSet]].location == NSNotFound;
+    [facts addObject:plain_id ? bundle_id : @""];
+    [facts addObject:bc_clean_app_name([fm displayNameAtPath:path]) ?: file];
+    [facts addObject:bc_clean_app_name(info[@"CFBundleDisplayName"]) ?: @""];
+    [facts addObject:bc_clean_app_name(info[@"CFBundleName"]) ?: @""];
     id alternates = info[@"CFBundleAlternateNames"];
     if ([alternates isKindOfClass:[NSArray class]]) {
         for (id alt in (NSArray *)alternates) {
-            bc_add_app_name(names, alt);
+            NSString *name = bc_clean_app_name(alt);
+            if (name != nil && facts.count < BC_MAX_APP_FACTS) {
+                [facts addObject:name];
+            }
         }
     }
-    id bundle_id = info[@"CFBundleIdentifier"];
-    NSArray *entry = @[stamp, [bundle_id isKindOfClass:[NSString class]] ? bundle_id : @"", names];
+    NSArray *entry = @[stamp, bundle_id, [facts componentsJoinedByString:@"\t"]];
     g_name_cache[path] = entry;
     return entry;
 }
@@ -112,13 +105,10 @@ int bc_apps_refresh_names(const char *home) {
             @autoreleasepool {
                 NSArray *entry = bc_describe_app(fm, path);
                 NSString *bundle_id = entry[1];
-                NSArray<NSString *> *names = entry[2];
                 if (bundle_id.length > 0 && by_id[bundle_id] == nil) {
                     by_id[bundle_id] = path;
                 }
-                if (names.count > 0) {
-                    [out appendFormat:@"%@\t%@\n", path, [names componentsJoinedByString:@"\t"]];
-                }
+                [out appendFormat:@"%@\t%@\n", path, entry[2]];
             }
         }
         NSData *blob = [out dataUsingEncoding:NSUTF8StringEncoding];

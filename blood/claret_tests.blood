@@ -807,7 +807,8 @@ test "apps match their shown name and old names once, and Finder is listed" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/Applications/Cursor.app")?
         std.sys.Fs.make_dir_all("/Applications/Grok Bot.app")?
-        let app_names = parse_app_names("/Applications/Cursor.app\tGrok Build\tCursor\nbroken line\n")
+        let apps = parse_app_facts("/Applications/Cursor.app\tcom.cursor\tGrok Build\tCursor\tCursor\nbroken line\n")
+        let app_names = name_apps(apps, Map.new<str, Vec<str>>())
         let boosts = make_boost_lookup(Map.new<str, FrecencyStat>(), 1798145000u64)
         let idx = load_live_index("/home/u", default_config(), boosts, app_names)
         let m = fuzzy.Matcher.new(.Insensitive)
