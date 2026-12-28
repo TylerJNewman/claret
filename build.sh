@@ -33,6 +33,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     -Wl,-rename_section,__TEXT,__cstring,__DATA_CONST,__cstring -Wl,-rename_section,__TEXT,__const,__DATA_CONST,__const_text \
     "$ROOT_DIR/blood/mac/bc_panel.m" \
     "$ROOT_DIR/blood/mac/bc_actions.m" \
+    "$ROOT_DIR/blood/mac/bc_command.m" \
     "$ROOT_DIR/blood/mac/bc_paste.m" \
     "$ROOT_DIR/blood/mac/bc_walker.m" \
     "$ROOT_DIR/blood/mac/bc_apps.m" \

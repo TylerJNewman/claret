@@ -102,6 +102,9 @@ jobs:
           RECORD_CHECK_NOTHING_PRIVATE: "1"
         run: bash eval/cartridges/record_check.sh
 
+      - name: Check custom commands
+        run: bash eval/command_check.sh
+
       - name: Check the clipboard history and emoji
         run: |
           bash eval/cartridges/clips_check.sh
@@ -109,6 +112,9 @@ jobs:
 
       - name: Check saving failed searches
         run: python3 eval/failed_searches_check.py
+
+      - name: Check that a signed update is still the same app
+        run: bash eval/signing_check.sh
 
       - name: Verify headless CLI dynamic linkage
         run: |
