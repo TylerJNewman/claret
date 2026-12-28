@@ -31,7 +31,7 @@ Measured on Apple M4 Max (macOS 27.3, commit `65e674b`, built with `--opt=z`):
 | App and command search, 2.1k entries (`eval/corpus.tsv`, 40 q) | `0.33 us` p50, `5.9 us` p95 |
 | File search, 100k real files (`>`, 13 q) | `1.92 ms` p50, `4.12 ms` p95 |
 | Stripped CLI | `697.8 KiB`, `2.27 MiB` peak RSS, `4.72 ms` fresh process |
-| App binaries (`claret` and `libclaret_ui.dylib`) | `932,528` bytes |
+| App binaries (`claret` and `libclaret_ui.dylib`) | `935,184` bytes |
 | Memory and CPU at idle | `19.0 MB`, `0.0%` |
 
 Claret scores `30/30 (100%)` Top-1 and `10/10 (100%)` negative specificity on the 40-query regression suite, and `60/60 (100%)` across the v2 cross-repo quality suite (diacritics, macOS NFD, ordering invariants, multi-term, noise files, Damerau-1 typos, and hard negatives).
