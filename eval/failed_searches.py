@@ -57,6 +57,7 @@ def in_home(path):
     path = Path(path).expanduser()
     if not path.is_absolute():
         path = Path.home() / path
+    path = Path(os.path.normpath(path))
     age = max(0, (time.time() - path.stat().st_mtime) / 86400) if path.exists() else 1
     home = Path.home()
     name = str(path.relative_to(home) if path.is_relative_to(home) else path.relative_to("/"))
