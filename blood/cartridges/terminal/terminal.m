@@ -26,6 +26,7 @@ static const terminal_app_t TERMINAL_APPS[] = {
 typedef enum { TERMINAL_ENDED, TERMINAL_BEHIND, TERMINAL_LEFT, TERMINAL_LATE } terminal_end_t;
 
 static _Atomic uint64_t g_terminal_run = 0;
+static _Atomic BOOL g_terminal_busy = NO;
 static NSString *g_terminal_path = nil;
 static int g_terminal_tries = 0;
 static double g_terminal_tried = 0.0;
@@ -143,7 +144,7 @@ static NSString *terminal_text(NSData *held) {
 static void terminal_put(uint64_t run, NSString *text, BOOL last) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (run == g_terminal_run && text.length > 0) {
-            g_page_busy = !last;
+            g_page_busy = g_terminal_busy = !last;
             bc_page_put(text);
         }
     });
@@ -236,11 +237,12 @@ static NSString *terminal_ending(NSString *text, terminal_end_t end, int status)
 
 static void terminal_stop(void) {
     g_terminal_run++;
+    g_terminal_busy = NO;
 }
 
 static int32_t terminal_run(NSString *command) {
     uint64_t run = ++g_terminal_run;
-    g_page_busy = YES;
+    g_page_busy = g_terminal_busy = YES;
     dispatch_async(g_terminal_queue, ^{
         NSString *path = g_terminal_path;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -387,7 +389,7 @@ static void terminal_look(BOOL ask) {
 
 static int32_t terminal_off(void) {
     uint64_t run = ++g_terminal_run;
-    if (g_page_busy) {
+    if (g_terminal_busy) {
         terminal_put(run, @"Stopped, because Terminal was turned off.", YES);
     }
     dispatch_async(g_terminal_queue, ^{

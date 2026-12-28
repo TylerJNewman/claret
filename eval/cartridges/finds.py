@@ -21,7 +21,7 @@ def jobs(c, shots):
     c.fresh()
     s = c.do("type", text="emoji rocket", wait=1)
     shot("emoji")
-    res["emoji: a word finds it"] = names(s)[:1] == ["🚀  Rocket"]
+    res["emoji: a word finds it"] = names(s)[:1] == ["Rocket"]
     again = [c.do("type", text=t)["type_ms"] for t in ("emoji r", "notes", "emoji ro", "note", "emoji roc", "not")]
     res["emoji: ms to show after typing, first then later"] = [round(ms, 1) for ms in [s["type_ms"], *again[::2]]]
     res["other words: ms to show after typing"] = [round(ms, 1) for ms in again[1::2]]

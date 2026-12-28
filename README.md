@@ -6,6 +6,16 @@ Claret (called BloodCast until v0.7.0) is a fast macOS launcher and Spotlight-fr
   <img src="docs/demo.gif" alt="Animated illustration of Claret: vsc finds Visual Studio Code, spotfy finds Spotify, left lists window commands, invoice lists files newest first" width="800" />
 </p>
 
+## See it work
+
+**Give Claret a new look** (40 seconds)
+
+https://github.com/user-attachments/assets/0d4571c3-e140-4721-9d10-7d42c34b8bca
+
+**Close a frozen app** (59 seconds)
+
+https://github.com/user-attachments/assets/98524576-e66b-410a-b7f4-dc8b83640998
+
 ## What it does
 
 - Scans macOS app folders directly without Spotlight and ranks results by fuzzy score, prefix/acronym match, diacritic and macOS NFD folding (while preserving raw NFD bytes), zero-cost Damerau-1 typo fallback, file search by whole words, short forms, months, kinds (`beach photo`) and folder names with the newest version first, noise-file downranking, local frecency (`~/.local/state/claret/frecency.tsv`), and query-conditioned selection memory (`~/.local/state/claret/query_history.tsv`).
@@ -84,7 +94,7 @@ cd claret
 
 `install-app.sh` builds `~/Applications/Claret.app`, installs a `RunAtLoad` LaunchAgent, and starts Claret in the background. Pass `--no-launch-agent` or `--no-open` to skip either step.
 
-If Spotlight already uses `Cmd+Space`, Claret opens with `Option+Space` instead, and says so on its opening screen. To use `Cmd+Space`, disable Show Spotlight search under System Settings, Keyboard, Keyboard Shortcuts, Spotlight, then press `Cmd+R` in Claret. The first time you use `Toggle Dark Mode`, macOS asks whether Claret may control System Events. Window commands require Accessibility permission under System Settings, Privacy & Security, Accessibility.
+If Spotlight already uses `Cmd+Space`, Claret opens with `Option+Space` instead, and says so on its opening screen. To use `Cmd+Space`, disable Show Spotlight search under System Settings, Keyboard, Keyboard Shortcuts, Spotlight, then press `Cmd+R` in Claret. The first time you use `Toggle Dark Mode`, macOS asks whether Claret may control System Events. Window commands require Accessibility permission under System Settings, Privacy & Security, Accessibility. After an update, macOS can show Claret as allowed and still refuse it. Remove Claret from that list with `−`, add it again with `+`, then reopen Claret. Turning it off and on is not enough.
 
 ## Customize
 
@@ -138,7 +148,7 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 - **Send to…**: press `Cmd+K` on a file or folder and pick `Send to…`. Type a few letters of an app to open it there, or of a folder to move it there. Claret never replaces a file that has the same name. To undo the last move, open Claret and pick `Put … Back`, or type `undo`. A file sent to another disk, or moved around on a USB stick, is copied there, and the original goes to the Trash.
 - **Mark Up the Screen**: press `Ctrl+Option+M`, or type `mark`. The screen holds still while you circle something or drag an arrow to it. When you let go, a rough loop becomes a clean circle or oval, and a line becomes a clean arrow, straight or curved, with its head where you stopped. Anything else stays as you drew it. A second after you stop drawing, or when you press `Return`, a picture of that part of the screen with your marks is on the clipboard, ready to paste. `Esc` cancels. Claret puts the picture on the clipboard and nowhere else: it never saves or sends it. It needs macOS 15.2 or later, and asks for Screen Recording access when you turn it on.
 - **Record the Screen**: press `Ctrl+Option+R`, or type `record`. Drag over an area, or press `Return` for the whole screen, and `Esc` cancels. Hold `Shift` while recording to put a red glow around the pointer. The glow leaves a short trail when you circle something. Click the small timer or press the shortcut again to stop. Claret saves a silent video and up to 20 pictures from it in a new folder in `~/Movies/Claret`, and copies text that tells an agent on this Mac where they are. Typing `record` again shows the latest video, ready to drag. It stops by itself after 5 minutes, or when the screen locks, the Mac sleeps or the display changes. Nothing is uploaded. It needs macOS 15 or later and the Screen Recording permission, which macOS asks for when you turn it on.
-- **Clipboard History**: type `clip` to see the text you copied, newest first, and `clip` with a few words to find an older one. `Return` pastes it into the app you were using if Claret has Accessibility access, and otherwise copies it. Claret keeps the last 50 pieces of text, in memory only, so they are gone when Claret quits or you turn this off. `clip clear` forgets them right away. It skips what password managers mark as private, and it does not keep pictures or files. macOS may ask whether Claret can read the clipboard when you turn it on.
+- **Clipboard History**: type `clip` to see the text you copied, newest first, and `clip` with a few words to find an older one. `Return` pastes it into the app you were using if Claret has Accessibility access, and otherwise copies it. If you switch windows first, Claret does not paste, and says that the text is copied. It keeps the last 50 pieces of text, in memory only, so they are gone when Claret quits or you turn this off. `clip clear` forgets them right away. It skips what password managers mark as private, and it does not keep pictures or files. macOS may ask whether Claret can read the clipboard when you turn it on.
 - **Emoji**: type `emoji` and a word, like `emoji rocket`, or a chat name, like `:tada`. `Return` pastes it, or copies it if Claret has no Accessibility access. Names come from macOS and are in English.
 - **Terminal**: type a command, like `ls ~/Desktop`, and press `Return` to run it and read the output in Claret. The first word has to be exactly a command on your `PATH`. Claret never corrects it, and apps and files that match stay above it.
   - **When one `Return` is enough**: only for commands Claret knows just read, with options it knows: `ls`, `pwd`, `whoami`, `echo`, `date`, `cat`, `head`, `tail`, `wc`, `du`, `df`, `which`, `file`, `ps`, `uptime`, `uname`, `id`, `sort`, `grep`, and reading parts of `git`, `docker`, `kubectl`, `npm`, `brew` and `gh`, such as `git status` or `gh pr list`. Start with `$ ` to put the command first and see everywhere it can run.

@@ -4,6 +4,7 @@
 #define NSEC_PER_SEC 15000000ull
 #include "../../blood/cartridges/ask/ask.m"
 
+_Atomic BOOL g_page_busy = NO;
 static NSString *g_page = nil;
 void bc_cartridge_add(bc_cartridge_t cartridge) { (void)cartridge; }
 void bc_cartridge_news(const char *name, NSString *news) { (void)name; (void)news; }

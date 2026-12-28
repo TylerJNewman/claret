@@ -833,6 +833,14 @@ static NSImage *bc_icon_for_result(uint8_t kind, uint32_t caps, NSString *target
             NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:14.0 weight:NSFontWeightMedium];
             img = [[NSImage imageWithSystemSymbolName:sym accessibilityDescription:nil] imageWithSymbolConfiguration:cfg];
         }
+        if (img == nil && drawn && ![target canBeConvertedToEncoding:NSASCIIStringEncoding]) {
+            img = [NSImage imageWithSize:NSMakeSize(26.0, 26.0) flipped:NO drawingHandler:^BOOL(NSRect box) {
+                NSDictionary *look_of = @{ NSFontAttributeName: [NSFont systemFontOfSize:20.0] };
+                NSSize size = [target sizeWithAttributes:look_of];
+                [target drawAtPoint:NSMakePoint((box.size.width - size.width) * 0.5, (box.size.height - size.height) * 0.5) withAttributes:look_of];
+                return YES;
+            }];
+        }
         if (img == nil) {
             img = bc_look_image(0, 20.0, bc_rgba(226, 92, 104, 1.0));
         }
@@ -1564,7 +1572,7 @@ static void bc_clear_search_field(void) {
 static void bc_return_pressed(void) {
     if (bc_has_selection()) {
         bc_trigger_activate((uint32_t)g_selected);
-    } else if (!bc_too_soon() && (g_page_keys != nil || (g_result_count == 0 && !g_capture && bc_has_query_text()))) {
+    } else if (!g_page_busy && (g_page_keys != nil || (g_result_count == 0 && !g_capture && bc_has_query_text()))) {
         bc_emit_event(BC_EV_ACTIVATE, UINT32_MAX);
     }
 }

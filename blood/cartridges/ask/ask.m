@@ -114,9 +114,8 @@ static void ask_finish(uint64_t run, NSString *said, NSString *name, BOOL broke)
         }
         g_ask_task = nil;
         NSString *ending = ask_ending(name, g_ask_late, broke, said.length > 0);
-        if (ending != nil) {
-            bc_page_put(said.length > 0 ? [NSString stringWithFormat:@"%@\n\n%@", said, ending] : ending);
-        }
+        g_page_busy = NO;
+        bc_page_put(ending == nil ? said : said.length > 0 ? [NSString stringWithFormat:@"%@\n\n%@", said, ending] : ending);
     });
 }
 
@@ -154,6 +153,7 @@ static int32_t ask_run(const ask_tool_t *tool, NSString *question) {
         return -1;
     }
     g_ask_task = task;
+    g_page_busy = YES;
     g_ask_late = NO;
     fcntl(in.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1);
     [in.fileHandleForWriting writeData:[[NSString stringWithFormat:@"%@\n\n%@", ASK_STYLE, question] dataUsingEncoding:NSUTF8StringEncoding] error:nil];

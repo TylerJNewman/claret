@@ -64,7 +64,7 @@ priv fn send_news_row(n: SendNews) -> CartridgeRow {
 }
 
 pub fn send_cartridge(mut deck: Deck) {
-    if !cartridge_is_on(mut deck, "send", "Send to…", "Command K on a file, to open or move it") {
+    if !cartridge_is_on(mut deck, "send", "Send to…", "Press ⌘K on a file to open or move it") {
         return
     }
     if deck.picking {
