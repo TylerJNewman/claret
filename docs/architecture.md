@@ -63,6 +63,7 @@ ruby -c Casks/claret.rb
 bash eval/cartridges/check_removable.sh
 bash eval/cartridges/mark_check.sh
 bash eval/cartridges/clips_check.sh
+python3 eval/cartridges/finds.py
 python3 eval/cartridges/run.py
 python3 eval/cartridges/run.py --jobs
 for part in drag keys send disks heartbeat speed; do python3 eval/cartridges/moves.py $part; done
