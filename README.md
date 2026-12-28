@@ -8,6 +8,10 @@ Claret (called BloodCast until v0.7.0) is a fast macOS launcher and Spotlight-fr
 
 ## See it work
 
+**Add extras to Claret** (52 seconds)
+
+https://github.com/user-attachments/assets/c2170514-cd9e-4523-97d3-7e2f4d53ebed
+
 **Give Claret a new look** (40 seconds)
 
 https://github.com/user-attachments/assets/0d4571c3-e140-4721-9d10-7d42c34b8bca
