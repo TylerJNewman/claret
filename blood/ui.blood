@@ -242,9 +242,16 @@ pub fn tidy_app_rows(q: str, mut rows: Vec<UiRow>) {
     rows.truncate(kept)
 }
 
-priv fn read_app_names(mut buf: Vec<u8>) -> Map<str, Vec<str>> needs { MacUI } {
+priv fn read_app_names(past_path: str, mut past: Map<str, Vec<str>>, mut buf: Vec<u8>) -> Map<str, Vec<str>> needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, MacUI } {
     let got = MacUI.app_names_copy(mut buf.view_of_mut())
-    parse_app_names(std.text.from_utf8_lossy(buf.view_of()[0u64..got]))
+    let apps = parse_app_facts(std.text.from_utf8_lossy(buf.view_of()[0u64..got]))
+    let named = name_apps(apps, past)
+    if learn_app_names(apps, mut past) && !past_path.is_empty() {
+        if !save_past_app_names(past_path, past, std.sys.Clock.now()) {
+            std.sys.Stdio.eprintln("claret: could not save app names to ${past_path}")
+        }
+    }
+    named
 }
 
 priv fn read_recent_apps(mut buf: Vec<u8>) -> Vec<str> needs { MacUI } {
@@ -541,6 +548,13 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
 
     let boosts = make_boost_lookup(frec_table, now_ts)
     let app_names = Map.new<str, Vec<str>>()
+    let past_path = default_app_names_path(home)
+    let past_names = Map.new<str, Vec<str>>()
+    if load_past_app_names(past_path) is .Some(kept) {
+        past_names = kept
+    } else {
+        past_path = ""
+    }
     let recent_apps = Vec.new<str>()
     let apps_buf = Vec.filled<u8>(524288u64, 0u8)
     let index = load_live_index(home, cfg, boosts, app_names)
@@ -597,7 +611,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
         }
 
         if ev.kind == 3u32 {
-            app_names = read_app_names(mut apps_buf)
+            app_names = read_app_names(past_path, mut past_names, mut apps_buf)
         }
         if ev.kind == 3u32 || ev.kind == 4u32 {
             recent_apps = read_recent_apps(mut apps_buf)

@@ -1172,30 +1172,6 @@ priv fn stream_single_query(
     out
 }
 
-pub fn parse_app_names(raw: str) -> Map<str, Vec<str>> {
-    let out = Map.new<str, Vec<str>>()
-    let lines = raw.lines()
-    let i: u64 = 0u64
-    while i < lines.len() {
-        let parts = lines[i].split("\t")
-        if parts.len() >= 2u64 && parts[0].starts_with("/") {
-            let names = Vec.with_capacity<str>(parts.len())
-            let j: u64 = 1u64
-            while j < parts.len() {
-                if !parts[j].is_empty() {
-                    names.push(parts[j].clone())
-                }
-                j += 1u64
-            }
-            if !names.is_empty() {
-                out.insert(parts[0].clone(), move names)
-            }
-        }
-        i += 1u64
-    }
-    out
-}
-
 priv fn append_app(
     full: str,
     stem: str,

@@ -10,6 +10,7 @@ Each concern has one named place. Do not braid concerns across layers.
 | --- | --- | --- | --- |
 | Text folding & matching | `blood/fold.blood` | None (pure) | ASCII/Latin/NFD folding, masks, initials, noise penalties |
 | App/command search | `blood/index.blood` | `std.sys.Fs` (load only) | `Index`, `blood-v4` CSR/bitset engine, streaming single query |
+| App names | `blood/app_names.blood` | `std.sys.Fs` | Which name an app is shown by, which names find it, and the names it had before |
 | File search | `blood/file_index.blood` | `std.sys.Fs` (load/dir browse) | `FileIndex`, `>` search, live `~/` and `/` browsing |
 | User config | `blood/config.blood` | `std.sys.Fs` | `Config`, `config.tsv` parsing, `walk_sig` |
 | Usage projections | `blood/frecency.blood` | `std.sys.Fs`, `std.sys.Clock` | `FrecencyStat`, `BoostLookup`, `QueryHistEntry`, CLI `--record` |
@@ -17,7 +18,7 @@ Each concern has one named place. Do not braid concerns across layers.
 | Cartridge slot | `blood/cartridges.blood`, `blood/mac/bc_cartridge.h`, `bc_cartridges.m` | None (pure); Cocoa in `bc_cartridges.m` | `Deck`, which cartridges are on, where their rows go, the one page view, native start and stop |
 | Cartridges | `blood/cartridges/<name>/` | Pure `.blood`; each `.m` owns its own Cocoa calls and permission | One job each. Off by default. Text news in, `CartridgeRow`s out |
 | Effectful UI shell | `blood/ui.blood`, `blood/main.blood` | `Fs`, `Clock`, `Stdio`, `MacUI` | Event decoding, effect interpretation, CLI entrypoint |
-| macOS platform adapter | `blood/mac/claret_abi.h`, `claret_bridge.c`, `bc_*.m` | Cocoa/POSIX/AX | Single `bc_ui_api_t` vtable, nonactivating `NSPanel`, OS actions, app names and running apps (`bc_apps.m`), background walker, atomic disk writes |
+| macOS platform adapter | `blood/mac/claret_abi.h`, `claret_bridge.c`, `bc_*.m` | Cocoa/POSIX/AX | Single `bc_ui_api_t` vtable, nonactivating `NSPanel`, OS actions, app name facts and running apps (`bc_apps.m`), background walker, atomic disk writes |
 
 ## System of record
 
@@ -26,6 +27,7 @@ Each concern has one named place. Do not braid concerns across layers.
 | Config | `~/.config/claret/config.tsv` | User (`ensure_config_file` creates template once) | `Config`, `walk_sig`, hotkey/theme | Max 32 folders, 64 skips, 256 commands; `resume_secs` `0..3600` |
 | Frecency | `~/.local/state/claret/frecency.tsv` | Exclusive `flock` + `bc_write_file_atomic` (`F_FULLFSYNC` + `rename`) or `record_frecency` | `BoostLookup`, `Entry.frecency_boost` | Rejects bytes `< 32` or `127`, duplicate IDs, zero counts; 16 MiB read bound |
 | Query history | `~/.local/state/claret/query_history.tsv` | `bc_ui_record_usage_async` (`bc_write_file_atomic`) | `QueryHistEntry` exact/prefix boost map | 500-row LRU cap, 128-byte normalized query, 4 MiB read bound |
+| Past app names | `~/.local/state/claret/app_names.tsv` | `save_past_app_names` (unique temp file + `rename`), only when an app shows a new name | `name_apps` | 2,000 apps, newest 16 names each; an id shared by two installed apps is neither learned nor used; an unreadable file is left alone |
 | Document text | `~/.local/state/claret/documents/` | `cartridges/documents/documents.m` via `bc_write_file_atomic`, one file per document | `inside` and `markdown` results | Rebuilt from `files.bin` and `anydoc`; newest 5,000 documents, 2 MiB of text each, `0600`; deleted when the cartridge is turned off |
 | File snapshot | `~/.local/state/claret/files.bin` | `bc_walker.m` via `bc_write_file_atomic` | `FileIndex` | `BCFI` v2 gated by `walk_sig`, `O_NOFOLLOW_ANY`, `0600` |
 

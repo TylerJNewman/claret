@@ -1,0 +1,199 @@
+namespace claret
+
+pub struct AppFacts {
+    path: str,
+    bundle_id: str,
+    official: str,
+    alternates: Vec<str>,
+    names: Vec<str>,
+}
+
+pub fn default_app_names_path(home: str) -> str {
+    if home.is_empty() {
+        return ""
+    }
+    std.path.join(home, ".local/state/claret/app_names.tsv")
+}
+
+priv fn same_name(a: [u8], b: [u8]) -> bool {
+    if a.len != b.len {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < a.len {
+        if to_lower_ascii(a[i]) != to_lower_ascii(b[i]) {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn has_name(names: Vec<str>, name: str) -> bool {
+    for have in names {
+        if same_name(have, name) { return true }
+    }
+    false
+}
+
+priv fn add_name(mut names: Vec<str>, name: str) {
+    if !name.is_empty() && !has_name(names, name) {
+        names.push(name.clone())
+    }
+}
+
+priv fn file_stem(path: str) -> str {
+    let parts = path.split("/")
+    let file = parts[parts.len() - 1u64]
+    if file.ends_with(".app") { file[0u64..file.len() - 4u64].clone() } else { file.clone() }
+}
+
+pub fn parse_app_facts(raw: str) -> Vec<AppFacts> {
+    let out = Vec.new<AppFacts>()
+    for line in raw.lines() {
+        let parts = line.split("\t")
+        if parts.len() < 5u64 || !parts[0].starts_with("/") || parts[2].is_empty() {
+            continue
+        }
+        let names = Vec.new<str>()
+        let alternates = Vec.new<str>()
+        add_name(mut names, parts[2])
+        add_name(mut names, parts[3])
+        add_name(mut names, parts[4])
+        for k in 5..parts.len() {
+            add_name(mut names, parts[k])
+            add_name(mut alternates, parts[k])
+        }
+        add_name(mut names, file_stem(parts[0]))
+        out.push(AppFacts { path: parts[0].clone(), bundle_id: parts[1].clone(), official: parts[3].clone(), alternates: move alternates, names: move names })
+    }
+    out
+}
+
+priv fn count_ids(apps: Vec<AppFacts>) -> Map<str, u64> {
+    let out = Map.new<str, u64>()
+    for app in apps {
+        if !app.bundle_id.is_empty() {
+            out.insert(app.bundle_id.clone(), (out.lookup(app.bundle_id) ?? 0u64) + 1u64)
+        }
+    }
+    out
+}
+
+priv fn shown_names(apps: Vec<AppFacts>) -> Vec<str> {
+    let out = Vec.with_capacity<str>(apps.len())
+    for app in apps {
+        out.push(app.names[0].clone())
+    }
+    for i in 0..apps.len() {
+        let app = apps[i]
+        if !app.official.is_empty() && has_name(app.alternates, app.names[0]) && !has_name(out, app.official) {
+            out[i] = app.official.clone()
+        }
+    }
+    out
+}
+
+pub fn name_apps(apps: Vec<AppFacts>, past: Map<str, Vec<str>>) -> Map<str, Vec<str>> {
+    let out = Map.new<str, Vec<str>>()
+    let ids = count_ids(apps)
+    let shown = shown_names(apps)
+    for i in 0..apps.len() {
+        let app = apps[i]
+        let names = Vec.new<str>()
+        add_name(mut names, shown[i])
+        for name in app.names {
+            add_name(mut names, name)
+        }
+        if ids.lookup(app.bundle_id) == .Some(1u64) {
+            if past.lookup(app.bundle_id) is .Some(old) {
+                for name in old {
+                    if !has_name(shown, name) { add_name(mut names, name) }
+                }
+            }
+        }
+        out.insert(app.path.clone(), move names)
+    }
+    out
+}
+
+pub fn learn_app_names(apps: Vec<AppFacts>, mut past: Map<str, Vec<str>>) -> bool {
+    let ids = count_ids(apps)
+    let changed = false
+    for app in apps {
+        if ids.lookup(app.bundle_id) != .Some(1u64) { continue }
+        let known = Vec.new<str>()
+        let news = false
+        if past.lookup(app.bundle_id) is .Some(old) {
+            for name in old {
+                if !has_name(app.names, name) { known.push(name.clone()) }
+            }
+            for name in app.names {
+                if !has_name(old, name) { news = true }
+            }
+        } else {
+            news = past.len() < 2000u64
+        }
+        if !news { continue }
+        for name in app.names { known.push(name.clone()) }
+        let kept = Vec.new<str>()
+        let from = if known.len() > 16u64 { known.len() - 16u64 } else { 0u64 }
+        for k in from..known.len() { kept.push(known[k].clone()) }
+        past.insert(app.bundle_id.clone(), move kept)
+        changed = true
+    }
+    changed
+}
+
+pub fn load_past_app_names(path: str) -> Option<Map<str, Vec<str>>> needs { std.sys.Fs } {
+    let out = Map.new<str, Vec<str>>()
+    let raw = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            if kind is std.sys.IoKind.NotFound { return .Some(out) }
+            return .None
+        }
+        std.Malformed { .. } => return .None,
+    }
+    for line in raw.lines() {
+        let parts = line.split("\t")
+        if parts.len() < 2u64 || parts[0].is_empty() || out.len() >= 2000u64 { continue }
+        let names = Vec.new<str>()
+        for k in 1..parts.len() {
+            if names.len() < 16u64 { add_name(mut names, parts[k]) }
+        }
+        out.insert(parts[0].clone(), move names)
+    }
+    .Some(out)
+}
+
+pub fn save_past_app_names(path: str, past: Map<str, Vec<str>>, nonce: u64) -> bool needs { std.sys.Fs } {
+    let buf = std.bytes.Bytes.with_capacity(4096)
+    let keys = past.keys_view()
+    for i in 0..keys.len {
+        if past.lookup(keys[i]) is .Some(names) {
+            buf.push_str(keys[i])
+            for name in names {
+                buf.push_str("\t")
+                buf.push_str(name)
+            }
+            buf.push_str("\n")
+        }
+    }
+    try {
+        ensure_parent_dir(path)?
+        let tmp = write_unique_temp(path, buf.view_of(), nonce)?
+        let moved = try std.sys.Fs.rename(tmp, path)
+        if moved is .Err(e) {
+            let removed = try std.sys.Fs.remove(tmp)
+            if removed is .Err(_) {
+                fail e
+            }
+            fail e
+        }
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+}
