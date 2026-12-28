@@ -5,7 +5,7 @@ This document holds the full 8-arm benchmark methodology, query and ranking spec
 ## Architecture notes
 
 - The stripped CLI and launcher binary links only `libSystem.B.dylib`, loading the Objective-C AppKit and file-walker bridge (`libclaret_ui.dylib`, built from `blood/mac/bc_panel.m`, `bc_actions.m`, `bc_walker.m`, and `bc_frecency.m`) via a single versioned `bc_ui_api_t` vtable lookup only in `--ui` mode. The Blood core is split into `fold.blood`, `frecency.blood`, `config.blood`, `index.blood`, `file_index.blood`, `launcher_machine.blood`, `ui.blood`, and `main.blood`, with architecture guides in [AGENTS.md](AGENTS.md) and [docs/architecture.md](docs/architecture.md) and structural fences verified on `macos-15` in `.github/workflows/ci.yml`.
-- Open and close use a true nonactivating `NSPanel` (`canBecomeMainWindow = NO`, `animationBehavior = None`, outside-click global monitor, startup surface pre-warm, memoized `ClaretRowView` styling/layout, and single-frame `PresentPanel` before background config/walk checks), avoiding full macOS app activation and `[NSApp hide:nil]` stalls (`3.09 ms` p50 open and `2.95 ms` p50 / `6.73 ms` p95 close across 15 cycles, with `15/15` key-window reliability).
+- Open and close use a true nonactivating `NSPanel` (`canBecomeMainWindow = NO`, `animationBehavior = None`, outside-click global monitor, startup surface pre-warm, memoized `ClaretRowView` styling/layout, and single-frame `PresentPanel` before background config/walk checks), avoiding full macOS app activation and `[NSApp hide:nil]` stalls (`3.09 ms` p50 open and `2.95 ms` p50 / `6.73 ms` p95 close across 15 cycles, with `15/15` key-window reliability, measured on an earlier `--opt=s` build).
 - App discovery reads `/Applications`, `/System/Applications`, `/System/Applications/Utilities`, `/Applications/Utilities`, and `~/Applications` directly, without Spotlight (`mdfind`).
 - File indexing walks `~`, `Desktop`, `Downloads`, `Documents`, `Pictures`, `Movies`, `Music`, `Projects`, `Developer`, `code`, and iCloud Drive on a background `QOS_CLASS_UTILITY` queue using `openat` with `O_NOFOLLOW_ANY`. Package bundles (`.app`, `.photoslibrary`, `.xcodeproj`, and similar directories) are stored as single files instead of descended. The snapshot is saved atomically (`0600`) to `~/.local/state/claret/files.bin`, and opening the panel triggers an async depth-1 `Desktop` and `Downloads` scan on `QOS_CLASS_USER_INITIATED`.
 - Activation history lives in `~/.local/state/claret/frecency.tsv`. The frecency boost is `0` when `count == 0`, otherwise `min(floor(ln(count + 1) * 60) + recency_tier, 400)` with recency tiers `0d = +120`, `1-2d = +80`, `3-6d = +50`, `7-29d = +20`, and `30+d = 0`.
@@ -29,10 +29,10 @@ Entries use stable IDs (`app:<path>`, `cmd:<name>`, `file:<path>`). Corpus files
 
 ## Benchmark results
 
-Measured on clean commit `7f72e486c36d015e14d9b4f9c938a0e754ff7fbd` (`git_dirty: false`) on Apple M4 Max (16 cores), macOS 27.3 (Build `26C62`), Blood `0.0.22` (`#609f4152`, `--release --opt=s --lto=full`), and Rust `1.96.0` (`ac68faa20`).
+Measured on clean commit `65e674b433b33c2f884738d7cc8542b3d7cff216` (`git_dirty: false`) on Apple M4 Max (16 cores), macOS 27.3 (Build `26C62`), Blood `0.0.22` (`--release --opt=z --lto=full`), and Rust `1.96.0` (`ac68faa20`).
 
-- Blood binary SHA-256: `1e62c940f71ebc952edf9a52d85ae2b7c62c4e6297a7ef0bb3d305854f572355`
-- Rust binary SHA-256: `9ea14d5ee478e7907a0539dcb046624cf419762b9affa188309cd0983a17af4b`
+- Blood binary SHA-256: `b76926c79267e77e03a4c887c3ca118a653986fc6a2a477aeccda49dc6bd367b`
+- Rust binary SHA-256: `000183d0cf0d3e0d962ee5ddd4cf7d46b2d013dd8e6ebde72021ab2e2c499074`
 - Corpus ([eval/corpus.tsv](eval/corpus.tsv), SHA-256 `11570490...`): 2,178 entries (157 apps, 18 commands, 16 hand-authored synthetic files, 3 accented Unicode files, and 1,984 sequentially numbered synthetic filenames) with 20 seeded frecency rows ([eval/frecency.tsv](eval/frecency.tsv)).
 
 Each query ran for 5 alternating-order passes of 200 timed iterations (1,000 runs per query) after 2 warm-ups. Reported `p50` and `p95` values are percentiles across per-query medians in each split, so on the 40-query suite `p95` is the 38th sorted query median rather than per-call tail latency. Fresh-process time and peak RSS are medians across 7 runs of `/usr/bin/time -l`. Sizes use `KiB` (1,024 bytes) and `MiB` (1,048,576 bytes). `MRR@8` truncates at 8 returned hits, and ranked `(id, name, score)` tuples are verified identical across all 5 passes.
@@ -43,31 +43,45 @@ Each query ran for 5 alternating-order passes of 200 timed iterations (1,000 run
 
 | Variant | Engine and control | Binary | Peak RSS | Fresh-proc | Eval p50 | Eval p95 | Eval Top-1 | Eval MRR@8 | Eval Neg Spec |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `rust-litecast` | Rust `nucleo-matcher`, `Pattern::parse`, per-query `Matcher::new`, full sort | 473.6 KiB | 2.70 MiB | 5.70 ms | 38.6 us | 317.8 us | 24/30 (80.0%) | 0.830 | 8/10 (80%) |
-| `rust-tuned` | Rust `nucleo-matcher`, pre-alloc and `Utf32String`, literal terms, full sort | 473.6 KiB | 2.69 MiB | 5.84 ms | 20.6 us | 88.2 us | 26/30 (86.7%) | 0.896 | 10/10 (100%) |
-| `rust-bitmask` | Rust `nucleo-matcher`, L1 `u32` bitmask, structural bonus, full sort | 473.6 KiB | 2.69 MiB | 5.75 ms | 2.4 us | 81.5 us | 29/30 (96.7%) | 0.983 | 10/10 (100%) |
-| `rust-bitmask-top8` | Rust `nucleo-matcher`, L1 `u32` bitmask, structural bonus, bounded top-8 | 473.6 KiB | 2.69 MiB | 7.18 ms | 2.3 us | 47.5 us | 29/30 (96.7%) | 0.983 | 10/10 (100%) |
-| `blood-v0` | Blood `pkg/fuzzy`, linear scan, bounded top-8 | 454.2 KiB | 2.05 MiB | 5.19 ms | 16.2 us | 27.2 us | 26/30 (86.7%) | 0.905 | 10/10 (100%) |
-| `blood-v1` | Blood `pkg/fuzzy`, structural bonus, bounded top-8 | 454.2 KiB | 2.05 MiB | 4.54 ms | 15.7 us | 28.6 us | 30/30 (100.0%) | 1.000 | 10/10 (100%) |
-| `blood-v3` | Blood `pkg/fuzzy`, L1 `u32` bitmask, structural bonus, bounded top-8 | 454.2 KiB | 2.05 MiB | 4.45 ms | 2.1 us | 21.9 us | 30/30 (100.0%) | 1.000 | 10/10 (100%) |
-| `blood-v4` | Blood `pkg/fuzzy`, ordered-pair super-bitsets, CSR struct2, 4-tier exact pruning | 454.2 KiB | 2.05 MiB | 4.52 ms | 0.2 us | 4.4 us | 30/30 (100.0%) | 1.000 | 10/10 (100%) |
+| `rust-litecast` | Rust `nucleo-matcher`, `Pattern::parse`, per-query `Matcher::new`, full sort | 473.6 KiB | 2.84 MiB | 5.88 ms | 23.3 us | 100.5 us | 24/30 (80.0%) | 0.830 | 8/10 (80%) |
+| `rust-tuned` | Rust `nucleo-matcher`, pre-alloc and `Utf32String`, literal terms, full sort | 473.6 KiB | 2.84 MiB | 5.55 ms | 19.7 us | 78.0 us | 26/30 (86.7%) | 0.896 | 10/10 (100%) |
+| `rust-bitmask` | Rust `nucleo-matcher`, L1 `u32` bitmask, structural bonus, full sort | 473.6 KiB | 2.84 MiB | 5.84 ms | 2.2 us | 72.1 us | 29/30 (96.7%) | 0.983 | 10/10 (100%) |
+| `rust-bitmask-top8` | Rust `nucleo-matcher`, L1 `u32` bitmask, structural bonus, bounded top-8 | 473.6 KiB | 2.83 MiB | 5.45 ms | 2.2 us | 45.9 us | 29/30 (96.7%) | 0.983 | 10/10 (100%) |
+| `blood-v0` | Blood `pkg/fuzzy`, linear scan, bounded top-8 | 697.8 KiB | 2.25 MiB | 5.12 ms | 28.4 us | 47.5 us | 26/30 (86.7%) | 0.905 | 10/10 (100%) |
+| `blood-v1` | Blood `pkg/fuzzy`, structural bonus, bounded top-8 | 697.8 KiB | 2.27 MiB | 4.81 ms | 27.9 us | 54.6 us | 30/30 (100.0%) | 1.000 | 10/10 (100%) |
+| `blood-v3` | Blood `pkg/fuzzy`, L1 `u32` bitmask, structural bonus, bounded top-8 | 697.8 KiB | 2.27 MiB | 4.92 ms | 1.6 us | 39.7 us | 30/30 (100.0%) | 1.000 | 10/10 (100%) |
+| `blood-v4` | Blood `pkg/fuzzy`, ordered-pair super-bitsets, CSR struct2, 4-tier exact pruning | 697.8 KiB | 2.27 MiB | 4.72 ms | 0.33 us | 5.9 us | 30/30 (100.0%) | 1.000 | 10/10 (100%) |
 
 ### Train and validation splits (27 positive, 3 negative each)
 
 | Variant | Train p50 | Val p50 | Val p95 | Train Top-1 | Val Top-1 | Val MRR@8 | Val Neg Spec |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `rust-litecast` | 23.3 us | 35.0 us | 340.9 us | 23/27 (85.2%) | 21/27 (77.8%) | 0.849 | 3/3 (100%) |
-| `rust-tuned` | 18.7 us | 20.7 us | 83.6 us | 23/27 (85.2%) | 21/27 (77.8%) | 0.849 | 3/3 (100%) |
-| `rust-bitmask` | 1.8 us | 1.8 us | 83.6 us | 27/27 (100.0%) | 26/27 (96.3%) | 0.982 | 3/3 (100%) |
-| `rust-bitmask-top8` | 1.8 us | 1.8 us | 40.2 us | 27/27 (100.0%) | 26/27 (96.3%) | 0.982 | 3/3 (100%) |
-| `blood-v0` | 15.8 us | 15.4 us | 25.9 us | 23/27 (85.2%) | 22/27 (81.5%) | 0.872 | 3/3 (100%) |
-| `blood-v1` | 15.7 us | 15.7 us | 29.5 us | 27/27 (100.0%) | 26/27 (96.3%) | 0.982 | 3/3 (100%) |
-| `blood-v3` | 1.8 us | 1.6 us | 18.8 us | 27/27 (100.0%) | 26/27 (96.3%) | 0.982 | 3/3 (100%) |
-| `blood-v4` | 0.2 us | 0.2 us | 2.3 us | 27/27 (100.0%) | 26/27 (96.3%) | 0.982 | 3/3 (100%) |
+| `rust-litecast` | 20.9 us | 22.1 us | 78.4 us | 23/27 (85.2%) | 21/27 (77.8%) | 0.849 | 3/3 (100%) |
+| `rust-tuned` | 17.9 us | 19.6 us | 75.6 us | 23/27 (85.2%) | 21/27 (77.8%) | 0.849 | 3/3 (100%) |
+| `rust-bitmask` | 1.6 us | 1.7 us | 72.4 us | 27/27 (100.0%) | 26/27 (96.3%) | 0.982 | 3/3 (100%) |
+| `rust-bitmask-top8` | 1.6 us | 1.7 us | 36.8 us | 27/27 (100.0%) | 26/27 (96.3%) | 0.982 | 3/3 (100%) |
+| `blood-v0` | 27.7 us | 27.9 us | 45.5 us | 23/27 (85.2%) | 22/27 (81.5%) | 0.872 | 3/3 (100%) |
+| `blood-v1` | 28.1 us | 28.6 us | 55.1 us | 27/27 (100.0%) | 26/27 (96.3%) | 0.982 | 3/3 (100%) |
+| `blood-v3` | 1.8 us | 1.6 us | 35.1 us | 27/27 (100.0%) | 26/27 (96.3%) | 0.982 | 3/3 (100%) |
+| `blood-v4` | 0.27 us | 0.29 us | 3.2 us | 27/27 (100.0%) | 26/27 (96.3%) | 0.982 | 3/3 (100%) |
 
-Between `blood-v4` and `rust-bitmask-top8`, Blood is 11.9x faster at Eval p50 (`0.19 us` vs `2.26 us`), 10.8x faster at Eval p95 (`4.39 us` vs `47.55 us`), 17.3x faster at Val p95 (`2.33 us` vs `40.20 us`), 19.4 KiB smaller (`454.2 KiB` vs `473.6 KiB`), 0.64 MiB lower in peak RSS (`2.05 MiB` vs `2.69 MiB`), and 2.66 ms faster in fresh-process cold start (`4.52 ms` vs `7.18 ms` via `/usr/bin/time -l`; `1.95 ms` vs `2.38 ms` via direct `os.wait4()`, with `0.42 ms` above `claret --help`). Compared to `blood-v3`, `blood-v4` is 11.3x faster at Eval p50 (`0.19 us` vs `2.14 us`), 8.1x faster at Val p95 (`2.33 us` vs `18.83 us`), and 5.0x faster at Eval p95 (`4.39 us` vs `21.93 us`).
+Between `blood-v4` and `rust-bitmask-top8`, Blood is 6.7x faster at Eval p50 (`0.33 us` vs `2.22 us`), 7.8x faster at Eval p95 (`5.88 us` vs `45.92 us`), 11.6x faster at Val p95 (`3.18 us` vs `36.78 us`), and 0.56 MiB lower in peak RSS (`2.27 MiB` vs `2.83 MiB`). Its binary is 224.2 KiB larger (`697.8 KiB` vs `473.6 KiB`), because it is the whole launcher and the Rust baseline is only the matcher. Compared to `blood-v3`, `blood-v4` is 5.0x faster at Eval p50 (`0.33 us` vs `1.65 us`), 11.1x faster at Val p95 (`3.18 us` vs `35.14 us`), and 6.7x faster at Eval p95 (`5.88 us` vs `39.66 us`). `blood-v0` and `blood-v1` have a slower p50 than `rust-tuned`.
 
-### Live 69k file search (`>` mode)
+### Building for size
+
+Claret is built with `--opt=z`. Until v0.10.0 it was built with `--opt=s`. Both were built from the same source and compared in 5 interleaved rounds on the same Mac while other work was running (load 12 to 16). Speeds are medians, with the middle half of the rounds in brackets. File search ran the 13 queries in [eval/run_eval_v2.py](eval/run_eval_v2.py) on a live `files.bin` with 100,329 entries.
+
+| Build | `claret` | `libclaret_ui.dylib` | Launcher p50 | Launcher p95 | File search p50 | File search p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| `--opt=s` | 778,256 bytes | 218,000 bytes | 0.22 us (0.21-0.24) | 2.26 us (2.23-2.56) | 2.11 ms (2.04-2.71) | 4.46 ms (4.43-5.85) |
+| `--opt=z` | 714,528 bytes | 218,000 bytes | 0.30 us (0.29-0.31) | 2.83 us (2.80-3.00) | 3.32 ms (3.27-3.62) | 6.94 ms (6.87-7.83) |
+| `--opt=z`, five helpers inlined (current) | 714,528 bytes | 218,000 bytes | 0.30 us (0.30-0.34) | 3.14 us (3.09-3.40) | 1.92 ms (1.89-2.30) | 4.12 ms (4.02-4.78) |
+
+`--opt=z` alone made file search about 57% slower. Marking the five small word-matching helpers `@inline(always)` undoes that. App and command search stays about 0.1 us slower at p50 and 0.9 us slower at p95.
+
+### Live 69k file search (`>` mode), earlier build
+
+Measured before v0.4.0 with `--opt=s`, and not remeasured. File search has since gained whole-word, month and kind matching, which costs more per query. For current figures see [Building for size](#building-for-size).
 
 Matched A/B run on a live 69,290-entry `~/.local/state/claret/files.bin` snapshot comparing the earlier linear `u32` mask scan against the indexed `FileIndex` (`pref2` and `init2` CSR tables, 64-wide character bitsets, topological directory prefiltering, and zero-allocation path reconstruction; 50 iterations per query, 14/14 top-1 parity):
 
@@ -90,6 +104,8 @@ The one Top-1 difference on the 40-query suite (`30/30` vs `29/30`) is `mc`, whe
 An earlier `blood-v2` variant packed names into a flat buffer with `fuzzy.Matcher.scan_ascii_records` and a 220 KiB byte-offset lookup table. It regressed p95, fresh-process time, and binary size on this 2.1k corpus and was reverted in favor of `blood-v3` and `blood-v4`.
 
 ### v0.4.0 cross-repo eval and competitor head-to-head
+
+These are v0.4.0 figures, built with `--opt=s`. They have not been remeasured, because the other tools' builds and the 13k and 47k corpora are not in this repository. They do not describe the current build. Current file search takes 1.92 ms at p50 on 100,329 files, so the v0.4.0 lead on the 69k row no longer holds.
 
 Evaluated on commit `9518bcb` (Apple M4 Max, 16 cores, macOS 27.3, load ~21) across 3 interleaved alternating rounds against release builds of `saghen/frizbee` (ARM64 NEON, 1-thread and 8-thread), `helix-editor/nucleo` (Rust), and `jhawthorn/fzy` (C):
 
