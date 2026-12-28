@@ -70,7 +70,7 @@ priv fn document_row(hit: (str, str), copying: bool) -> CartridgeRow {
 
 priv fn documents_rows(news: str, words: str, copying: bool) -> Vec<CartridgeRow> {
     if news == "no" {
-        return [CartridgeRow { name: "Install anydoc to search inside documents", detail: "github.com/bangedorrunt/bloody-anydoc", icon: "arrow.down.circle", keys: "Return to see how", target: "open:https://github.com/bangedorrunt/bloody-anydoc#readme" }]
+        return [CartridgeRow { name: "Install anydoc to search inside documents", detail: "brew install TylerJNewman/claret/anydoc", icon: "arrow.down.circle", keys: "Return to copy the command for Terminal", target: "copy:brew tap TylerJNewman/claret https://github.com/TylerJNewman/claret && brew update && brew install TylerJNewman/claret/anydoc" }]
     }
     let title = if copying { "Copy a Document as Markdown" } else { "Search Inside Documents" }
     if documents_found_of(news) is .Some(f) {

@@ -121,3 +121,12 @@ jobs:
 
       - name: Validate Homebrew Cask syntax
         run: ruby -c Casks/claret.rb
+
+      - name: Install and test the anydoc formula
+        run: |
+          set -euo pipefail
+          ruby -c Formula/anydoc.rb
+          brew tap-new --no-git claret/check
+          cp Formula/anydoc.rb "$(brew --repository claret/check)/Formula/"
+          brew install claret/check/anydoc
+          brew test claret/check/anydoc
