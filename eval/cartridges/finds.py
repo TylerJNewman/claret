@@ -22,7 +22,10 @@ def jobs(c, shots):
     s = c.do("type", text="emoji rocket", wait=1)
     shot("emoji")
     res["emoji: a word finds it"] = names(s)[:1] == ["🚀  Rocket"]
-    res["emoji: ms to show after typing"] = s["type_ms"]
+    again = [c.do("type", text=t)["type_ms"] for t in ("emoji r", "notes", "emoji ro", "note", "emoji roc", "not")]
+    res["emoji: ms to show after typing, first then later"] = [round(ms, 1) for ms in [s["type_ms"], *again[::2]]]
+    res["other words: ms to show after typing"] = [round(ms, 1) for ms in again[1::2]]
+    c.do("type", text="emoji rocket")
     s = c.key("return")
     res["emoji: Return puts it on the clipboard and closes Claret"] = s["pasteboard"] == "🚀" and not s["visible"]
     time.sleep(1)
@@ -49,7 +52,7 @@ def jobs(c, shots):
     c.fresh()
     c.do("type", text="cartridges")
     c.key("return")
-    for _ in range(12):
+    for _ in range(8):
         s = c.key("down")
     shot("cartridges")
     res["list: the last cartridge can be reached"] = s["rows"][s["selected"]]["name"] == "Emoji"
