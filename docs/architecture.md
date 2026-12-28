@@ -15,8 +15,9 @@ Each concern has one named place. Do not braid concerns across layers.
 | User config | `blood/config.blood` | `std.sys.Fs` | `Config`, `config.tsv` parsing, `walk_sig` |
 | Usage projections | `blood/frecency.blood` | `std.sys.Fs`, `std.sys.Clock` | `FrecencyStat`, `BoostLookup`, `QueryHistEntry`, CLI `--record` |
 | Launcher lifecycle | `blood/launcher_machine.blood` | None (pure) | `LauncherState`, `LauncherEvent`, `LauncherEffect`, 10s resume, inline file rows, previous-app row order, `ItemAction`, `ActionCaps`, command icon IDs |
-| Cartridge slot | `blood/cartridges.blood`, `blood/mac/bc_cartridge.h`, `bc_cartridges.m` | None (pure); Cocoa in `bc_cartridges.m` | `Deck`, which cartridges are on, where their rows go, the one page view, native start and stop |
-| Cartridges | `blood/cartridges/<name>/` | Pure `.blood`; each `.m` owns its own Cocoa calls and permission | One job each. Off by default. Text news in, `CartridgeRow`s out |
+| Cartridge contract | `blood/cartridge.blood`, `blood/mac/bc_cartridge.h` | None (pure) | `Question`, `Answer`, `Row` and `Does`, and the native calls a cartridge may use |
+| Cartridge slot | `blood/cartridges.blood`, `plug.sh`, `bc_cartridges.m` | None (pure); Cocoa in `bc_cartridges.m` | `Deck`, which cartridges are on, where their rows go, whose request it is, the one page view, native start and stop |
+| Cartridges | `blood/cartridges/<name>/` | Pure `.blood`; each `.m` owns its own Cocoa calls and permission | One job each. Off by default. A `Question` in, an `Answer` out |
 | Effectful UI shell | `blood/ui.blood`, `blood/main.blood` | `Fs`, `Clock`, `Stdio`, `MacUI` | Event decoding, effect interpretation, CLI entrypoint |
 | macOS platform adapter | `blood/mac/claret_abi.h`, `claret_bridge.c`, `bc_*.m` | Cocoa/POSIX/AX | Single `bc_ui_api_t` vtable, nonactivating `NSPanel`, OS actions, app name facts and running apps (`bc_apps.m`), background walker, atomic disk writes |
 
@@ -44,11 +45,15 @@ Each concern has one named place. Do not braid concerns across layers.
 
 ## Cartridges
 
-A cartridge is a folder with one pure function, `<name>_cartridge(mut deck)`, and one line in `plug_in_cartridges`. It reads `deck.query`, `deck.now` and its own `cartridge_news`, and adds rows to `deck.first` or `deck.last`. A row's target is `copy:`, `open:`, `query:`, `run:<name>:<request>`, `page:<name>:<request>`, `with:<app>\t<file>` or `pick:<name>:<file>`. A row whose target is a path is a file row, with everything files can do. A row's `other` is a second target, for `Cmd+Return`. `once:<name>:<request>` is a page whose query is not brought back when the panel opens again, for something that should not run twice by accident. A cartridge whose native side needs to know what was typed calls `ask_cartridge_for`, which sends a request once each time it changes. A cartridge that needs macOS adds a `.m` file that registers itself, gets requests through `start`, and answers with `bc_cartridge_news` or `bc_page_put`. `bc_paste_text` puts text on the clipboard and, when `bc_can_paste` says so, presses `Cmd+V` in the app the person came from, but only while the same window is in front. Set `g_page_busy` while a page is still being written, and `Return` waits until it ends. To add to the actions of a file, a cartridge reads `deck.file` and adds rows to `deck.actions`. A `pick:` row lets the person choose an app or folder: `deck.picking` is true, `deck.query` is what they typed, `deck.found` holds the matching apps and folders, and only that cartridge is asked. `sure:<name>:<request>` opens the same screen as a question: it shows a long first row in full, only `Return` and `Cmd+Return` answer it, not in its first 0.4 seconds, and typing anything closes it. An empty request means the panel opened, and `on` and `off` mean it was just switched, so `on` is the only time to ask for a permission. A cartridge that has to work before the panel is first opened, such as one with its own shortcut, sets `at_launch` and also gets `launch` when Claret starts.
+A cartridge is a folder in namespace `cartridge.<name>` with two pure functions, `card()` and `answer(question)`. [cartridges.md](cartridges.md) is the spec for writing one.
 
-- A cartridge never names another cartridge, and Claret names a cartridge only in that one line.
+- `plug.sh` runs at the start of every build. It checks each folder and writes `blood/plugged.blood`, the only place that names cartridges. That file is not in git, so two new cartridges never conflict.
+- Cartridges are asked in name order. An answer can't see or change another one's rows.
+- `Does` is a type, so a row can't be malformed, and `cartridges.blood` adds the cartridge's id to `Run`, `Page`, `PageOnce`, `Pick` and `Confirm`. A row can only reach the cartridge that made it.
+- Claret's other private items can't be named from a cartridge's namespace. `plug.sh` refuses the public ones, other cartridges, and any header from `mac/` but `bc_cartridge.h`.
+- Nothing reaches a cartridge that is off, not even from a row that was already showing. `ui.blood` reads the saved list again before it acts on a row.
 - Cartridge rows carry no id, so what they show is never saved in usage or search history.
-- `eval/cartridges/check_removable.sh` removes each cartridge in turn and runs the checks and tests.
+- `eval/cartridges/check_removable.sh` builds Claret without each cartridge and with the example from the spec, and checks that `plug.sh` refuses what it should.
 
 ## Verification gate
 

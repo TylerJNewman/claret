@@ -389,7 +389,9 @@ static void bc_trigger_path_action(uint32_t ev, uint32_t idx) {
     if (need == 0u || (cap & need) == 0u) {
         return;
     }
-    bc_dismiss_panel_visual(BC_DISMISS_ACTIVATED, 0);
+    if (ev != BC_EV_REVEAL || (cap & BC_CAP_OTHER_STAYS) == 0u) {
+        bc_dismiss_panel_visual(BC_DISMISS_ACTIVATED, 0);
+    }
     bc_emit_event(ev, idx);
 }
 

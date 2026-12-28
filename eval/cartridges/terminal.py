@@ -212,6 +212,10 @@ def asking(c, home, shot):
     s = c.do(wait=0.4)
     c.do("repeat", on=False)
     res["ask: holding Return down is not a second Return"] = names(s)[:1] == ["Run kill -l"] and not any("HUP" in t for t in s["text"])
+    before = names(s)
+    c.do("news", name="terminal", text="app\tRex\t/Applications/Rex.app\nkill\nls\n\n")
+    s = c.do(wait=0.4)
+    res["ask: news that arrives does not change the question"] = confirming(s) and names(s) == before
     c.key("esc")
     c.do("key", code=18, mods=CMD, ch="1")
     c.do("repeat", on=True)

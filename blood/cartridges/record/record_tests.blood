@@ -1,18 +1,16 @@
-namespace claret
+namespace cartridge.record
 
-priv fn record_rows_for(q: str, news: str) -> (Vec<CartridgeRow>, Vec<CartridgeRow>) {
-    let deck = make_deck(["record"])
-    deck.news.insert("record", news.clone())
-    deck.query = q.clone()
-    record_cartridge(mut deck)
-    (deck.first, deck.last)
+priv fn record_rows_for(q: str, news: str) -> (Vec<cartridge.Row>, Vec<cartridge.Row>) {
+    let question = cartridge.typed(q, news)
+    let got = answer(question)
+    (got.first, got.last)
 }
 
 test "record is first when named and last when half typed" {
     for q in ["record", "Recording", "record sc", "record the screen", "screen record", " screen recording "] {
         let rows = record_rows_for(q, "ok")
         assert rows.0.len() == 1u64 && rows.1.is_empty()
-        assert rows.0[0].target == "run:record:start"
+        assert rows.0[0].does is .Run("start")
     }
     for q in ["rec", "scre", "screen rec"] {
         let half = record_rows_for(q, "ok")
@@ -30,20 +28,19 @@ test "record stays out of other searches" {
 test "record shows the latest video as a file, and can be stopped" {
     let path = "/Users/a b/Movies/Claret/2026-12-27 21.04.09/recording.mp4"
     let rows = record_rows_for("record", "ok\t${path}").0
-    assert rows.len() == 2u64 && rows[1].target == path
+    assert rows.len() == 2u64 && rows[1].does is .File(p) && p == path
     assert rows[1].detail == "2026-12-27 21.04.09"
-    assert ui_row_of(rows[1]).kind == 2u8
-    assert record_rows_for("record", "on\t${path}").0[0].target == "run:record:stop"
+    assert record_rows_for("record", "on\t${path}").0[0].does is .Run("stop")
 }
 
 test "record says how to let Claret see the screen, and hides a shortcut it could not get" {
-    assert record_rows_for("record", "no").0[0].target.starts_with("open:x-apple.systempreferences:")
+    assert record_rows_for("record", "no").0[0].does is .Open(_)
     let refused = record_rows_for("record", "no").0
     assert refused.len() == 2u64 && refused[0].detail.starts_with("Turn on Claret")
-    assert refused[1].detail.starts_with("Remove") && refused[1].target == refused[0].target
+    assert refused[1].detail.starts_with("Remove") && refused[1].does is .Open(_)
     let updated = record_rows_for("record", "updated").0
     assert updated.len() == 1u64 && updated[0].name == "Claret was updated"
-    assert updated[0].detail.starts_with("Remove with") && updated[0].target == refused[0].target
+    assert updated[0].detail.starts_with("Remove with") && updated[0].does is .Open(_)
     assert record_rows_for("record", "ok").0.len() == 1u64
     assert record_rows_for("record", "ok").0[0].detail.ends_with("⌃⌥R")
     assert !record_rows_for("record", "busy").0[0].detail.contains("⌃⌥R")
@@ -51,5 +48,5 @@ test "record says how to let Claret see the screen, and hides a shortcut it coul
 
 test "record says when macOS is too old" {
     let row = record_rows_for("record", "old").0[0]
-    assert row.detail == "Needs macOS 15 or later" && row.target == "run:record:start"
+    assert row.detail == "Needs macOS 15 or later" && row.does is .Run("start")
 }

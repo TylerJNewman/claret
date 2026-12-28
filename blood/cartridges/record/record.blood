@@ -1,42 +1,45 @@
-namespace claret
+namespace cartridge.record
 
-priv fn recording_row(state: str) -> CartridgeRow {
+priv fn recording_row(state: str) -> cartridge.Row {
     if state == "no" || state == "updated" {
-        return screen_row(state)
+        return cartridge.screen_row(state)
     }
     if state == "on" {
-        return CartridgeRow { name: "Stop Recording", detail: "Saves it and copies it for your agent", icon: "stop.circle", keys: "Return to stop", target: "run:record:stop" }
+        return cartridge.Row { name: "Stop Recording", detail: "Saves it and copies it for your agent", icon: "stop.circle", keys: "Return to stop", does: .Run("stop") }
     }
-    CartridgeRow {
+    cartridge.Row {
         name: "Record the Screen",
         detail: if state == "old" { "Needs macOS 15 or later" } else if state == "busy" { "Hold Shift to point at things" } else { "Hold Shift to point at things  ·  ⌃⌥R" },
         icon: "record.circle",
         keys: "Return to choose what to record",
-        target: "run:record:start",
+        does: .Run("start"),
     }
 }
 
-pub fn record_cartridge(mut deck: Deck) {
-    if !cartridge_is_on(mut deck, "record", "Record the Screen", "Type record, or press ⌃⌥R") {
-        return
-    }
-    let q = lower_ascii_str(deck.query.trim())
-    if q.len() < 3u64 { return }
+pub fn card() -> cartridge.Card {
+    cartridge.Card { name: "Record the Screen", about: "Type record, or press ⌃⌥R" }
+}
+
+pub fn answer(question: cartridge.Question) -> cartridge.Answer {
+    let answer = cartridge.nothing()
+    let q = cartridge.lower(question.query.trim())
+    if q.len() < 3u64 { return answer }
     for word in ["record", "recording", "record screen", "record the screen", "screen record", "screen recording"] {
         if !word.starts_with(q) { continue }
-        ask_cartridge_for(mut deck, "record", "look ${deck.now}")
-        let news = cartridge_news(deck, "record").split("\t")
+        answer.ask = "look ${question.now}"
+        let news = question.news.split("\t")
         let row = recording_row(news[0])
         if q != word && !q.starts_with("record") {
-            deck.last.push(row)
-            return
+            answer.last.push(row)
+            return answer
         }
-        deck.first.push(row)
-        if news[0] == "no" { deck.first.push(renew_screen_row()) }
+        answer.first.push(row)
+        if news[0] == "no" { answer.first.push(cartridge.renew_screen_row()) }
         if news.len() == 2u64 {
             let parts = news[1].split("/")
-            deck.first.push(CartridgeRow { name: "Latest Recording", detail: parts[parts.len() - 2u64].clone(), icon: "", keys: "", target: news[1].clone() })
+            answer.first.push(cartridge.Row { name: "Latest Recording", detail: parts[parts.len() - 2u64].clone(), icon: "", keys: "", does: .File(news[1].clone()) })
         }
-        return
+        return answer
     }
+    answer
 }

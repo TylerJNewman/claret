@@ -407,7 +407,7 @@ static OSStatus terminal_order(size_t app, NSString *host, NSString *command, AE
 }
 
 static int32_t terminal_open(size_t app, NSString *host, NSString *command) {
-    uint64_t gen = ++g_launch_gen;
+    uint64_t gen = bc_begin();
     if (host.length > 0 && app != 0) {
         bc_fail(gen, @"A saved host only opens in Rex. Nothing was run.");
         return 0;

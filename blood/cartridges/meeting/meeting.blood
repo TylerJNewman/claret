@@ -1,4 +1,4 @@
-namespace claret
+namespace cartridge.meeting
 
 priv struct Meeting {
     start: u64,
@@ -28,11 +28,11 @@ pub fn wait_words(start: u64, now: u64) -> str {
     else { "In ${mins / 60u64} h ${mins % 60u64} min" }
 }
 
-priv fn meeting_row(m: Meeting, now: u64) -> CartridgeRow {
+priv fn meeting_row(m: Meeting, now: u64) -> cartridge.Row {
     let wait = wait_words(m.start, now)
     match m.link {
-        .Some(link) => CartridgeRow { name: m.title.clone(), detail: "${wait}  ·  ${link.service}", icon: "video", keys: "Return to join", target: "open:${link.url}" },
-        .None => CartridgeRow { name: m.title.clone(), detail: wait, icon: "calendar", keys: "Return to open Calendar", target: "open:/System/Applications/Calendar.app" },
+        .Some(link) => cartridge.Row { name: m.title.clone(), detail: "${wait}  ·  ${link.service}", icon: "video", keys: "Return to join", does: .Open(link.url.clone()) },
+        .None => cartridge.Row { name: m.title.clone(), detail: wait, icon: "calendar", keys: "Return to open Calendar", does: .Open("/System/Applications/Calendar.app") },
     }
 }
 
@@ -44,38 +44,43 @@ priv fn asks_for_meetings(q: str) -> bool {
     false
 }
 
-pub fn meeting_cartridge(mut deck: Deck) {
-    if !cartridge_is_on(mut deck, "meeting", "Next Meeting", "Type meeting") { return }
-    let q = lower_ascii_str(deck.query.trim())
+pub fn card() -> cartridge.Card {
+    cartridge.Card { name: "Next Meeting", about: "Type meeting" }
+}
+
+pub fn answer(question: cartridge.Question) -> cartridge.Answer {
+    let answer = cartridge.nothing()
+    let q = cartridge.lower(question.query.trim())
     let asked = asks_for_meetings(q)
-    if !asked && !q.is_empty() { return }
-    let news = cartridge_news(deck, "meeting")
-    let now = deck.now
+    if !asked && !q.is_empty() { return answer }
+    let news = question.news
+    let now = question.now
     if news == "ask" || news == "no" {
         if asked {
-            deck.first.push(CartridgeRow {
+            answer.first.push(cartridge.Row {
                 name: "Let Claret see your calendar",
                 detail: "",
                 icon: "calendar.badge.exclamationmark",
                 keys: if news == "ask" { "Return to allow it" } else { "Return to open Privacy & Security" },
-                target: if news == "ask" { "run:meeting:on" } else { "open:x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars" },
+                does: if news == "ask" { .Run("on") } else { .Open("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") },
             })
         }
-        return
+        return answer
     }
     let meetings = meetings_of(news, now)
     if asked {
         for m in meetings {
-            if deck.first.len() < 4u64 { deck.first.push(meeting_row(m, now)) }
+            if answer.first.len() < 4u64 { answer.first.push(meeting_row(m, now)) }
         }
-        if deck.first.is_empty() && !news.is_empty() {
-            deck.first.push(CartridgeRow { name: "No meetings in the next 24 hours", detail: "", icon: "calendar", keys: "Return to open Calendar", target: "open:/System/Applications/Calendar.app" })
+        if answer.first.is_empty() && !news.is_empty() {
+            answer.first.push(cartridge.Row { name: "No meetings in the next 24 hours", detail: "", icon: "calendar", keys: "Return to open Calendar", does: .Open("/System/Applications/Calendar.app") })
         }
-        return
+        return answer
     }
     for m in meetings {
-        if m.start <= now + 900u64 && now <= m.start + 900u64 && deck.last.is_empty() {
-            deck.last.push(meeting_row(m, now))
+        if m.start <= now + 900u64 && now <= m.start + 900u64 && answer.last.is_empty() {
+            answer.last.push(meeting_row(m, now))
         }
     }
+    answer
 }

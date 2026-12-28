@@ -3,23 +3,7 @@
 
 #import "mac/claret_abi.h"
 
-#import <AppKit/AppKit.h>
-#import <ApplicationServices/ApplicationServices.h>
-#import <Carbon/Carbon.h>
-#import <QuartzCore/QuartzCore.h>
-#import <dispatch/dispatch.h>
-#import <dirent.h>
-#import <errno.h>
-#import <fcntl.h>
-#import <math.h>
-#import <pthread.h>
-#import <signal.h>
-#import <stdatomic.h>
-#import <string.h>
-#import <strings.h>
-#import <sys/file.h>
-#import <sys/stat.h>
-#import <unistd.h>
+#import "mac/bc_cartridge.h"
 
 #ifndef O_NOFOLLOW_ANY
 #define O_NOFOLLOW_ANY 0x20000000
@@ -31,13 +15,6 @@ typedef struct {
     size_t cap;
 } bc_blob_t;
 
-typedef struct {
-    NSPanel *window;
-    NSTextField *label;
-    NSColor *accent;
-    NSColor *quiet;
-} bc_card_t;
-
 extern atomic_int g_should_stop;
 extern volatile int g_files_ready_flag;
 extern volatile int g_recent_ready_flag;
@@ -45,26 +22,16 @@ extern volatile int g_apps_refresh_flag;
 extern pid_t g_prev_pid;
 extern uint64_t g_launch_gen;
 extern BOOL g_cartridge_answer;
-extern _Atomic BOOL g_page_busy;
 
 extern pthread_mutex_t g_files_mu;
 extern dispatch_group_t g_files_group;
 
+void bc_cartridge_event(void);
 void bc_wake_if_deferred_ready(void);
 void bc_hide_app_if_panel_hidden(void);
-void bc_fail(uint64_t gen, NSString *message);
-bc_card_t bc_card(CGFloat width, CGFloat height);
-void bc_announce(NSWindow *from, NSString *words);
 void bc_guard_start(void);
 void bc_guard_stop(void);
 int bc_blob_reserve(bc_blob_t *b, size_t extra);
-int bc_write_file_atomic(
-    const char *path,
-    const uint8_t *hdr,
-    size_t hdr_len,
-    const uint8_t *body,
-    size_t body_len
-);
 
 void bc_actions_shutdown(void);
 BOOL bc_ql_accepts_panel(id panel);

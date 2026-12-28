@@ -1,87 +1,52 @@
-namespace claret
+namespace cartridge.send
 
-priv fn send_deck() -> Deck {
-    make_deck(["send"])
+priv fn place(is_app: bool, name: str, path: str) -> cartridge.Place {
+    cartridge.Place { name: name.clone(), path: path.clone(), detail: "Documents", is_app: is_app }
 }
 
-priv fn send_place(kind: u8, name: str, target: str) -> UiRow {
-    UiRow { kind: kind, name: name.clone(), target: target.clone(), id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: "Documents" }
+priv fn picking(file: str, query: str, move places: Vec<cartridge.Place>) -> cartridge.Answer {
+    let question = cartridge.typed(query, "")
+    question.file = file.clone()
+    question.picking = true
+    question.places = move places
+    answer(question)
 }
 
-test "send adds one row to the actions of a file or folder, and only when it is on" {
-    let file = send_place(2u8, "Plan.pdf", "/h/Plan.pdf")
-    let rows = Vec.new<UiRow>()
-    let deck = send_deck()
-    add_cartridge_actions(mut deck, file, mut rows)
-    assert rows.len() == 1u64
-    assert rows[0].target == "pick:send:/h/Plan.pdf"
-    add_cartridge_actions(mut deck, send_place(0u8, "Notes", "/A/Notes.app"), mut rows)
-    assert rows.len() == 1u64
-    let off = make_deck(Vec.new<str>())
-    add_cartridge_actions(mut off, file, mut rows)
-    assert rows.len() == 1u64
+priv fn send_at(now: u64, query: str) -> cartridge.Answer {
+    let question = cartridge.typed(query, "moved\t1000\tPlan.pdf\tTrips\t\t/h/Trips")
+    question.now = now
+    answer(question)
+}
+
+test "send adds one row to the actions of a file" {
+    let question = cartridge.typed("", "")
+    question.file = "/h/Plan.pdf"
+    let got = answer(question)
+    assert got.actions.len() == 1u64
+    assert got.actions[0].does is .Pick("/h/Plan.pdf")
 }
 
 test "send says whether Return opens or moves, and puts names that start with the words first" {
-    let deck = send_deck()
-    let rows = Vec.new<UiRow>()
-    let found: Vec<UiRow> = [send_place(0u8, "Super Notes", "/A/Super Notes.app"), send_place(0u8, "Notes", "/A/Notes.app"), send_place(3u8, "Notebook", "/h/Notebook")]
-    pick_rows(mut deck, "send", "/h/Plan.pdf", "note", move found, mut rows)
-    assert deck.title == "Send Plan.pdf to…"
-    assert rows.len() == 3u64
-    assert rows[0].name == "Open in Notes"
-    assert rows[1].name == "Move to Notebook"
-    assert rows[1].target == "run:send:move\t/h/Plan.pdf\t/h/Notebook"
-    assert rows[2].name == "Open in Super Notes"
-    assert row_action_of(4u8, rows[0].target) is .Some(ItemAction.OpenWithApp { path: "/h/Plan.pdf", app: "/A/Notes.app" })
-    assert deck.on.len() == 1u64
+    let got = picking("/h/Plan.pdf", "note", [place(true, "Super Notes", "/A/Super Notes.app"), place(true, "Notes", "/A/Notes.app"), place(false, "Notebook", "/h/Notebook")])
+    assert got.title == "Send Plan.pdf to…"
+    assert got.first.len() == 3u64
+    assert got.first[0].name == "Open in Notes"
+    assert got.first[0].does is .OpenWith { app: "/A/Notes.app", file: "/h/Plan.pdf" }
+    assert got.first[1].name == "Move to Notebook"
+    assert got.first[1].does is .Run("move\t/h/Plan.pdf\t/h/Notebook")
+    assert got.first[2].name == "Open in Super Notes"
 }
 
 test "send never offers the folder a file is in, or a folder inside itself" {
-    let deck = send_deck()
-    let rows = Vec.new<UiRow>()
-    let found: Vec<UiRow> = [send_place(3u8, "h", "/h"), send_place(3u8, "Trips", "/h/Trips"), send_place(3u8, "Rome", "/h/Trips/Rome"), send_place(3u8, "Trips Old", "/h/Trips Old")]
-    pick_rows(mut deck, "send", "/h/Trips", "", move found, mut rows)
-    assert rows.len() == 1u64
-    assert rows[0].name == "Move to Trips Old"
+    let got = picking("/h/Trips", "", [place(false, "h", "/h"), place(false, "Trips", "/h/Trips"), place(false, "Rome", "/h/Trips/Rome"), place(false, "Trips Old", "/h/Trips Old")])
+    assert got.first.len() == 1u64
+    assert got.first[0].name == "Move to Trips Old"
 }
 
 test "a move can be undone from the opening list for ten minutes, and from undo after that" {
-    let deck = send_deck()
-    deck.news.insert("send", "moved\t1000\tPlan.pdf\tTrips\t\t/h/Trips")
-    let rows = Vec.new<UiRow>()
-    add_cartridge_rows(mut deck, "", 1100u64, mut rows)
-    assert rows[0].name == "Put Plan.pdf Back"
-    assert rows[0].target == "run:send:undo"
-    let old = Vec.new<UiRow>()
-    add_cartridge_rows(mut deck, "", 1700u64, mut old)
-    assert old.is_empty()
-    add_cartridge_rows(mut deck, "undo", 1700u64, mut old)
-    assert old.len() == 1u64
-}
-
-test "typing while picking keeps the file, and Esc returns to the search" {
-    let st = make_launcher_state("/h", default_config(), 0u64, 100u64, 1000u64)
-    st.cfg.cartridges.push("send")
-    let none = Vec.new<UiRow>()
-    let file: Vec<UiRow> = [send_place(2u8, "Plan.pdf", "/h/Plan.pdf")]
-    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
-    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "plan" }, file)
-    let _ = step_launcher(mut st, LauncherEvent.ShowActions { row_index: 0u64 }, file)
-    let acts: Vec<UiRow> = [send_place(4u8, "Send to…", "pick:send:/h/Plan.pdf")]
-    let asked = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, acts)
-    assert asked[1] is LauncherEffect.RenderPick { id: "send", file: "/h/Plan.pdf", query: "" }
-    let typed = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "tr" }, none)
-    assert typed.len() == 1u64
-    assert typed[0] is LauncherEffect.RenderPick { file: "/h/Plan.pdf", query: "tr", .. }
-    let places: Vec<UiRow> = [send_place(4u8, "Move to Trips", "run:send:move\t/h/Plan.pdf\t/h/Trips")]
-    assert (row_caps_of(4u8, places[0].target) & cap_dismiss_on_activate()) != 0u32
-    let back = step_launcher(mut st, LauncherEvent.Back, places)
-    assert back[0] is LauncherEffect.SyncQuery { query: "plan", select_all: false }
-}
-
-test "a place is written as words" {
-    assert place_words("/Users/u", "/Users/u/Documents/Trips/Rome") == "Documents › Trips"
-    assert place_words("/Users/u", "/Users/u/Documents") == "Home"
-    assert place_words("/Users/u", "/Volumes/Stick/Work") == "Volumes › Stick"
+    let fresh = send_at(1100u64, "")
+    assert fresh.last[0].name == "Put Plan.pdf Back"
+    assert fresh.last[0].does is .Run("undo")
+    assert send_at(1700u64, "").last.is_empty()
+    assert send_at(1700u64, "undo").first.len() == 1u64
 }

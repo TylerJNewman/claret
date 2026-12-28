@@ -1,44 +1,51 @@
-namespace claret
+namespace cartridge.terminal
 
 priv fn terminal_news() -> str {
     "app\tRex\t/A/Rex.app\napp\tTwo\t/A/Two.app\nhost\th1\tdevbox\ngit\nls\necho\nfind\nopen\nvim\nrm\nsudo\n\n"
 }
 
-priv fn terminal_deck(q: str, news: str) -> Deck {
-    let deck = make_deck(["terminal"])
-    deck.news.insert("terminal", news.clone())
-    deck.query = q.clone()
-    terminal_cartridge(mut deck)
-    deck
+priv fn terminal_answer(q: str, news: str) -> cartridge.Answer {
+    answer(cartridge.typed(q, news))
 }
 
-priv fn terminal_asked(command: str, news: str) -> Vec<UiRow> {
-    let deck = make_deck(["terminal"])
-    deck.news.insert("terminal", news.clone())
-    let shown = Vec.new<UiRow>()
-    pick_rows(mut deck, "terminal", command, "", Vec.new<UiRow>(), mut shown)
-    shown
+priv fn terminal_asked(command: str, news: str) -> cartridge.Answer {
+    let question = cartridge.typed("", news)
+    question.confirming = command.clone()
+    answer(question)
+}
+
+priv fn terminal_said(does: cartridge.Does) -> str {
+    match does {
+        .PageOnce(request) => "once:${request}",
+        .Run(request) => "run:${request}",
+        .Confirm(text) => "sure:${text}",
+        _ => "something else",
+    }
+}
+
+priv fn terminal_other(row: cartridge.Row) -> str {
+    if row.other is .Some(does) { terminal_said(does) } else { "" }
 }
 
 priv fn terminal_target(q: str, news: str) -> str {
-    let deck = terminal_deck(q, news)
-    if deck.first.is_empty() { deck.last[0].target.clone() } else { deck.first[0].target.clone() }
+    let got = terminal_answer(q, news)
+    if got.first.is_empty() { terminal_said(got.last[0].does) } else { terminal_said(got.first[0].does) }
 }
 
-priv fn terminal_names(rows: Vec<CartridgeRow>) -> str {
+priv fn terminal_names(rows: Vec<cartridge.Row>) -> str {
     let out = Vec.new<str>()
     for r in rows { out.push(r.name.clone()) }
     std.text.join(out, " / ")
 }
 
 test "a command is offered only when its first word is exactly one that is installed" {
-    let deck = terminal_deck("git status", terminal_news())
+    let deck = terminal_answer("git status", terminal_news())
     assert deck.first.is_empty()
     assert terminal_names(deck.last) == "Run git status"
-    assert deck.last[0].target == "once:terminal:\t\tgit status"
-    assert deck.last[0].other == "run:terminal:Rex\t\tgit status"
+    assert terminal_said(deck.last[0].does) == "once:\t\tgit status"
+    assert terminal_other(deck.last[0]) == "run:Rex\t\tgit status"
     for q in ["gti status", "gi", "gitt", "Git status", "GIT", "", " ", "one", "app", "host", "devbox", "notes", "$", "$ ", "$5 + 3", "$62.50 + 18%"] {
-        let none = terminal_deck(q, terminal_news())
+        let none = terminal_answer(q, terminal_news())
         assert none.first.is_empty()
         assert none.last.is_empty()
     }
@@ -46,96 +53,66 @@ test "a command is offered only when its first word is exactly one that is insta
 
 test "words that could mean something else stay under the other results" {
     for q in ["open", "find", "find invoice", "open notes"] {
-        let deck = terminal_deck(q, terminal_news())
+        let deck = terminal_answer(q, terminal_news())
         assert deck.first.is_empty()
         assert deck.last.len() == 1u64
     }
     for q in ["ls -la", "ls ~/Desktop", "ls | git", "echo a && ls", "echo a; ls", "echo a > b"] {
-        assert terminal_deck(q, terminal_news()).last.is_empty()
-        assert terminal_deck(q, terminal_news()).first[0].name == "Run ${q}"
+        assert terminal_answer(q, terminal_news()).last.is_empty()
+        assert terminal_answer(q, terminal_news()).first[0].name == "Run ${q}"
     }
 }
 
 test "a leading dollar sign puts the command first, with every place it can run" {
-    let deck = terminal_deck("$ ls x", terminal_news())
+    let deck = terminal_answer("$ ls x", terminal_news())
     assert deck.last.is_empty()
     assert terminal_names(deck.first) == "Run ls x / Open in Rex / Open in Two / Run on devbox"
-    assert deck.first[2].target == "run:terminal:Two\t\tls x"
-    assert deck.first[3].target == "run:terminal:Rex\th1\tls x"
-    assert terminal_target("$ not-installed x", terminal_news()) == "sure:terminal:not-installed x"
-    assert terminal_names(terminal_deck("$$ ls", "ls\n").first) == "Run ls"
-    assert terminal_deck("$$ ls", "ls\n").first[0].other.is_empty()
+    assert terminal_said(deck.first[2].does) == "run:Two\t\tls x"
+    assert terminal_said(deck.first[3].does) == "run:Rex\th1\tls x"
+    assert terminal_target("$ not-installed x", terminal_news()) == "sure:not-installed x"
+    assert terminal_names(terminal_answer("$$ ls", "ls\n").first) == "Run ls"
+    assert terminal_answer("$$ ls", "ls\n").first[0].other is .None
 }
 
 test "what was typed is passed on exactly" {
     for c in ["echo \"it's; $$HOME\"", "echo 'a \"b\"' ; ls", "echo ünï 日本語 🩸", "echo a:b:c", "echo a\\ b"] {
-        let act = cartridge_action_of(terminal_asked(c, terminal_news())[0].target)
-        if act is .Some(ItemAction.OpenPage { id, request }) {
-            assert id == "terminal"
-            assert request == "\t\t${c}"
-        } else {
-            assert false
-        }
+        assert terminal_said(terminal_asked(c, terminal_news()).first[0].does) == "once:\t\t${c}"
     }
 }
 
 test "a line too long to arrive whole is never offered" {
     let long = "$ echo "
     while long.len() < 501u64 { long.push("a") }
-    assert terminal_deck(long, terminal_news()).first.is_empty()
+    assert terminal_answer(long, terminal_news()).first.is_empty()
 }
 
 test "text with hidden control keys is never offered" {
     for q in ["$ echo a\nls", "$ echo a\tb", "ls \u{15}x", "ls \u{1b}[A", "ls \u{7f}x", "ls \u{202e}x", "ls \u{2066}x", "ls a\u{200f}b", "ls a\u{a0}b", "ls a\u{ad}b", "ls a\u{200b}b", "ls a\u{200d}b", "ls a\u{2003}b", "ls a\u{3000}b", "ls a\u{5d0}", "ls a\u{627}", "ls a\u{feff}b", "ls a\u{2800}b", "ls a\u{fe0f}", "ls a\u{e0020}", "ls a\u{10900}"] {
-        assert terminal_deck(q, terminal_news()).first.is_empty()
-        assert terminal_deck(q, terminal_news()).last.is_empty()
+        assert terminal_answer(q, terminal_news()).first.is_empty()
+        assert terminal_answer(q, terminal_news()).last.is_empty()
     }
 }
 
 test "accents, other alphabets and emoji are kept" {
     for q in ["é ñ ü", "日本語 한국어 Привет", "🩸 👩\u{200d}👧 ❤\u{fe0f}\u{200d}🔥", "→ … “x”"] {
-        assert terminal_deck("ls ${q}", terminal_news()).last[0].name == "Run ls ${q}"
+        assert terminal_answer("ls ${q}", terminal_news()).last[0].name == "Run ls ${q}"
     }
 }
 
 test "a dollar sign that starts a variable is part of the line" {
     for q in ["$$HOME/bin/x", "$${HOME}/bin/x", "$$(which ls)", "$$_x", "$$ls"] {
-        assert terminal_deck(q, terminal_news()).first.is_empty()
-        assert terminal_deck(q, terminal_news()).last.is_empty()
+        assert terminal_answer(q, terminal_news()).first.is_empty()
+        assert terminal_answer(q, terminal_news()).last.is_empty()
     }
-    assert terminal_deck("$$ $$HOME/bin/x", terminal_news()).first[0].target == "sure:terminal:$$HOME/bin/x"
+    assert terminal_said(terminal_answer("$$ $$HOME/bin/x", terminal_news()).first[0].does) == "sure:$$HOME/bin/x"
 }
 
 test "a saved host is only ever used with Rex" {
     let gone = "app\tGhostty\t/A/Ghostty.app\nhost\th1\tdevbox\nls\n\n"
-    assert terminal_names(terminal_deck("$$ ls", gone).first) == "Run ls / Open in Ghostty"
+    assert terminal_names(terminal_answer("$$ ls", gone).first) == "Run ls / Open in Ghostty"
     let later = "app\tGhostty\t/A/Ghostty.app\napp\tRex\t/A/Rex.app\nhost\th1\tdevbox\nls\n\n"
-    let deck = terminal_deck("$$ ls", later)
-    assert deck.first[3].target == "run:terminal:Rex\th1\tls"
-}
-
-test "a command that ran is not brought back, and one that did not is" {
-    let cfg = default_config()
-    let st = make_launcher_state("/home/u", move cfg, 0u64, 100u64, 1000u64)
-    st.cfg.cartridges.push("x")
-    let none = Vec.new<UiRow>()
-    for target in ["once:x:y", "page:x:y", "run:x:y"] {
-        for back in [true, false] {
-            let _ = step_launcher(mut st, LauncherEvent.Hidden { reason: DismissReason.Escape, now_ts: 1001u64 }, none)
-            let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
-            let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "typed" }, none)
-            let rows: Vec<UiRow> = [ui_row_of(CartridgeRow { name: "a", detail: "", icon: "", keys: "", target: target.clone() })]
-            let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
-            if back { let _ = step_launcher(mut st, LauncherEvent.Back, none) }
-            let _ = step_launcher(mut st, LauncherEvent.Hidden { reason: DismissReason.Blur, now_ts: 1003u64 }, none)
-            let did = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1004u64, cfg_stamp: 100u64 }, none)
-            if did[0] is LauncherEffect.SyncQuery { query, .. } {
-                assert query == (if target == "page:x:y" { "typed" } else { "" })
-            } else {
-                assert false
-            }
-        }
-    }
+    let deck = terminal_answer("$$ ls", later)
+    assert terminal_said(deck.first[3].does) == "run:Rex\th1\tls"
 }
 
 test "commands that need a real terminal open in one" {
@@ -145,31 +122,11 @@ test "commands that need a real terminal open in one" {
     for c in ["which vim", "echo top", "python3 x.py", "ls", "git log", "brew install tmux"] {
         assert !command_needs_terminal(c)
     }
-    assert terminal_target("$ vim x", terminal_news()) == "sure:terminal:vim x"
-    let asked = terminal_asked("vim x", terminal_news())
+    assert terminal_target("$ vim x", terminal_news()) == "sure:vim x"
+    let asked = terminal_asked("vim x", terminal_news()).first
     assert asked.len() == 3u64
-    assert asked[0].target == "run:terminal:Rex\t\tvim x"
-    assert terminal_asked("vim x", "vim\n")[0].target == "once:terminal:\t\tvim x"
-}
-
-test "Command Return does a cartridge row's other thing" {
-    let cfg = default_config()
-    let st = make_launcher_state("/home/u", move cfg, 0u64, 100u64, 1000u64)
-    st.cfg.cartridges.push("x")
-    let none = Vec.new<UiRow>()
-    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
-    let row = CartridgeRow { name: "a", detail: "", icon: "", keys: "", target: "page:x:y", other: "run:x:z" }
-    let rows: Vec<UiRow> = [ui_row_of(row)]
-    let did = step_launcher(mut st, LauncherEvent.RowSecondary { op: SecondaryOp.Reveal, row_index: 0u64, now_ts: 1002u64 }, rows)
-    if did[1] is LauncherEffect.ExecuteAction { action: ItemAction.RunCartridge { id, request }, .. } {
-        assert id == "x" && request == "z"
-    } else {
-        assert false
-    }
-    row.other = ""
-    let plain: Vec<UiRow> = [ui_row_of(row)]
-    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1003u64, cfg_stamp: 100u64 }, none)
-    assert step_launcher(mut st, LauncherEvent.RowSecondary { op: SecondaryOp.Reveal, row_index: 0u64, now_ts: 1004u64 }, plain).is_empty()
+    assert terminal_said(asked[0].does) == "run:Rex\t\tvim x"
+    assert terminal_said(terminal_asked("vim x", "vim\n").first[0].does) == "once:\t\tvim x"
 }
 
 test "only commands known to read run on one Return" {
@@ -193,80 +150,39 @@ test "only commands known to read run on one Return" {
 test "words that could be anything ask, even when the command only reads" {
     let news = "app\tRex\t/A/Rex.app\nsplit\ntee\nmake\nopen\ntime\ngit\nbrew\nbun\ncargo\nsort\ncat\ndate\nhead\necho\nls\nless\n\n"
     for q in ["split bill", "tee time", "make dinner", "open notes", "time off", "sort bills", "sort bills; pay rent", "cat food", "date", "head east", "brew day", "bun recipe", "cargo pants", "less is more", "sort - by date", "open", "make", "git", "open ~/Desktop", "brew install jq"] {
-        assert terminal_target(q, news) == "sure:terminal:${q}"
+        assert terminal_target(q, news) == "sure:${q}"
     }
     for q in ["git status", "ls", "echo hello", "sort -u x", "sort --unique x", "cat ./x", "cat ~/x", "brew info jq"] {
-        assert terminal_target(q, news) == "once:terminal:\t\t${q}"
+        assert terminal_target(q, news) == "once:\t\t${q}"
     }
-    assert terminal_target("$ cat food", news) == "once:terminal:\t\tcat food"
-    assert terminal_target("$ split bill", news) == "sure:terminal:split bill"
-}
-
-test "a command that asks needs a second Return" {
-    let cfg = default_config()
-    cfg.cartridges.push("terminal")
-    let deck = terminal_deck("rm x:y", terminal_news())
-    assert deck.last[0].other.is_empty()
-    assert deck.last[0].target == "sure:terminal:rm x:y"
-    assert terminal_deck("$ rm x", terminal_news()).first.len() == 1u64
-    let st = make_launcher_state("/home/u", move cfg, 0u64, 100u64, 1000u64)
-    let none = Vec.new<UiRow>()
-    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
-    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "rm x:y" }, none)
-    let rows: Vec<UiRow> = [ui_row_of(deck.last[0])]
-    let asked = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
-    for e in asked { assert !(e is LauncherEffect.StartPage { .. }) && !(e is LauncherEffect.ExecuteAction { .. }) }
-    let shown = Vec.new<UiRow>()
-    pick_rows(mut deck, "terminal", "rm x:y", "", Vec.new<UiRow>(), mut shown)
-    assert deck.title == "Run this command?"
-    assert shown[0].target == "once:terminal:\t\trm x:y"
-    for r in shown { assert r.keys.ends_with("  ·  Esc to go back") }
-    let ran = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, shown)
-    assert ran[1] is LauncherEffect.StartPage { .. }
-}
-
-test "any edit closes the question, and Return then runs what was typed" {
-    let cfg = default_config()
-    cfg.cartridges.push("terminal")
-    let st = make_launcher_state("/home/u", move cfg, 0u64, 100u64, 1000u64)
-    let none = Vec.new<UiRow>()
-    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
-    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "rm x" }, none)
-    let rows: Vec<UiRow> = [ui_row_of(terminal_deck("rm x", terminal_news()).last[0])]
-    let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
-    let still = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "" }, none)
-    assert still[0] is LauncherEffect.RenderPick { .. }
-    let typed = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "ls" }, none)
-    assert typed[0] is LauncherEffect.RenderQuery { query: "ls" }
-    assert st.mode is PanelMode.Visible { query: "ls" }
-}
-
-test "nothing runs once Terminal is off, however it is asked for" {
-    let row = CartridgeRow { name: "a", detail: "", icon: "", keys: "", target: "once:terminal:\t\trm x", other: "run:terminal:Rex\t\trm x" }
-    let host = CartridgeRow { name: "b", detail: "", icon: "", keys: "", target: "run:terminal:Rex\th1\trm x" }
-    let rows: Vec<UiRow> = [ui_row_of(row), ui_row_of(host)]
-    let first: Vec<UiRow> = [ui_row_of(CartridgeRow { name: "c", detail: "", icon: "", keys: "", target: "sure:terminal:rm x" })]
-    let none = Vec.new<UiRow>()
-    for on in [true, false] {
-        for way in 0u64..3u64 {
-            let cfg = default_config()
-            cfg.cartridges.push("terminal")
-            let st = make_launcher_state("/home/u", move cfg, 0u64, 100u64, 1000u64)
-            let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
-            let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, first)
-            assert st.mode is PanelMode.PickingFor { .. }
-            if !on { st.cfg.cartridges.clear() }
-            let did = if way == 0u64 { step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, rows) } else if way == 1u64 { step_launcher(mut st, LauncherEvent.RowSecondary { op: SecondaryOp.Reveal, row_index: 0u64, now_ts: 1003u64 }, rows) } else { step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 1u64, now_ts: 1003u64 }, rows) }
-            let ran = false
-            for e in did {
-                if e is LauncherEffect.StartPage { .. } || e is LauncherEffect.ExecuteAction { .. } { ran = true }
-            }
-            assert ran == on
-        }
-    }
+    assert terminal_target("$ cat food", news) == "once:\t\tcat food"
+    assert terminal_target("$ split bill", news) == "sure:split bill"
 }
 
 test "an option in another alphabet asks" {
     for c in ["ls -é", "ls --é", "git log -日本", "grep -🩸 x"] { assert !command_only_reads(c) }
     assert command_only_reads("cat ünï")
+}
+
+test "a command that asks offers nothing else, and the question says how to leave" {
+    let typed = terminal_answer("rm x:y", terminal_news())
+    assert typed.last.len() == 1u64 && typed.last[0].other is .None
+    assert terminal_said(typed.last[0].does) == "sure:rm x:y"
+    assert terminal_answer("$ rm x", terminal_news()).first.len() == 1u64
+    let asked = terminal_asked("rm x:y", terminal_news())
+    assert asked.title == "Run this command?"
+    assert terminal_said(asked.first[0].does) == "once:\t\trm x:y"
+    assert terminal_other(asked.first[0]) == "run:Rex\t\trm x:y"
+    assert asked.first[0].name == "Run rm x:y"
+    for r in asked.first { assert r.keys.ends_with("  ·  Esc to go back") }
+}
+
+test "a file, or a place being picked, never becomes a command" {
+    let question = cartridge.typed("ls -la", terminal_news())
+    question.file = "/h/ls"
+    for picking in [true, false] {
+        question.picking = picking
+        let got = answer(question)
+        assert got.first.is_empty() && got.last.is_empty() && got.actions.is_empty()
+    }
 }

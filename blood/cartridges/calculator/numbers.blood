@@ -1,4 +1,4 @@
-namespace claret
+namespace cartridge.calculator
 
 priv const CALC_MAX: u64 = 9999999999999999999
 

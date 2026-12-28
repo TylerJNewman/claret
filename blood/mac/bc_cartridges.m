@@ -1,7 +1,7 @@
-#import "mac/bc_cartridge.h"
+#import "mac/bc_internal.h"
 #import <Security/Security.h>
 
-static bc_cartridge_t g_cartridges[16];
+static bc_cartridge_t *g_cartridges = NULL;
 static uint32_t g_cartridge_count = 0;
 static NSMutableDictionary<NSString *, NSString *> *g_news = nil;
 static NSString *g_page_text = @"";
@@ -20,8 +20,30 @@ static uint64_t bc_copy_out(NSString *text, uint8_t *buf, size_t cap) {
 }
 
 void bc_cartridge_add(bc_cartridge_t cartridge) {
-    if (g_cartridge_count < 16) {
+    bc_cartridge_t *more = realloc(g_cartridges, (g_cartridge_count + 1) * sizeof(*more));
+    if (more != NULL) {
+        g_cartridges = more;
         g_cartridges[g_cartridge_count++] = cartridge;
+    }
+}
+
+uint64_t bc_begin(void) {
+    return ++g_launch_gen;
+}
+
+uint64_t bc_turn(void) {
+    return g_launch_gen;
+}
+
+BOOL bc_quitting(void) {
+    return atomic_load(&g_should_stop) != 0;
+}
+
+void bc_files_changed(void) {
+    const char *home = getenv("HOME");
+    if (home != NULL) {
+        bc_ui_files_start((const uint8_t *)home, strlen(home));
+        bc_ui_recent_start((const uint8_t *)home, strlen(home));
     }
 }
 

@@ -415,7 +415,11 @@ static void docs_scan(NSString *asked, unsigned turn, unsigned life) {
     if (current) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (turn == atomic_load(&g_docs_turn) && life == atomic_load(&g_docs_life)) {
-                (g_docs_waiting ? bc_cartridge_answer : bc_cartridge_news)("documents", news);
+                if (g_docs_waiting) {
+                    bc_cartridge_answer("documents", news);
+                } else {
+                    bc_cartridge_news("documents", news);
+                }
                 g_docs_waiting = NO;
             }
         });
@@ -442,7 +446,7 @@ static void docs_find(void) {
 }
 
 static BOOL docs_stopped(unsigned life) {
-    return life != atomic_load(&g_docs_life) || atomic_load(&g_should_stop);
+    return life != atomic_load(&g_docs_life) || bc_quitting();
 }
 
 static BOOL docs_sweep(NSString *tool, unsigned life) {
@@ -549,7 +553,7 @@ static void docs_forget(void) {
 
 static int32_t docs_copy(NSString *path) {
     NSString *tool = docs_tool();
-    uint64_t gen = ++g_launch_gen;
+    uint64_t gen = bc_begin();
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @autoreleasepool {
             NSString *problem = tool == nil ? @"anydoc is not installed" : nil;

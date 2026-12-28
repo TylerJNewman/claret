@@ -52,7 +52,7 @@ static NSPasteboard *check_board(void) {
 }
 @end
 
-uint64_t g_launch_gen = 0;
+uint64_t bc_begin(void) { static uint64_t turn = 0; return ++turn; }
 BOOL g_cartridge_answer = NO;
 void bc_fail(uint64_t gen, NSString *message) { (void)gen; g_said = message; }
 void bc_announce(NSWindow *from, NSString *words) { (void)from; (void)words; }

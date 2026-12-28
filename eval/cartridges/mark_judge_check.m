@@ -2,8 +2,7 @@
 #import <Vision/Vision.h>
 #include "../../blood/cartridges/mark/mark.m"
 
-uint64_t g_launch_gen = 0;
-BOOL g_cartridge_answer = NO;
+uint64_t bc_begin(void) { return 1; }
 void bc_fail(uint64_t gen, NSString *message) { (void)gen, (void)message; }
 void bc_announce(NSWindow *from, NSString *words) { (void)from, (void)words; }
 void bc_cartridge_add(bc_cartridge_t cartridge) { (void)cartridge; }

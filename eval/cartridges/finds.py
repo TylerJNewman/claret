@@ -11,6 +11,9 @@ def names(s):
     return [r["name"] for r in s["rows"] if r["kind"] == 4]
 
 
+IDS = sorted(p.name for p in (HERE.parents[1] / "blood/cartridges").iterdir() if p.is_dir())
+
+
 def jobs(c, shots):
     res = {}
 
@@ -51,19 +54,13 @@ def jobs(c, shots):
     res["clip: clear forgets everything"] = names(s) == ["Nothing copied yet"]
     c.fresh()
     c.do("type", text="cartridges")
-    s = c.key("return")
-    chosen = lambda s: s["rows"][s["selected"]]["name"]
-    seen = [chosen(s)]
-    for _ in range(len([p for p in (HERE.parents[1] / "blood/cartridges").iterdir() if p.is_dir()]) - 1):
-        s = c.key("down")
-        seen.append(chosen(s))
-    shot("cartridges")
-    res["list: the last cartridge can be reached"] = len(set(seen)) == len(seen) and "Emoji" in seen
-    for _ in seen[seen.index("Emoji") + 1:] if "Emoji" in seen else []:
-        c.key("up")
     c.key("return")
-    c.fresh()
-    res["list: Return turns off the one that is showing"] = names(c.do("type", text="emoji rocket")) == []
+    for _ in IDS[1:]:
+        s = c.key("down")
+    shot("cartridges")
+    c.key("return")
+    on = [x for x in (Path(c.home) / ".config/claret/config.tsv").read_text().splitlines() if x.startswith("cartridges\t")]
+    res["list: the last cartridge can be reached and switched"] = IDS[-1] not in on[0].split("\t")[1].split(",")
     return res
 
 
@@ -75,7 +72,7 @@ def main():
     try:
         build_probe(tmp / "probe.dylib")
         make_home(tmp / "home", [["Documents/Notes.txt", 1]])
-        c = Claret(tmp / "probe.dylib", tmp / "home", "hotkey\tnone\ncartridges\tclips,emoji\n")
+        c = Claret(tmp / "probe.dylib", tmp / "home", f"hotkey\tnone\ncartridges\tclips,emoji,{IDS[-1]}\n")
         try:
             res = jobs(c, shots)
         finally:

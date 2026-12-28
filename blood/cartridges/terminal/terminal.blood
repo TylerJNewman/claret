@@ -1,4 +1,4 @@
-namespace claret
+namespace cartridge.terminal
 
 priv fn starts_command(b: u8) -> bool { b == 10u8 || b == 38u8 || b == 40u8 || b == 59u8 || b == 96u8 || b == 124u8 }
 
@@ -20,10 +20,7 @@ priv fn terminal_words(command: str) -> Vec<str> {
     out
 }
 
-priv fn terminal_leaf(word: str) -> str {
-    let parts = word.split("/")
-    parts[parts.len() - 1u64].clone()
-}
+priv fn is_letter_or_digit(b: u8) -> bool { (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) }
 
 priv fn one_of(word: str, list: str) -> bool {
     !word.is_empty() && list.contains(" ${word} ")
@@ -46,10 +43,10 @@ priv fn known_word(word: str, letters: str, names: str) -> bool {
     true
 }
 
-pub fn command_only_reads(command: str) -> bool {
+priv fn command_only_reads(command: str) -> bool {
     for i in 0u64..command.len() {
         let b = command.byte(i)
-        if b < 128u8 && !is_alnum_ascii(b) && !" -_./,:=@%+~".contains(command[i..i + 1u64]) { return false }
+        if b < 128u8 && !is_letter_or_digit(b) && !" -_./,:=@%+~".contains(command[i..i + 1u64]) { return false }
     }
     for line in read_only_commands().split(";") {
         let p = line.split("|")
@@ -65,11 +62,11 @@ pub fn command_only_reads(command: str) -> bool {
     false
 }
 
-pub fn command_needs_terminal(command: str) -> bool {
+priv fn command_needs_terminal(command: str) -> bool {
     let words = terminal_words(command)
     let leads = true
     for w in words {
-        let leaf = terminal_leaf(w)
+        let leaf = cartridge.last_part(w)
         if w.is_empty() {
             leads = true
         } else if leads && !w.contains("=") && !one_of(leaf, " env command exec nohup time nice ") {
@@ -139,22 +136,22 @@ priv fn news_of(news: str, kind: str) -> Vec<Vec<str>> {
     out
 }
 
-priv fn away_row(name: str, app: Vec<str>, icon: str, host: str, command: str) -> CartridgeRow {
-    CartridgeRow { name: name.clone(), detail: if host.is_empty() { "Runs in a new window" } else { "On another computer, in ${app[1]}" }, icon: icon.clone(), keys: "Return to open it there", target: "run:terminal:${app[1]}\t${host}\t${command}" }
+priv fn away_row(name: str, app: Vec<str>, icon: str, host: str, command: str) -> cartridge.Row {
+    cartridge.Row { name: name.clone(), detail: if host.is_empty() { "Runs in a new window" } else { "On another computer, in ${app[1]}" }, icon: icon.clone(), keys: "Return to open it there", does: .Run("${app[1]}\t${host}\t${command}") }
 }
 
-priv fn command_rows(command: str, news: str, every: bool) -> Vec<CartridgeRow> {
-    let out = Vec.new<CartridgeRow>()
+priv fn command_rows(command: str, news: str, every: bool) -> Vec<cartridge.Row> {
+    let out = Vec.new<cartridge.Row>()
     let apps = news_of(news, "app")
     let away = command_needs_terminal(command) && !apps.is_empty()
     if !away {
-        out.push(CartridgeRow { name: "Run ${command}", detail: "In your home folder", icon: "terminal", keys: "Return to run", target: "once:terminal:\t\t${command}" })
+        out.push(cartridge.Row { name: "Run ${command}", detail: "In your home folder", icon: "terminal", keys: "Return to run", does: .PageOnce("\t\t${command}") })
     }
     for app in apps {
         let row = away_row(if away { "Run ${command}" } else { "Open in ${app[1]}" }, app, app[2], "", command)
-        if !away && !out.is_empty() && out[0].other.is_empty() {
+        if !away && !out.is_empty() && out[0].other is .None {
             out[0].keys = "Return to run  ·  ⌘Return to open in ${app[1]}"
-            out[0].other = row.target.clone()
+            out[0].other = .Some(.Run("${app[1]}\t\t${command}"))
         }
         away = false
         if every || out.is_empty() { out.push(move row) }
@@ -167,29 +164,32 @@ priv fn command_rows(command: str, news: str, every: bool) -> Vec<CartridgeRow> 
     out
 }
 
-pub fn terminal_cartridge(mut deck: Deck) {
-    if !cartridge_is_on(mut deck, "terminal", "Terminal", "Type a command, or $ to see every way to run it") { return }
-    let news = cartridge_news(deck, "terminal")
-    if deck.picking {
-        deck.title = "Run this command?"
-        for row in command_rows(deck.file, news, true) {
-            deck.first.push(CartridgeRow { name: row.name.clone(), detail: row.detail.clone(), icon: row.icon.clone(), keys: "${row.keys}  ·  Esc to go back", target: row.target.clone(), other: row.other.clone() })
-        }
-        return
+pub fn card() -> cartridge.Card {
+    cartridge.Card { name: "Terminal", about: "Type a command, or $ to see every way to run it" }
+}
+
+pub fn answer(question: cartridge.Question) -> cartridge.Answer {
+    let answer = cartridge.nothing()
+    if !question.confirming.is_empty() {
+        answer.title = "Run this command?"
+        answer.first = command_rows(question.confirming, question.news, true)
+        for row in mut answer.first { row.keys.push("  ·  Esc to go back") }
+        return answer
     }
-    let text = deck.query.trim().clone()
-    if !deck.file.is_empty() || text.is_empty() || deck.query.len() > 500u64 || hides_something(text) { return }
+    let text = question.query.trim().clone()
+    if question.picking || !question.file.is_empty() || text.is_empty() || question.query.len() > 500u64 || hides_something(text) { return answer }
     let next = if text.len() > 1u64 { text.byte(1u64) } else { 32u8 }
-    let forced = text.byte(0u64) == 36u8 && !is_alnum_ascii(next) && next != 95u8 && next != 123u8 && next != 40u8
+    let forced = text.byte(0u64) == 36u8 && !is_letter_or_digit(next) && next != 95u8 && next != 123u8 && next != 40u8
     let command = if forced { text[1u64..text.len()].trim().clone() } else { text }
     let words = command.split(" ")
-    if command.is_empty() || (!forced && !news.contains("\n${words[0]}\n")) { return }
+    if command.is_empty() || (!forced && !question.news.contains("\n${words[0]}\n")) { return answer }
     let clear = forced || clearly_command(command)
-    let rows = Vec.new<CartridgeRow>()
+    let rows = Vec.new<cartridge.Row>()
     if !command_only_reads(command) || !(forced || reads_like_a_command(words)) {
-        rows.push(CartridgeRow { name: "Run ${command}", detail: "Asks before it runs", icon: "terminal", keys: "Return to check before it runs", target: "sure:terminal:${command}" })
+        rows.push(cartridge.Row { name: "Run ${command}", detail: "Asks before it runs", icon: "terminal", keys: "Return to check before it runs", does: .Confirm(command.clone()) })
     } else {
-        rows = command_rows(command, news, clear)
+        rows = command_rows(command, question.news, clear)
     }
-    if clear { deck.first = move rows } else { deck.last = move rows }
+    if clear { answer.first = move rows } else { answer.last = move rows }
+    answer
 }

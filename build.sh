@@ -15,6 +15,7 @@ if [[ ! -x "$BLOOD_BIN" ]]; then
   exit 1
 fi
 
+"$ROOT_DIR/plug.sh"
 cd "$ROOT_DIR/blood"
 "$BLOOD_BIN" pkg fetch --offline >/dev/null 2>&1 || "$BLOOD_BIN" pkg fetch
 "$BLOOD_BIN" check
@@ -28,7 +29,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     -I"$ROOT_DIR/blood" \
     -framework AppKit -framework ApplicationServices -framework Carbon -framework Foundation -framework Quartz -framework QuartzCore -framework Security \
     -install_name "@executable_path/libclaret_ui.dylib" \
-    -fno-jump-tables -flto -Wl,-mllvm,-machine-outliner-reruns=2 -Wl,-dead_strip -Wl,-exported_symbol,_bc_ui_api -Wl,-objc_stubs_small \
+    -flto -Wl,-dead_strip -Wl,-exported_symbol,_bc_ui_api -Wl,-objc_stubs_small \
     -Wl,-rename_section,__TEXT,__cstring,__DATA_CONST,__cstring -Wl,-rename_section,__TEXT,__const,__DATA_CONST,__const_text \
     "$ROOT_DIR/blood/mac/bc_panel.m" \
     "$ROOT_DIR/blood/mac/bc_actions.m" \

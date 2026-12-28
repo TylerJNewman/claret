@@ -138,7 +138,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
     <key>CFBundleShortVersionString</key>
     <string>0.12.0</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Claret uses this to control another app only when you ask it to, such as switching to dark mode or opening a command in your terminal app.</string>
+    <string>Claret uses this to switch between light and dark mode when you ask it to.</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
@@ -148,7 +148,12 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 PLIST
 
 for extra in "$ROOT_DIR"/blood/cartridges/*/Info.plist; do
-  [[ -f "$extra" ]] && /usr/libexec/PlistBuddy -c "Merge $extra" "$APP_DIR/Contents/Info.plist" >/dev/null
+  [[ -f "$extra" ]] || continue
+  merged="$(mktemp)"
+  cp "$extra" "$merged"
+  /usr/libexec/PlistBuddy -c "Merge $APP_DIR/Contents/Info.plist" "$merged" >/dev/null
+  cat "$merged" > "$APP_DIR/Contents/Info.plist"
+  rm -f "$merged"
 done
 cp "$ROOT_DIR/THIRD_PARTY.md" "$APP_DIR/Contents/Resources/THIRD_PARTY.md"
 

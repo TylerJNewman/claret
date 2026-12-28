@@ -50,6 +50,7 @@ enum {
     BC_CAP_SHOWS_HOTKEY = 1u << 6,
     BC_CAP_FILE = 1u << 7,
     BC_CAP_DRAGGABLE = 1u << 13,
+    BC_CAP_OTHER_STAYS = 1u << 14,
 };
 
 enum {

@@ -1,0 +1,92 @@
+namespace cartridge
+
+pub struct Card {
+    name: str,
+    about: str,
+}
+
+pub struct Question {
+    query: str,
+    now: u64,
+    news: str,
+    file: str,
+    picking: bool,
+    confirming: str,
+    places: Vec<Place>,
+}
+
+pub struct Place {
+    name: str,
+    path: str,
+    detail: str,
+    is_app: bool,
+}
+
+pub struct Answer {
+    first: Vec<Row>,
+    last: Vec<Row>,
+    actions: Vec<Row>,
+    title: str,
+    ask: str,
+}
+
+pub struct Row {
+    name: str,
+    detail: str,
+    icon: str,
+    keys: str,
+    does: Does,
+    other: Option<Does> = .None,
+}
+
+pub enum Does {
+    Copy(str),
+    Open(str),
+    Type(str),
+    File(str),
+    OpenWith { app: str, file: str },
+    Pick(str),
+    Run(str),
+    Page(str),
+    PageOnce(str),
+    Confirm(str),
+}
+
+pub fn typed(query: str, news: str) -> Question {
+    Question { query: query.clone(), now: 0u64, news: news.clone(), file: "", picking: false, confirming: "", places: Vec.new<Place>() }
+}
+
+pub fn nothing() -> Answer {
+    Answer { first: Vec.new<Row>(), last: Vec.new<Row>(), actions: Vec.new<Row>(), title: "", ask: "" }
+}
+
+pub fn most_rows() -> u64 { 8u64 }
+
+pub fn lower(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        out.push_byte(if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b })
+    }
+    out.to_str() ?? ""
+}
+
+pub fn words_after(text: str, word: str) -> str {
+    let n = word.len()
+    if text.len() <= n || lower(text[0u64..n]) != word || text.byte(n) != 32u8 { return "" }
+    text[n..text.len()].trim().clone()
+}
+
+pub fn last_part(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len() - 1u64].clone()
+}
+
+pub fn screen_row(news: str) -> Row {
+    let updated = news == "updated"
+    Row { name: if updated { "Claret was updated" } else { "Let Claret see the screen" }, detail: if updated { "Remove with −, add with +, reopen" } else { "Turn on Claret, then reopen it" }, icon: if updated { "arrow.clockwise" } else { "lock" }, keys: "Return to open System Settings", does: .Open("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") }
+}
+
+pub fn renew_screen_row() -> Row {
+    Row { name: "Already on?", detail: "Remove with −, add with +, then reopen", icon: "arrow.clockwise", keys: "Return to open System Settings", does: .Open("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") }
+}
