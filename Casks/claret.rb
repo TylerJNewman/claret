@@ -27,6 +27,7 @@ cask "claret" do
     "~/Library/LaunchAgents/com.tylerjnewman.claret.plist",
     "~/Library/Logs/claret.log",
     "~/Library/Logs/claret-stall.txt",
+    "~/Library/Preferences/com.tylerjnewman.claret.plist",
   ]
 
   caveats <<~EOS

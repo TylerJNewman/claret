@@ -58,6 +58,7 @@ void bc_fail(uint64_t gen, NSString *message) { (void)gen; g_said = message; }
 void bc_announce(NSWindow *from, NSString *words) { (void)from; (void)words; }
 void bc_cartridge_add(bc_cartridge_t cartridge) { (void)cartridge; }
 static NSString *g_news = nil;
+NSString *bc_screen_refusal(BOOL allowed) { return allowed ? nil : @"no"; }
 void bc_cartridge_news(const char *name, NSString *news) { (void)name; g_news = news; }
 bc_card_t bc_card(CGFloat width, CGFloat height) {
     NSPanel *window = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, width, height) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];

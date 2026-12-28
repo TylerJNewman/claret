@@ -8,7 +8,7 @@ KEYS = {"return": (36, "\r"), "esc": (53, "\x1b"), "tab": (48, "\t"), "down": (1
 
 
 def build_probe(out):
-    fw = [x for f in ("AppKit", "ApplicationServices", "Carbon", "Foundation", "Quartz", "QuartzCore") for x in ("-framework", f)]
+    fw = [x for f in ("AppKit", "ApplicationServices", "Carbon", "Foundation", "Quartz", "QuartzCore", "Security") for x in ("-framework", f)]
     mac = ROOT / "blood/mac"
     srcs = [str(p) for p in sorted(mac.glob("bc_*.m")) if p.name != "bc_panel.m"]
     srcs += [str(p) for p in sorted(ROOT.glob("blood/cartridges/*/*.m"))]

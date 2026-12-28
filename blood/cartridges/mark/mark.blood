@@ -1,8 +1,8 @@
 namespace claret
 
 priv fn mark_row(news: str) -> CartridgeRow {
-    if news == "no" {
-        return CartridgeRow { name: "Let Claret see the screen", detail: "Turn on Claret, then reopen it", icon: "lock", keys: "Return to open System Settings", target: "open:x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" }
+    if news == "no" || news == "updated" {
+        return screen_row(news)
     }
     CartridgeRow {
         name: "Mark Up the Screen",

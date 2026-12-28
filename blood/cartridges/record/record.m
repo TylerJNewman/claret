@@ -96,7 +96,7 @@ static BOOL record_too_old(void) {
 }
 
 static void record_tell(void) {
-    NSString *state = g_record_state >= RECORD_STARTING ? @"on" : record_too_old() ? @"old" : !CGPreflightScreenCaptureAccess() ? @"no" : g_record_key == NULL ? @"busy" : @"ok";
+    NSString *state = g_record_state >= RECORD_STARTING ? @"on" : record_too_old() ? @"old" : bc_screen_refusal(CGPreflightScreenCaptureAccess()) ?: (g_record_key == NULL ? @"busy" : @"ok");
     NSString *home = record_home();
     NSArray<NSString *> *folders = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:home error:nil] sortedArrayUsingSelector:@selector(compare:)];
     for (NSString *each in folders.reverseObjectEnumerator) {
