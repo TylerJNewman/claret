@@ -71,6 +71,8 @@ for line in sys.stdin:
         if request.endswith("fail"):
             say({"request": request, "failed": "The zip is stuck"})
         if request.endswith("slow"):
-            later(1.5, {"request": request, "failed": "Too late to say"})
+            later(3, {"request": request, "failed": "It took a while"})
+        if request.endswith("late"):
+            later(5.5, {"request": request, "failed": "It gave up"})
     if kind == "page":
         threading.Thread(target=page_for, args=[request], daemon=True).start()
