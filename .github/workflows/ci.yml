@@ -17,14 +17,16 @@ concurrency:
 jobs:
   build-and-test:
     runs-on: macos-15
-    env:
+    env: &blood
       BLOOD_VER: "0.0.22"
       BLOOD_SHA256: "c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4"
     steps:
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@v4
 
-      - name: Cache Blood toolchain and packages
+      - &cache
+        name: Cache Blood toolchain and packages
         id: cache-blood
         uses: actions/cache@v4
         with:
@@ -35,7 +37,8 @@ jobs:
           restore-keys: |
             blood-v0.0.22-macos-arm64-
 
-      - name: Install Blood 0.0.22
+      - &install
+        name: Install Blood 0.0.22
         run: |
           set -euo pipefail
           TC_DIR="$HOME/.blood/toolchains/v${BLOOD_VER}"
@@ -84,23 +87,6 @@ jobs:
             echo "Code comments found in blood/ sources" >&2
             exit 1
           fi
-
-      - name: Check that every cartridge can be removed, and a new one added
-        run: bash eval/cartridges/check_removable.sh
-
-      - name: Check asking Claude and Codex
-        run: bash eval/cartridges/ask_check.sh
-
-      - name: Check marking up the screen
-        run: |
-          bash eval/cartridges/screen_access_check.sh
-          bash eval/cartridges/mark_check.sh
-          bash eval/cartridges/mark_judge.sh
-
-      - name: Check recording the screen
-        env:
-          RECORD_CHECK_NOTHING_PRIVATE: "1"
-        run: bash eval/cartridges/record_check.sh
 
       - name: Check custom commands
         run: bash eval/command_check.sh
@@ -156,3 +142,41 @@ jobs:
           cp Formula/anydoc.rb "$(brew --repository claret/check)/Formula/"
           brew install claret/check/anydoc
           brew test claret/check/anydoc
+
+  cartridges:
+    runs-on: macos-15
+    env: *blood
+    steps:
+      - *checkout
+      - *cache
+      - *install
+
+      - name: Fetch packages
+        run: cd blood && "$HOME/.blood/bin/blood" pkg fetch
+
+      - name: Check that every cartridge can be removed, and a new one added
+        run: bash eval/cartridges/check_removable.sh
+
+      - name: Check asking Claude and Codex
+        run: bash eval/cartridges/ask_check.sh
+
+  mark:
+    runs-on: macos-15
+    steps:
+      - *checkout
+
+      - name: Check marking up the screen
+        run: |
+          bash eval/cartridges/screen_access_check.sh
+          bash eval/cartridges/mark_check.sh
+          bash eval/cartridges/mark_judge.sh
+
+  record:
+    runs-on: macos-15
+    steps:
+      - *checkout
+
+      - name: Check recording the screen
+        env:
+          RECORD_CHECK_NOTHING_PRIVATE: "1"
+        run: bash eval/cartridges/record_check.sh
