@@ -54,6 +54,16 @@ A cartridge is a folder in namespace `cartridge.<name>` with two pure functions,
 - Cartridge rows carry no id, so what they show is never saved in usage or search history.
 - `eval/cartridges/check_removable.sh` builds Claret without each cartridge and with the example from the spec, and checks that `plug.sh` refuses what it should.
 
+## Signing
+
+macOS ties each permission to the app's signature. An ad hoc signature changes with every build, so every update loses Claret's screen and calendar access. A certificate keeps them the same.
+
+- `packaging/sign-app.sh` is the only place that signs the app. `install-app.sh` calls it with `CLARET_SIGN_IDENTITY`, and signs ad hoc when that is empty.
+- A Developer ID also turns on the hardened runtime, with only the two entitlements in `packaging/claret.entitlements`: controlling System Events for dark mode, and reading the calendar for Next Meeting.
+- `packaging/notarize.sh` sends a Developer ID build to Apple, staples the answer, and makes the zip. It reads the sign-in from a `notarytool` keychain profile.
+- Keys, passwords and profiles stay in the keychain, never in this repository.
+- `eval/signing_check.sh` proves, with throwaway certificates on GitHub's Macs, that an update signed with the same certificate still matches the old build's requirement and that any other build doesn't.
+
 ## Verification gate
 
 Run locally and verify green in `.github/workflows/ci.yml`:

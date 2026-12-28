@@ -152,7 +152,7 @@ for extra in "$ROOT_DIR"/blood/cartridges/*/Info.plist; do
 done
 cp "$ROOT_DIR/THIRD_PARTY.md" "$APP_DIR/Contents/Resources/THIRD_PARTY.md"
 
-codesign --force --deep --sign "${CLARET_SIGN_IDENTITY:--}" --identifier com.tylerjnewman.claret "$APP_DIR" 2>/dev/null
+"$ROOT_DIR/packaging/sign-app.sh" "$APP_DIR" "${CLARET_SIGN_IDENTITY:--}"
 
 OLD_PLIST="$LAUNCH_AGENTS_DIR/com.bloodcast.launcher.plist"
 if [[ "$ENABLE_LAUNCH_AGENT" == "1" && -f "$OLD_PLIST" ]]; then

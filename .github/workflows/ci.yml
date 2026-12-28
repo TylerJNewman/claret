@@ -110,6 +110,9 @@ jobs:
           bash eval/cartridges/clips_check.sh
           python3 eval/cartridges/finds.py
 
+      - name: Check that a signed update is still the same app
+        run: bash eval/signing_check.sh
+
       - name: Verify headless CLI dynamic linkage
         run: |
           set -euo pipefail
