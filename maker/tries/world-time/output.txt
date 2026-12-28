@@ -1,0 +1,37 @@
+Working out what it should do…
+Writing it, try 1 of 3…
+Testing it…
+
+City Time: Type "time in Tokyo" or "3pm in Tokyo to London"
+You asked for: tell me the time in another city, and convert a time like 3pm in Tokyo to London
+
+What it does:
+  time in Tokyo
+    9:30 AM in Tokyo  09:30 · Wednesday 15 July · UTC+9
+    Return: copy 9:30 AM
+  3pm in Tokyo to London
+    7:00 AM in London  3:00 PM Wednesday in Tokyo = 07:00 · Wednesday 15 July · UTC+1
+    Return: copy 7:00 AM
+  what time is it in New York
+    10:20 AM in New York  10:20 · Thursday 15 January · UTC-5
+    Return: copy 10:20 AM
+  18:30 in Paris to Los Angeles
+    9:30 AM in Los Angeles  6:30 PM Wednesday in Paris = 09:30 · Wednesday 15 July · UTC-7
+    Return: copy 9:30 AM
+  convert 9am Sydney to Mumbai
+    4:30 AM in Mumbai  9:00 AM Wednesday in Sydney = 04:30 · Wednesday 15 July · UTC+5:30
+    Return: copy 4:30 AM
+  3pm Tokyo to London
+    6:00 AM in London  3:00 PM Thursday in Tokyo = 06:00 · Thursday 15 January · UTC
+    Return: copy 6:00 AM
+  time in kathmandu
+    7:45 AM in Kathmandu  07:45 · Wednesday 15 July · UTC+5:45
+    Return: copy 7:45 AM
+  noon in London to New York
+    8:00 AM in New York  12:00 PM Friday in London = 08:00 · Friday 20 March · UTC-4
+    Return: copy 8:00 AM
+
+It sees what you type in Claret while it is on. It can't use the internet, your files or other programs.
+The code: ~/.local/state/claret-maker/city-time/main.py
+
+Not added. To add it, run: python3 <temp folder>/claret/maker/make.py --add ~/.local/state/claret-maker/city-time

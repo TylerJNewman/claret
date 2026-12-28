@@ -1,0 +1,37 @@
+Working out what it should do…
+Writing it, try 1 of 3…
+Testing it…
+
+Color Converter: Type #ff6600, rgb(255, 102, 0) or hsl(24, 100%, 50%)
+You asked for: turn a hex color like #ff6600 into rgb and hsl, and back
+
+What it does:
+  #ff6600
+    rgb(255, 102, 0)  RGB for #ff6600
+    Return: copy rgb(255, 102, 0)
+  rgb(51, 102, 153)
+    #336699  Hex for rgb(51, 102, 153)
+    Return: copy #336699
+  hsl(210, 50%, 40%)
+    #336699  Hex for hsl(210, 50%, 40%)
+    Return: copy #336699
+  #336699 to hsl
+    hsl(210, 50%, 40%)  HSL for #336699
+    Return: copy hsl(210, 50%, 40%)
+  rgb 0 128 0
+    #008000  Hex for rgb 0 128 0
+    Return: copy #008000
+  336699 to rgb
+    rgb(51, 102, 153)  RGB for 336699
+    Return: copy rgb(51, 102, 153)
+  #369
+    rgb(51, 102, 153)  RGB for #369
+    Return: copy rgb(51, 102, 153)
+  hsl(0, 0%, 50%)
+    #808080  Hex for hsl(0, 0%, 50%)
+    Return: copy #808080
+
+It sees what you type in Claret while it is on. It can't use the internet, your files or other programs.
+The code: ~/.local/state/claret-maker/color-converter/main.py
+
+Not added. To add it, run: python3 <temp folder>/claret/maker/make.py --add ~/.local/state/claret-maker/color-converter
