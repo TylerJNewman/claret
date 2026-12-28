@@ -16,9 +16,9 @@ priv fn two_clips() -> str {
 test "clip lists what was copied, newest first, and Return pastes it" {
     let rows = clips_deck(two_clips(), "clip").first
     assert rows.len() == 2u64
-    assert rows[0].name == "https://blood-lang.org" && rows[0].detail == "Safari  ·  Just now"
+    assert rows[0].name == "https://blood-lang.org" && rows[0].detail == "Safari  ·  Just now  ·  Paste"
     assert rows[0].icon == "/Applications/Safari.app" && rows[0].keys == "Return to paste"
-    assert rows[1].detail == "Notes  ·  1 hr ago" && rows[1].icon == "doc.on.clipboard"
+    assert rows[1].detail == "Notes  ·  1 hr ago  ·  Paste" && rows[1].icon == "doc.on.clipboard"
     let row = ui_row_of(rows[1])
     assert row.id.is_empty() && row.kind == 4u8
     assert row_action_of(row.kind, row.target) is .Some(ItemAction.RunCartridge { id: "clips", request: "use 3" })
@@ -38,7 +38,7 @@ test "clip clear offers to forget everything first" {
 }
 
 test "clip says when it can only copy, or cannot see the clipboard" {
-    assert clips_deck("copy\n1\t9000\t\t\thello", "clip").first[0].keys == "Return to copy"
+    assert clips_deck("copy\n1\t9000\t\t\thello", "clip").first[0].detail.ends_with("Copy")
     assert clips_deck("no", "clip").first[0].target.starts_with("open:x-apple.systempreferences:")
 }
 

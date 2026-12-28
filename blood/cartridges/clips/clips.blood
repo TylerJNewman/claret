@@ -53,7 +53,7 @@ priv fn clip_has(c: Clip, words: str) -> bool {
 priv fn clip_row(c: Clip, now: u64, pastes: bool) -> CartridgeRow {
     CartridgeRow {
         name: c.text.clone(),
-        detail: if c.app.is_empty() { clip_age(c.at, now) } else { "${c.app}  ·  ${clip_age(c.at, now)}" },
+        detail: "${if c.app.is_empty() { "" } else { "${c.app}  ·  " }}${clip_age(c.at, now)}  ·  ${if pastes { "Paste" } else { "Copy" }}",
         icon: if c.icon.is_empty() { "doc.on.clipboard" } else { c.icon.clone() },
         keys: if pastes { "Return to paste" } else { "Return to copy" },
         target: "run:clips:use ${c.id}",

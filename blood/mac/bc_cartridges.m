@@ -4,6 +4,7 @@ static bc_cartridge_t g_cartridges[16];
 static uint32_t g_cartridge_count = 0;
 static NSMutableDictionary<NSString *, NSString *> *g_news = nil;
 static NSString *g_page_text = @"";
+_Atomic BOOL g_page_busy = NO;
 
 static NSString *bc_text(const uint8_t *ptr, size_t len) {
     return ptr != NULL && len > 0 ? ([[NSString alloc] initWithBytes:ptr length:len encoding:NSUTF8StringEncoding] ?: @"") : @"";
@@ -86,5 +87,6 @@ void bc_ui_page_stop(void) {
             }
         }
         g_page_text = @"";
+        g_page_busy = NO;
     }
 }

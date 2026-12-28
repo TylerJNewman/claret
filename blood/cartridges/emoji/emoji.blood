@@ -83,7 +83,7 @@ priv fn emoji_score(glyph: str, name: str, words: Vec<str>) -> u64 {
 }
 
 priv fn emoji_row(glyph: str, name: str, pastes: bool) -> CartridgeRow {
-    CartridgeRow { name: "${glyph}  ${name}", detail: "", icon: "face.smiling", keys: if pastes { "Return to paste" } else { "Return to copy" }, target: "run:emoji:use ${glyph}" }
+    CartridgeRow { name: name.clone(), detail: if pastes { "Paste" } else { "Copy" }, icon: glyph.clone(), keys: if pastes { "Return to paste" } else { "Return to copy" }, target: "run:emoji:use ${glyph}" }
 }
 
 priv fn emoji_note(name: str, detail: str) -> CartridgeRow {
