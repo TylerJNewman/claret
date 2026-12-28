@@ -514,8 +514,9 @@ priv fn row_goes_before(a: UiRow, b: UiRow, by_name: bool) -> bool {
     an.len < bn.len
 }
 
-priv fn insert_ui_row(mut rows: Vec<UiRow>, move row: UiRow, limit: u64) {
-    insert_row_ordered(mut rows, move row, limit, false)
+priv fn insert_file_row(mut rows: Vec<UiRow>, kind: u8, name: [u8], target: str, score: i64, mtime: u64, limit: u64, by_name: bool) {
+    let id = "file:${target}"
+    insert_row_ordered(mut rows, UiRow { kind: kind, name: std.text.from_utf8_lossy(name), target: target.clone(), id: id, score: score, entry_idx: 0xFFFFFFFFFFFFFFFFu64, mtime: mtime }, limit, by_name)
 }
 
 priv fn insert_row_ordered(mut rows: Vec<UiRow>, move row: UiRow, limit: u64, by_name: bool) {
@@ -816,22 +817,9 @@ priv fn push_recent_from_fi(
         let pstr = std.text.from_utf8_lossy(path_buf.view_of())
         let ns = fi.name_start[iu].to_u64()
         let nl = fi.name_len[iu].to_u64()
-        let name_s = std.text.from_utf8_lossy(nv[ns..ns + nl])
         let boost = lookup_boost(boosts, "file", nv[ns..ns + nl], path_buf.view_of(), mut id_scratch)
         let sc: i64 = if boost > 0 { 1000000000000 + boost } else { fi.mtime[iu].to_i64() }
-        id_scratch.clear()
-        id_scratch.push_str("file:")
-        id_scratch.push_str(pstr)
-        let id_s = (try id_scratch.to_str()).ok() ?? ""
-        insert_ui_row(mut out, UiRow {
-            kind: if fi.is_dir[iu] != 0u8 { 3u8 } else { 2u8 },
-            name: name_s,
-            target: pstr,
-            id: id_s,
-            score: sc,
-            entry_idx: 0xFFFFFFFFFFFFFFFFu64,
-            mtime: fi.mtime[iu],
-        }, limit)
+        insert_file_row(mut out, if fi.is_dir[iu] != 0u8 { 3u8 } else { 2u8 }, nv[ns..ns + nl], pstr, sc, fi.mtime[iu], limit, false)
         ri += 1
     }
 }
@@ -1495,19 +1483,7 @@ priv fn push_file_cands(
         let ns = fi.name_start[iu].to_u64()
         let nl = fi.name_len[iu].to_u64()
         let boost = lookup_boost(boosts, "file", nv[ns..ns + nl], path_buf.view_of(), mut id_scratch)
-        id_scratch.clear()
-        id_scratch.push_str("file:")
-        id_scratch.push_str(pstr)
-        let id_s = (try id_scratch.to_str()).ok() ?? ""
-        insert_ui_row(mut out, UiRow {
-            kind: if fi.is_dir[iu] != 0u8 { 3u8 } else { 2u8 },
-            name: std.text.from_utf8_lossy(nv[ns..ns + nl]),
-            target: pstr,
-            id: id_s,
-            score: (if letters_only { below_word_matches(c.score) } else { c.score }) + boost,
-            entry_idx: 0xFFFFFFFFFFFFFFFFu64,
-            mtime: c.mtime,
-        }, limit)
+        insert_file_row(mut out, if fi.is_dir[iu] != 0u8 { 3u8 } else { 2u8 }, nv[ns..ns + nl], pstr, (if letters_only { below_word_matches(c.score) } else { c.score }) + boost, c.mtime, limit, false)
         ci += 1
     }
 }
@@ -1540,17 +1516,8 @@ pub fn query_file_index(
                 if (try std.sys.Fs.exists(pstr)).ok() ?? false {
                     let boost = boosts.map.lookup(k) ?? 0
                     let leaf = leaf_name_of_path(pstr)
-                    let name_s = std.text.from_utf8_lossy(leaf)
                     let fkind = resolve_frecency_file_kind(fi, recent_fi, pstr, mut path_buf)
-                    insert_ui_row(mut out, UiRow {
-                        kind: fkind,
-                        name: name_s,
-                        target: pstr,
-                        id: k.clone(),
-                        score: 1000000000000 + boost,
-                        entry_idx: 0xFFFFFFFFFFFFFFFFu64,
-                        mtime: 0u64,
-                    }, limit)
+                    insert_file_row(mut out, fkind, leaf, pstr, 1000000000000 + boost, 0u64, limit, false)
                 }
             }
             ki += 1
@@ -1567,20 +1534,7 @@ pub fn query_file_index(
                     let pstr = std.text.from_utf8_lossy(path_buf.view_of())
                     let ns = fi.name_start[i].to_u64()
                     let nl = fi.name_len[i].to_u64()
-                    let name_s = std.text.from_utf8_lossy(nv[ns..ns + nl])
-                    id_scratch.clear()
-                    id_scratch.push_str("file:")
-                    id_scratch.push_str(pstr)
-                    let id_s = (try id_scratch.to_str()).ok() ?? ""
-                    insert_ui_row(mut out, UiRow {
-                        kind: if fi.is_dir[i] != 0u8 { 3u8 } else { 2u8 },
-                        name: name_s,
-                        target: pstr,
-                        id: id_s,
-                        score: 10 - fi.depth[i].to_i64(),
-                        entry_idx: 0xFFFFFFFFFFFFFFFFu64,
-                        mtime: 0u64,
-                    }, limit)
+                    insert_file_row(mut out, if fi.is_dir[i] != 0u8 { 3u8 } else { 2u8 }, nv[ns..ns + nl], pstr, 10 - fi.depth[i].to_i64(), 0u64, limit, false)
                 }
                 i += 1
             }
@@ -1666,15 +1620,7 @@ pub fn query_file_index(
                         if ok_d && ((try std.sys.Fs.exists(pstr)).ok() ?? false) {
                             let boost = boosts.map.lookup(k) ?? 0
                             let fkind = resolve_frecency_file_kind(fi, recent_fi, pstr, mut path_buf)
-                            insert_ui_row(mut out, UiRow {
-                                kind: fkind,
-                                name: std.text.from_utf8_lossy(leaf),
-                                target: pstr,
-                                id: k.clone(),
-                                score: l_sc + d_sc + boost,
-                                entry_idx: 0xFFFFFFFFFFFFFFFFu64,
-                                mtime: 0u64,
-                            }, limit)
+                            insert_file_row(mut out, fkind, leaf, pstr, l_sc + d_sc + boost, 0u64, limit, false)
                         }
                     }
                 }
@@ -1725,15 +1671,7 @@ pub fn query_file_index(
                             if (try std.sys.Fs.exists(pstr)).ok() ?? false {
                                 let boost = boosts.map.lookup(k) ?? 0
                                 let fkind = resolve_frecency_file_kind(fi, recent_fi, pstr, mut path_buf)
-                                insert_ui_row(mut out, UiRow {
-                                    kind: fkind,
-                                    name: std.text.from_utf8_lossy(leaf),
-                                    target: pstr,
-                                    id: k.clone(),
-                                    score: base_sc + boost,
-                                    entry_idx: 0xFFFFFFFFFFFFFFFFu64,
-                                    mtime: 0u64,
-                                }, limit)
+                                insert_file_row(mut out, fkind, leaf, pstr, base_sc + boost, 0u64, limit, false)
                             }
                         }
                     }
@@ -1846,19 +1784,7 @@ pub fn query_path_dir(
                 continue
             }
         }
-        id_scratch.clear()
-        id_scratch.push_str("file:")
-        id_scratch.push_str(full)
-        let id_s = (try id_scratch.to_str()).ok() ?? ""
-        insert_row_ordered(mut out, UiRow {
-            kind: if is_d { 3u8 } else { 2u8 },
-            name: item.name.clone(),
-            target: full,
-            id: id_s,
-            score: sc,
-            entry_idx: 0xFFFFFFFFFFFFFFFFu64,
-            mtime: 0u64,
-        }, limit, true)
+        insert_file_row(mut out, if is_d { 3u8 } else { 2u8 }, item.name, full, sc, 0u64, limit, true)
         found += 1u64
         i += 1
     }
