@@ -62,7 +62,18 @@ priv fn command_only_reads(command: str) -> bool {
     false
 }
 
+priv fn signs_in(command: str) -> bool {
+    if command_only_reads(command) { return false }
+    let words = terminal_words(command)
+    for i in 1u64..words.len() {
+        if !words[i - 1u64].is_empty() && one_of(words[i], " login signin sign-in ") { return true }
+    }
+    let line = " ${std.text.join(words, " ")} "
+    line.contains(" gh auth refresh ") || line.contains(" gcloud init ")
+}
+
 priv fn command_needs_terminal(command: str) -> bool {
+    if signs_in(command) { return true }
     let words = terminal_words(command)
     let leads = true
     for w in words {
@@ -152,6 +163,10 @@ priv fn away_row(name: str, app: Vec<str>, icon: str, host: str, command: str) -
 priv fn command_rows(command: str, news: str, every: bool) -> Vec<cartridge.Row> {
     let out = Vec.new<cartridge.Row>()
     let apps = news_of(news, "app")
+    if apps.is_empty() && signs_in(command) {
+        out.push(cartridge.Row { name: "${command} needs a terminal window", detail: "Claret found no terminal app to open it in", icon: "terminal", keys: "Return to copy the command", does: .Copy(command.clone()) })
+        return out
+    }
     let away = command_needs_terminal(command) && !apps.is_empty()
     if !away {
         out.push(cartridge.Row { name: "Run ${command}", detail: "In your home folder", icon: "terminal", keys: "Return to run", does: .PageOnce("\t\t${command}") })
@@ -194,7 +209,8 @@ pub fn answer(question: cartridge.Question) -> cartridge.Answer {
     if command.is_empty() || (!forced && !is_installed(words[0], question.news)) { return answer }
     let clear = forced || clearly_command(command)
     let rows = Vec.new<cartridge.Row>()
-    if !command_only_reads(command) || !(forced || reads_like_a_command(words)) {
+    let stuck = signs_in(command) && news_of(question.news, "app").is_empty()
+    if !stuck && (!command_only_reads(command) || !(forced || reads_like_a_command(words))) {
         rows.push(cartridge.Row { name: "Run ${command}", detail: "Asks before it runs", icon: "terminal", keys: "Return to check before it runs", does: .Confirm(command.clone()) })
     } else {
         rows = command_rows(command, question.news, clear)

@@ -19,6 +19,15 @@ static void put(NSString *path, NSString *text, int mode) {
     chmod(path.fileSystemRepresentation, (mode_t)mode);
 }
 
+static NSString *ending(NSString *command) {
+    g_shown = nil;
+    terminal_run(command);
+    for (int i = 0; i < 200 && (g_shown == nil || g_page_busy); i++) {
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    }
+    return g_shown;
+}
+
 int main(void) {
     @autoreleasepool {
         NSString *home = @(getenv("HOME")), *tools = [home stringByAppendingPathComponent:@"tools"];
@@ -35,6 +44,10 @@ int main(void) {
         NSString *marked = terminal_marked(@[ @"claretsignin", @"make", @"Rake" ], @"Make\nrake\ndinner\n");
         check([marked isEqualToString:@"claretsignin\t\nmake\nRake\n"], "only a name that is no ordinary word is marked");
         check([terminal_marked(@[ @"claretsignin" ], nil) isEqualToString:@"claretsignin\n"], "without a list of words nothing is marked");
+        check([ending(@"echo first; sleep 6; echo late; exit 4") isEqualToString:@"first\nlate\n\nFailed with exit status 4."], "a failure after more than five seconds shows its status and output");
+        setenv("SHELL", "/bin/echo", 1);
+        check([ending(terminal_line(0, @"echo why; false # note")) isEqualToString:@"why\n-l\n"], "in Rex a shell takes over after a command fails, so its tab stays");
+        check([terminal_line(1, @"x") isEqualToString:@"x\n"] && [terminal_line(2, @"x") isEqualToString:@"x"], "Ghostty and Terminal get the command typed into a shell");
     }
     return g_failed != 0;
 }

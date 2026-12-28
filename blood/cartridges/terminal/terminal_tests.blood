@@ -146,6 +146,22 @@ test "commands that need a real terminal open in one" {
     assert terminal_said(terminal_asked("vim x", "vim\n").first[0].does) == "once:\t\tvim x"
 }
 
+test "commands that sign in open in a terminal window, never on the page" {
+    for c in ["aws sso login", "aws sso login --profile x", "gh auth login", "gh auth refresh", "gh auth refresh -s repo", "gcloud auth login", "gcloud auth application-default login", "gcloud init", "az login", "npm login", "vercel login", "docker login example.com", "op signin", "x sign-in", "cd x && npm login", "FOO=1 aws sso login"] {
+        assert signs_in(c) && command_needs_terminal(c)
+        let asked = terminal_asked(c, terminal_news()).first
+        assert terminal_said(asked[0].does) == "run:Rex\t\t${c}"
+        for row in asked { assert terminal_said(row.does).starts_with("run:") }
+        for got in [terminal_asked(c, "aws\n").first, terminal_answer("$ ${c}", "aws\n").first] {
+            assert got.len() == 1u64 && got[0].other is .None
+            assert got[0].does is .Copy(text) && text == c
+        }
+    }
+    for c in ["git log", "echo login", "echo sign-in", "grep -r login src", "gh auth status", "gcloud info", "npm run login-page", "npm run x --login", "ls; git log"] {
+        assert !signs_in(c) && !command_needs_terminal(c)
+    }
+}
+
 test "only commands known to read run on one Return" {
     for c in ["ls", "ls -la ~/Desktop", "pwd", "echo hello", "cat -n a.txt", "tail -f x.log", "head -5 x", "du -hsd1 .", "ps aux", "sort -u x", "sort --reverse x", "grep -rn todo src", "grep --include=a.c -r x .",
               "git status", "git status -sb", "git log --oneline -5", "git log --since=2.days HEAD~3", "git diff --cached --stat", "git show HEAD~1", "git stash list", "git branch", "git branch -a", "git branch --show-current", "git remote -v",

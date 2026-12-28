@@ -417,8 +417,12 @@ static int32_t terminal_off(void) {
     return 0;
 }
 
+static NSString *terminal_line(size_t app, NSString *command) {
+    return app == 0 ? [command stringByAppendingString:@"\nexec \"$SHELL\" -l"] : app == 1 ? [command stringByAppendingString:@"\n"] : command;
+}
+
 static OSStatus terminal_order(size_t app, NSString *host, NSString *command, AEDesc *reply) {
-    NSData *what = [app == 1 ? [command stringByAppendingString:@"\n"] : command dataUsingEncoding:NSUTF16LittleEndianStringEncoding];
+    NSData *what = [terminal_line(app, command) dataUsingEncoding:NSUTF16LittleEndianStringEncoding];
     NSData *where = [host.length > 0 ? host : NSHomeDirectory() dataUsingEncoding:NSUTF16LittleEndianStringEncoding];
     Size a = (Size)what.length, b = (Size)where.length;
     if (app == 0) {
