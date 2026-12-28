@@ -55,7 +55,11 @@ int32_t bc_ui_cartridge_start(const uint8_t *id_ptr, size_t id_len, const uint8_
         NSString *id = bc_text(id_ptr, id_len);
         for (uint32_t i = 0; i < g_cartridge_count; i++) {
             if ([id isEqualToString:@(g_cartridges[i].name)]) {
-                return g_cartridges[i].start(bc_text(request_ptr, request_len));
+                NSString *request = bc_text(request_ptr, request_len);
+                if ([request isEqualToString:@"launch"] && !g_cartridges[i].at_launch) {
+                    return 0;
+                }
+                return g_cartridges[i].start(request);
             }
         }
         return 0;

@@ -1,0 +1,31 @@
+namespace claret
+
+priv fn mark_row(news: str) -> CartridgeRow {
+    if news == "no" {
+        return CartridgeRow { name: "Let Claret see the screen", detail: "Turn on Claret under Screen & System Audio Recording, then reopen it", icon: "lock", keys: "Return to open System Settings", target: "open:x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" }
+    }
+    CartridgeRow {
+        name: "Mark Up the Screen",
+        detail: if news == "old" { "Needs macOS 15.2 or later" } else if news == "busy" { "Circle or point at something, then paste it" } else { "Circle or point at something, then paste it  ·  ⌃⌥M" },
+        icon: "pencil.tip.crop.circle",
+        keys: "Return to start drawing",
+        target: "run:mark:draw",
+    }
+}
+
+pub fn mark_cartridge(mut deck: Deck) {
+    if !cartridge_is_on(mut deck, "mark", "Mark Up the Screen", "Type mark, or press ⌃⌥M") {
+        return
+    }
+    let q = lower_ascii_str(deck.query.trim())
+    for word in ["mark up", "markup", "circle", "annotate", "screenshot"] {
+        if q == "mark" || q == word {
+            deck.first.push(mark_row(cartridge_news(deck, "mark")))
+            return
+        }
+        if q.len() >= 3u64 && word.starts_with(q) {
+            deck.last.push(mark_row(cartridge_news(deck, "mark")))
+            return
+        }
+    }
+}

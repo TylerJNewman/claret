@@ -10,6 +10,10 @@ typedef struct {
     NSString *(*words)(NSDictionary *event);
 } ask_tool_t;
 
+static NSArray<NSString *> *ask_list(NSString *joined) {
+    return [joined componentsSeparatedByString:@"|"];
+}
+
 static NSString *ask_text(id value) {
     return [value isKindOfClass:NSString.class] ? value : nil;
 }
@@ -20,7 +24,7 @@ static NSDictionary *ask_part(NSDictionary *event, NSString *key) {
 }
 
 static NSArray<NSString *> *ask_codex_arguments(void) {
-    return @[ @"exec", @"--ephemeral", @"--ignore-user-config", @"--skip-git-repo-check", @"--sandbox", @"read-only", @"-c", @"model_reasoning_effort=\"low\"", @"--json", @"-" ];
+    return ask_list(@"exec|--ephemeral|--ignore-user-config|--skip-git-repo-check|--sandbox|read-only|-c|model_reasoning_effort=\"low\"|--json|-");
 }
 
 static NSString *ask_codex_words(NSDictionary *event) {
@@ -29,7 +33,7 @@ static NSString *ask_codex_words(NSDictionary *event) {
 }
 
 static NSArray<NSString *> *ask_claude_arguments(void) {
-    return @[ @"-p", @"--safe-mode", @"--tools", @"", @"--strict-mcp-config", @"--no-session-persistence", @"--output-format", @"stream-json", @"--include-partial-messages", @"--verbose", @"--model", @"sonnet" ];
+    return ask_list(@"-p|--safe-mode|--tools||--strict-mcp-config|--no-session-persistence|--output-format|stream-json|--include-partial-messages|--verbose|--model|sonnet");
 }
 
 static NSString *ask_claude_words(NSDictionary *event) {
@@ -47,10 +51,10 @@ static uint64_t g_ask_run = 0;
 static NSArray<NSString *> *ask_folders(void) {
     NSString *home = NSHomeDirectory();
     NSMutableArray<NSString *> *out = [NSMutableArray array];
-    for (NSString *f in @[ @".local/bin", @"Library/pnpm/bin", @"Library/pnpm", @".bun/bin", @".volta/bin", @".npm-global/bin" ]) {
+    for (NSString *f in ask_list(@".local/bin|Library/pnpm/bin|Library/pnpm|.bun/bin|.volta/bin|.npm-global/bin")) {
         [out addObject:[home stringByAppendingPathComponent:f]];
     }
-    [out addObjectsFromArray:@[ @"/opt/homebrew/bin", @"/usr/local/bin", @"/usr/bin", @"/bin" ]];
+    [out addObjectsFromArray:ask_list(@"/opt/homebrew/bin|/usr/local/bin|/usr/bin|/bin")];
     return out;
 }
 
@@ -78,7 +82,7 @@ static int32_t ask_look(void) {
 static NSDictionary<NSString *, NSString *> *ask_environment(void) {
     NSDictionary<NSString *, NSString *> *mine = [NSProcessInfo processInfo].environment;
     NSMutableDictionary<NSString *, NSString *> *env = [NSMutableDictionary dictionary];
-    for (NSString *key in @[ @"USER", @"LOGNAME", @"TMPDIR", @"LANG", @"CODEX_HOME", @"CLAUDE_CONFIG_DIR" ]) {
+    for (NSString *key in ask_list(@"USER|LOGNAME|TMPDIR|LANG|CODEX_HOME|CLAUDE_CONFIG_DIR")) {
         env[key] = mine[key];
     }
     env[@"HOME"] = NSHomeDirectory();

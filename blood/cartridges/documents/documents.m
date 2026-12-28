@@ -75,7 +75,7 @@ static NSString *docs_tool(void) {
 }
 
 static BOOL docs_can_read(const char *name, size_t len) {
-    static const char *const KINDS[] = { ".pdf", ".docx", ".doc", ".docm", ".pptx", ".ppt", ".pptm", ".ppsx", ".xlsx", ".xls", ".xlsm", ".xlsb", ".odt", ".odp", ".ods", ".rtf", ".epub" };
+    static const char KINDS[][6] = { ".pdf", ".docx", ".doc", ".docm", ".pptx", ".ppt", ".pptm", ".ppsx", ".xlsx", ".xls", ".xlsm", ".xlsb", ".odt", ".odp", ".ods", ".rtf", ".epub" };
     if (len < 5 || (name[0] == '~' && name[1] == '$') || name[0] == '.') {
         return NO;
     }
