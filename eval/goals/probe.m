@@ -7,6 +7,7 @@ static OSStatus probe_register_hotkey(UInt32 c, UInt32 m, EventHotKeyID i, Event
     return noErr;
 }
 #import <AppKit/AppKit.h>
+void probe_drop_event(CGEventTapLocation tap, CGEventRef event) { (void)tap; (void)event; }
 #define NSHomeDirectory() (@(getenv("HOME")))
 #define bc_card bc_card_real
 #include "../../blood/mac/bc_panel.m"
