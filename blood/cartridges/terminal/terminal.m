@@ -1,4 +1,5 @@
 #import "mac/bc_cartridge.h"
+#import <crt_externs.h>
 #import <libproc.h>
 #import <poll.h>
 #import <pwd.h>
@@ -41,30 +42,32 @@ static NSString *terminal_shell(void) {
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-static pid_t terminal_spawn(NSArray<NSString *> *arguments, NSString *path, BOOL feed, int *end) {
-    NSMutableDictionary<NSString *, NSString *> *env = [[NSProcessInfo processInfo].environment mutableCopy];
-    env[@"TERM"] = @"dumb";
-    if (path != nil) {
-        env[@"PATH"] = path;
+static pid_t terminal_spawn(const char *shell, const char *flag, const char *script, const char *rest, NSString *path, BOOL feed, int *end) {
+    char *argv[] = { (char *)shell, (char *)flag, (char *)script, (char *)(rest != NULL ? shell : NULL), (char *)rest, NULL };
+    char **from = *_NSGetEnviron();
+    size_t count = 0;
+    while (from[count] != NULL) {
+        count++;
     }
-    if (env[@"LANG"] == nil && env[@"LC_ALL"] == nil) {
-        env[@"LC_CTYPE"] = @"UTF-8";
-    }
-    char *argv[8] = { NULL };
-    for (NSUInteger i = 0; i < arguments.count && i < 7; i++) {
-        argv[i] = (char *)arguments[i].UTF8String;
-    }
-    char **envp = calloc(env.count + 1, sizeof(char *));
+    char **envp = calloc(count + 4, sizeof(char *));
     int fds[2];
     if (envp == NULL || pipe(fds) != 0) {
         free(envp);
         return -1;
     }
-    NSMutableArray<NSString *> *pairs = [NSMutableArray array];
-    for (NSString *key in env) {
-        NSString *pair = [NSString stringWithFormat:@"%@=%@", key, env[key]];
-        envp[pairs.count] = (char *)pair.UTF8String;
-        [pairs addObject:pair];
+    size_t at = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (strncmp(from[i], "TERM=", 5) != 0 && (path == nil || strncmp(from[i], "PATH=", 5) != 0)) {
+            envp[at++] = from[i];
+        }
+    }
+    envp[at++] = "TERM=dumb";
+    if (getenv("LANG") == NULL && getenv("LC_ALL") == NULL && getenv("LC_CTYPE") == NULL) {
+        envp[at++] = "LC_CTYPE=UTF-8";
+    }
+    NSString *paths = [@"PATH=" stringByAppendingString:path ?: @""];
+    if (path != nil) {
+        envp[at] = (char *)paths.UTF8String;
     }
     posix_spawnattr_t attr;
     posix_spawn_file_actions_t files;
@@ -76,8 +79,9 @@ static pid_t terminal_spawn(NSArray<NSString *> *arguments, NSString *path, BOOL
     posix_spawnattr_setsigdefault(&attr, &all);
     posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
     posix_spawn_file_actions_init(&files);
-    fcntl(fds[0], F_SETFD, FD_CLOEXEC);
-    fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+    for (int i = 0; i < 2; i++) {
+        fcntl(fds[i], F_SETFD, FD_CLOEXEC);
+    }
     if (feed) {
         posix_spawn_file_actions_adddup2(&files, fds[0], 0);
     } else {
@@ -103,8 +107,9 @@ static pid_t terminal_spawn(NSArray<NSString *> *arguments, NSString *path, BOOL
 #pragma clang diagnostic pop
 
 static pid_t terminal_guard(pid_t session, int *end) {
-    NSString *script = @"read -r _ && exit; k() { for c in $(/usr/bin/pgrep -P $1); do k $c; done; kill -9 $1; }; k $1; kill -9 -- -$1";
-    pid_t pid = terminal_spawn(@[ @"/bin/sh", @"-c", script, @"/bin/sh", @(session).stringValue ], nil, YES, end);
+    char leader[16];
+    snprintf(leader, sizeof leader, "%d", session);
+    pid_t pid = terminal_spawn("/bin/sh", "-c", "read -r _ && exit; k() { for c in $(/usr/bin/pgrep -P $1); do k $c; done; kill -9 $1; }; k $1; kill -9 -- -$1", leader, nil, YES, end);
     if (pid > 0) {
         fcntl(*end, F_SETNOSIGPIPE, 1);
     }
@@ -134,10 +139,10 @@ static NSString *terminal_text(NSData *held) {
         }
     }
     NSString *text = nil;
-    for (NSUInteger cut = 0; text == nil && cut < 4 && cut <= to - from; cut++) {
-        text = [[NSString alloc] initWithBytes:bytes + from length:to - from - cut encoding:NSUTF8StringEncoding];
+    for (NSUInteger cut = 0; text == nil; cut++) {
+        BOOL whole = cut > 3 || cut > to - from;
+        text = [[NSString alloc] initWithBytes:bytes + from length:to - from - (whole ? 0 : cut) encoding:whole ? NSISOLatin1StringEncoding : NSUTF8StringEncoding];
     }
-    text = text ?: [[NSString alloc] initWithBytes:bytes + from length:to - from encoding:NSISOLatin1StringEncoding] ?: @"";
     text = [text stringByReplacingOccurrencesOfString:@"\x1b\\[[0-9;?]*[A-Za-z]" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, text.length)];
     return from > 0 ? [@"Only the end is shown.\n\n" stringByAppendingString:text] : text;
 }
@@ -222,10 +227,8 @@ static NSString *terminal_ending(NSString *text, terminal_end_t end, int status)
     NSString *said = @"";
     if (end == TERMINAL_LATE) {
         said = @"Stopped after 5 minutes. Open it in a terminal to let it run longer.";
-    } else if (WIFSIGNALED(status)) {
-        said = [NSString stringWithFormat:@"Ended by signal %d.", WTERMSIG(status)];
-    } else if (WEXITSTATUS(status) != 0) {
-        said = [NSString stringWithFormat:@"Failed with exit status %d.", WEXITSTATUS(status)];
+    } else if (status != 0) {
+        said = [NSString stringWithFormat:@"%s %d.", WIFSIGNALED(status) ? "Ended by signal" : "Failed with exit status", WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status)];
     } else if (text.length == 0) {
         said = @"Done. It printed nothing.";
     }
@@ -250,7 +253,7 @@ static int32_t terminal_run(NSString *command) {
                 return;
             }
             int fd = -1, status = 0;
-            pid_t pid = terminal_spawn(@[ terminal_shell(), @"-c", command ], path, NO, &fd);
+            pid_t pid = terminal_spawn(terminal_shell().UTF8String, "-c", command.UTF8String, NULL, path, NO, &fd);
             if (pid < 0) {
                 terminal_put(run, @"That command could not be started.", YES);
                 return;
@@ -265,7 +268,7 @@ static int32_t terminal_run(NSString *command) {
 
 static NSString *terminal_ask_path(void) {
     int fd = -1, status = 0;
-    pid_t pid = terminal_spawn(@[ terminal_shell(), @"-lic", @"echo claret-path; /usr/bin/printenv PATH && echo claret-path" ], nil, NO, &fd);
+    pid_t pid = terminal_spawn(terminal_shell().UTF8String, "-lic", "echo claret-path; /usr/bin/printenv PATH && echo claret-path", NULL, nil, NO, &fd);
     NSMutableData *held = [NSMutableData data];
     if (pid < 0 || terminal_watch(pid, fd, TERMINAL_PATH_SECS, held, 0, &status) == TERMINAL_LATE || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
         return nil;
@@ -276,8 +279,7 @@ static NSString *terminal_ask_path(void) {
 }
 
 static void terminal_find_path(void) {
-    BOOL known = g_terminal_path != nil && g_terminal_tries == 0;
-    if (known || g_terminal_tries >= TERMINAL_TRIES || (g_terminal_tries > 0 && CACurrentMediaTime() < g_terminal_tried + TERMINAL_RETRY_SECS)) {
+    if (g_terminal_path != nil && (g_terminal_tries == 0 || g_terminal_tries >= TERMINAL_TRIES || CACurrentMediaTime() < g_terminal_tried + TERMINAL_RETRY_SECS)) {
         return;
     }
     NSString *found = terminal_ask_path();
@@ -344,8 +346,8 @@ static NSString *terminal_find_hosts(BOOL ask) {
     NSAppleEventDescriptor *ids = terminal_every_host('ID  '), *names = terminal_every_host('pnam');
     for (NSInteger i = 1; i <= ids.numberOfItems && ids.numberOfItems == names.numberOfItems; i++) {
         NSString *name = [names descriptorAtIndex:i].stringValue;
-        if (![name containsString:@"/"] && ![name isEqualToString:@"Local"] && ![name isEqualToString:@"This Mac"]) {
-            [found appendFormat:@"host\t%@\t%@\n", [ids descriptorAtIndex:i].stringValue, name];
+        if (![name containsString:@"/"] && ![@[ @"Local", @"This Mac" ] containsObject:name]) {
+            [found appendFormat:@"%s\t%@\t%@\n", "host", [ids descriptorAtIndex:i].stringValue, name];
         }
     }
     return found;
@@ -356,10 +358,10 @@ static void terminal_tell(void) {
     for (size_t i = 0; i < sizeof(TERMINAL_APPS) / sizeof(TERMINAL_APPS[0]); i++) {
         NSString *path = [[NSWorkspace sharedWorkspace] URLForApplicationWithBundleIdentifier:@(TERMINAL_APPS[i].bundle)].path;
         if (path != nil && (i < 2 || apps.length == 0)) {
-            [apps appendFormat:@"app\t%@\t%@\n", @(TERMINAL_APPS[i].name), path];
+            [apps appendFormat:@"%s\t%@\t%@\n", "app", @(TERMINAL_APPS[i].name), path];
         }
     }
-    bc_cartridge_news("terminal", [@[ apps, g_terminal_hosts, g_terminal_rest, @"\n" ] componentsJoinedByString:@""]);
+    bc_cartridge_news("terminal", [NSString stringWithFormat:@"%@%@%@\n", apps, g_terminal_hosts, g_terminal_rest]);
 }
 
 static void terminal_look(BOOL ask) {
@@ -407,8 +409,7 @@ static OSStatus terminal_order(size_t app, NSString *host, NSString *command, AE
 static int32_t terminal_open(size_t app, NSString *host, NSString *command) {
     uint64_t gen = ++g_launch_gen;
     if (host.length > 0 && app != 0) {
-        bc_fail(gen, @"A saved host only opens in Rex. Nothing was run.");
-        return 0;
+        return -1;
     }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @autoreleasepool {
@@ -429,7 +430,7 @@ static int32_t terminal_open(size_t app, NSString *host, NSString *command) {
             AEGetParamPtr(&reply, keyErrorNumber, typeSInt32, NULL, &refused, sizeof refused, NULL);
             AEDisposeDesc(&reply);
             if (bad != noErr || refused != 0) {
-                bc_fail(gen, [NSString stringWithFormat:bad == errAEEventNotPermitted ? @"To open that in %1$s, allow Claret under Privacy & Security, Automation." : @"%1$s did not open that command.", to->name]);
+                bc_fail(gen, bad == errAEEventNotPermitted ? @"To do that, allow Claret under Privacy & Security, Automation." : [NSString stringWithFormat:@"%s did not open that command.", to->name]);
                 return;
             }
             terminal_send(app, kAEMiscStandards, kAEActivate, kAENoReply, 5, &reply, "");
@@ -451,7 +452,7 @@ static int32_t terminal_start(NSString *request) {
     if (parts.count < 3) {
         return 0;
     }
-    NSString *command = [[parts subarrayWithRange:NSMakeRange(2, parts.count - 2)] componentsJoinedByString:@"\t"];
+    NSString *command = [request substringFromIndex:parts[0].length + parts[1].length + 2];
     for (size_t i = 0; i < sizeof(TERMINAL_APPS) / sizeof(TERMINAL_APPS[0]); i++) {
         if ([parts[0] isEqualToString:@(TERMINAL_APPS[i].name)]) {
             return terminal_open(i, parts[1], command);
