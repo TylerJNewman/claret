@@ -15,6 +15,7 @@ void bc_cartridge_news(const char *name, NSString *news);
 void bc_page_put(NSString *text);
 void bc_cartridge_event(void);
 void bc_cartridge_answer(const char *name, NSString *news);
+NSString *bc_screen_refusal(BOOL allowed);
 BOOL bc_can_paste(void);
 int32_t bc_paste_text(NSString *text);
 
