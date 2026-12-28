@@ -111,13 +111,20 @@ int main(int argc, char **argv) {
         drag(cx - 160, cy, cx - 30, cy);
         CGRect box = CGPathGetPathBoundingBox(g_mark_done);
         check(box.size.height > 15, "a straight drag gets an arrow head");
+        drag(cx - 50, cy + 14, cx - 30, cy);
+        drag(cx - 30, cy, cx - 50, cy - 14);
+        check(CGRectEqualToRect(box, CGPathGetPathBoundingBox(g_mark_done)), "a head drawn by hand on that arrow does not double it");
         key(kVK_Return);
         check(g_mark_panel == nil && copied() != nil, "Return copies at once");
         if (argc > 2) [[check_board() dataForType:NSPasteboardTypePNG] writeToFile:@(argv[2]) atomically:YES];
 
         [check_board() clearContents];
         mark_open(image, screen);
-        circle(cx, cy, 60);
+        mouse(NSEventTypeLeftMouseDown, cx + 60, cy);
+        for (int i = 1; i <= 36; i++) mouse(NSEventTypeLeftMouseDragged, cx + (60 + 5 * sin(i)) * cos(i * M_PI / 20), cy + (54 + 5 * cos(i * 1.7)) * sin(i * M_PI / 20));
+        mouse(NSEventTypeLeftMouseUp, cx, cy);
+        box = CGPathGetPathBoundingBox(g_mark_done);
+        check(fabs(box.size.width - box.size.height) < 0.01 && fabs(CGRectGetMidX(box) - cx) < 5 && box.size.width > 100, "a wobbly, unfinished circle becomes a true circle in the same place");
         key(kVK_Escape);
         run(1.3);
         check(g_mark_panel == nil && copied() == nil, "Esc cancels and leaves the clipboard alone");

@@ -1,4 +1,5 @@
 #import "mac/bc_cartridge.h"
+#import "cartridges/mark/shape.h"
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 
 static const double MARK_PAUSE_SECS = 1.0;
@@ -13,7 +14,8 @@ static MarkPanel *g_mark_panel = nil;
 static CGImageRef g_mark_image = NULL;
 static CGMutablePathRef g_mark_done = NULL;
 static CGMutablePathRef g_mark_stroke = NULL;
-static NSMutableArray<NSValue *> *g_mark_points = nil;
+static NSMutableData *g_mark_points = nil;
+static mark_shape_t g_mark_last;
 static CAShapeLayer *g_mark_edge = nil;
 static CAShapeLayer *g_mark_line = nil;
 static bc_card_t g_mark_card;
@@ -60,6 +62,7 @@ static void mark_close(void) {
     g_mark_edge = nil;
     g_mark_line = nil;
     g_mark_points = nil;
+    g_mark_last = (mark_shape_t){0};
     CGPathRelease(g_mark_done);
     CGPathRelease(g_mark_stroke);
     CGImageRelease(g_mark_image);
@@ -68,34 +71,18 @@ static void mark_close(void) {
     g_mark_image = NULL;
 }
 
-static CGFloat mark_span(CGPoint a, CGPoint b) {
-    return hypot(b.x - a.x, b.y - a.y);
-}
-
-static CGFloat mark_length(NSArray<NSValue *> *points) {
-    CGFloat total = 0.0;
-    for (NSUInteger i = 1; i < points.count; i++) {
-        total += mark_span(points[i - 1].pointValue, points[i].pointValue);
-    }
-    return total;
-}
-
-static void mark_add_head(CGMutablePathRef path, NSArray<NSValue *> *points) {
-    CGPoint tip = points.lastObject.pointValue, back = points.firstObject.pointValue;
-    CGFloat length = mark_length(points);
-    if (mark_span(back, tip) < length * 0.8) {
+static void mark_add_shape(CGMutablePathRef path, mark_shape_t shape) {
+    mark_point_t from = shape.from, bend = shape.bend, to = shape.to;
+    if (shape.kind == MARK_ROUND) {
+        CGPathAddEllipseInRect(path, NULL, CGRectMake(from.x - to.x, from.y - to.y, to.x * 2.0, to.y * 2.0));
         return;
     }
-    for (NSValue *point in points.reverseObjectEnumerator) {
-        if (mark_span(point.pointValue, tip) >= 24.0) {
-            back = point.pointValue;
-            break;
-        }
-    }
-    CGFloat angle = atan2(tip.y - back.y, tip.x - back.x), size = MIN(26.0, MAX(12.0, length * 0.3));
-    CGPathMoveToPoint(path, NULL, tip.x - size * cos(angle - 0.5), tip.y - size * sin(angle - 0.5));
-    CGPathAddLineToPoint(path, NULL, tip.x, tip.y);
-    CGPathAddLineToPoint(path, NULL, tip.x - size * cos(angle + 0.5), tip.y - size * sin(angle + 0.5));
+    double angle = atan2(to.y - bend.y, to.x - bend.x), size = fmin(24.0, mark_span(from, to) * 0.4);
+    CGPathMoveToPoint(path, NULL, from.x, from.y);
+    CGPathAddQuadCurveToPoint(path, NULL, bend.x, bend.y, to.x, to.y);
+    CGPathMoveToPoint(path, NULL, to.x - size * cos(angle - M_PI / 6.0), to.y - size * sin(angle - M_PI / 6.0));
+    CGPathAddLineToPoint(path, NULL, to.x, to.y);
+    CGPathAddLineToPoint(path, NULL, to.x - size * cos(angle + M_PI / 6.0), to.y - size * sin(angle + M_PI / 6.0));
 }
 
 static CGRect mark_crop(CGRect box, CGSize screen) {
@@ -198,15 +185,16 @@ static void mark_show_path(void) {
     CGPathRelease(g_mark_stroke);
     g_mark_stroke = CGPathCreateMutable();
     CGPathMoveToPoint(g_mark_stroke, NULL, at.x, at.y);
-    g_mark_points = [NSMutableArray arrayWithObject:[NSValue valueWithPoint:at]];
+    g_mark_points = [NSMutableData dataWithBytes:&(mark_point_t){at.x, at.y} length:sizeof(mark_point_t)];
 }
 - (void)mouseDragged:(NSEvent *)event {
     if (g_mark_panel != self || g_mark_stroke == NULL) {
         return;
     }
     CGPoint at = event.locationInWindow;
-    CGPathAddLineToPoint(g_mark_stroke, NULL, at.x, at.y);
-    [g_mark_points addObject:[NSValue valueWithPoint:at]];
+    mark_point_t last = ((const mark_point_t *)(g_mark_points.bytes + g_mark_points.length))[-1];
+    CGPathAddQuadCurveToPoint(g_mark_stroke, NULL, last.x, last.y, (last.x + at.x) * 0.5, (last.y + at.y) * 0.5);
+    [g_mark_points appendBytes:&(mark_point_t){at.x, at.y} length:sizeof(mark_point_t)];
     mark_show_path();
 }
 - (void)mouseUp:(NSEvent *)event {
@@ -214,9 +202,15 @@ static void mark_show_path(void) {
     if (g_mark_panel != self || g_mark_stroke == NULL) {
         return;
     }
-    if (mark_length(g_mark_points) >= 12.0) {
-        mark_add_head(g_mark_stroke, g_mark_points);
-        CGPathAddPath(g_mark_done, NULL, g_mark_stroke);
+    const mark_point_t *points = g_mark_points.bytes;
+    size_t n = g_mark_points.length / sizeof(mark_point_t);
+    if (mark_length(points, n) >= 12.0 && !mark_is_head(points, n, g_mark_last)) {
+        g_mark_last = mark_shape(points, n);
+        if (g_mark_last.kind == MARK_ROUGH) {
+            CGPathAddPath(g_mark_done, NULL, g_mark_stroke);
+        } else {
+            mark_add_shape(g_mark_done, g_mark_last);
+        }
     }
     CGPathRelease(g_mark_stroke);
     g_mark_stroke = NULL;
