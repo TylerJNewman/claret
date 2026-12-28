@@ -208,6 +208,14 @@ static IMP silence(SEL name) {
 }
 static void unsilence(SEL name, IMP before) { method_setImplementation(class_getInstanceMethod(RecordWatcher.class, name), before); }
 
+static BOOL was_running(SCStream *stream) {
+    __block int answer = -1;
+    [stream stopCaptureWithCompletionHandler:^(NSError *error) { answer = error == nil; }];
+    until(^{ return (BOOL)(answer >= 0); }, 5);
+    printf("stopping it again: %s\n", answer < 0 ? "no answer" : answer ? "it was still running" : "it had already stopped");
+    return answer != 0;
+}
+
 static void cut_off(NSWindow *w, NSPoint o, NSSize size) {
     SEL finish = @selector(recordingOutputDidFinishRecording:), begin = @selector(recordingOutputDidStartRecording:);
     enum { TOLD, NEVER_TOLD, BROKEN, GONE, WAYS };
@@ -258,8 +266,7 @@ static void cut_off(NSWindow *w, NSPoint o, NSSize size) {
     BOOL ended = idle();
     unsilence(begin, real);
     run(1.0);
-    BOOL capturing = [stream respondsToSelector:NSSelectorFromString(@"isCapturing")] && [[stream valueForKey:@"capturing"] boolValue];
-    check(stream != nil && ended && tidy() && !capturing, "a recording that never reports starting is given up, and capture stops");
+    check(stream != nil && ended && tidy() && !was_running(stream), "a recording that never reports starting is given up, and capture stops");
 
     g_record_state = RECORD_STARTING;
     g_record_watcher = [[RecordWatcher alloc] init];
@@ -275,10 +282,6 @@ static void cut_off(NSWindow *w, NSPoint o, NSSize size) {
     run(0.6);
     record_begin();
     check(again && idle() && [g_said hasPrefix:@"Copied"] && tidy(), "the next recording works after all of that");
-}
-
-static BOOL is_capturing(SCStream *stream) {
-    return [stream respondsToSelector:NSSelectorFromString(@"isCapturing")] && [[stream valueForKey:@"capturing"] boolValue];
 }
 
 static void safety(NSWindow *w, NSPoint o, NSSize size) {
@@ -312,7 +315,7 @@ static void safety(NSWindow *w, NSPoint o, NSSize size) {
     run(1.1);
     NSUInteger had = folders().count;
     Method start = class_getInstanceMethod(NSClassFromString(@"SCStream"), @selector(startCaptureWithCompletionHandler:));
-    __block BOOL late = NO, live = NO;
+    __block BOOL late = NO;
     __block SCStream *stream = nil;
     __block IMP real = NULL;
     real = method_setImplementation(start, imp_implementationWithBlock(^(SCStream *self, void (^done)(NSError *)) {
@@ -320,7 +323,6 @@ static void safety(NSWindow *w, NSPoint o, NSSize size) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
             ((void (*)(id, SEL, id))real)(self, @selector(startCaptureWithCompletionHandler:), ^(NSError *error) {
                 late = error == nil;
-                live = is_capturing(self);
                 done(error);
             });
         });
@@ -332,10 +334,19 @@ static void safety(NSWindow *w, NSPoint o, NSSize size) {
     until(^{ return late; }, 6);
     run(1.5);
     method_setImplementation(start, real);
-    printf("late start: began %d, was capturing %d, still capturing %d\n", late, live, is_capturing(stream));
-    check(gave_up && late && !is_capturing(stream) && folders().count == had, "a capture that starts after Claret gave up is stopped at once");
+    check(gave_up && late && !was_running(stream) && folders().count == had, "a capture that starts after Claret gave up is stopped at once");
     g_wait_secs = 10.0;
 
+    run(1.1);
+    record_begin();
+    drag(o.x, o.y, o.x + size.width, o.y + size.height);
+    going();
+    run(0.5);
+    SCStream *running = g_record_stream;
+    BOOL first = was_running(running), second = was_running(running);
+    check(first && !second && idle(), "this check can tell a running capture from a stopped one");
+
+    run(1.1);
     record_begin();
     drag(o.x, o.y, o.x + size.width, o.y + size.height);
     BOOL waiting = g_record_time.window.isVisible && [g_record_time.label.stringValue isEqualToString:@"Starting"];
