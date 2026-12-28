@@ -146,14 +146,13 @@ pub fn answer(question: cartridge.Question) -> cartridge.Answer
 | `.Pick(file)` | Asks for an app or folder, by calling `answer` with `picking` on |
 | `.Run(request)` | Closes Claret and sends the request to your native code |
 | `.Page(request)` | Opens a page of text that your native code fills |
-| `.PageOnce(request)` | The same, but what was typed is not brought back when Claret opens again. Use it for something that should not happen twice by accident |
 | `.Confirm(text)` | Asks first, by calling `answer` with `confirming` set to the text. The rows you put in `first` are the ways to say yes |
 
-`Run`, `Page`, `PageOnce`, `Pick` and `Confirm` always go to your own cartridge.
+`Run`, `Page`, `Pick` and `Confirm` always go to your own cartridge.
 
 A row can also have an `other`, such as `other: .Some(.Run("there"))`. It is what `Cmd+Return` does. Say so in `keys`.
 
-While `confirming`, Claret shows the whole name of the first row, however long it is, so put everything that will happen in it. Only `Return` and `Cmd+Return` answer, not a click, and not in the first 0.4 seconds. Typing closes the question, and so does `Esc`. News that arrives does not change it.
+While `confirming`, Claret itself shows the whole text of the `Confirm` above your rows, so put everything that will happen in it. A text with more than 600 characters, a line break or a hidden control character is refused, never cut: Claret says so and runs nothing. Above 300 bytes, only your first 4 rows are shown. Only `Return` and `Cmd+Return` answer, not a click, and not in the first 0.4 seconds. Typing closes the question, and so does `Esc`. News that arrives does not change it. Once it is answered, what was typed is not brought back when Claret opens again, so nothing runs twice by accident.
 
 `blood/cartridge.blood` has all of this, and four helpers: `lower`, `words_after`, `last_part` and `most_rows`, the number of rows Claret can show. `cartridge.typed(query, news)` makes a question for tests.
 

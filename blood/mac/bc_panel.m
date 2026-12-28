@@ -1284,7 +1284,7 @@ static void bc_layout_footer(void) {
         CGFloat ow = bc_label_width(g_opens_label);
         g_opens_label.frame = bc_label_frame(g_opens_label, right - ow, midY, ow);
     }
-    g_hint_label.stringValue = bc_is_opening() ? @"Type “help” for tips" : g_note;
+    g_hint_label.stringValue = bc_is_opening() ? @"Type “help” for tips" : (g_mode_flags & BC_MODE_CAREFUL) != 0u ? @"" : g_note;
     CGFloat hw = bc_label_width(g_hint_label);
     g_hint_label.frame = footer
         ? bc_label_frame(g_hint_label, BC_EDGE, midY, hw)
@@ -2852,10 +2852,10 @@ static void bc_refresh_row_icons(void) {
 }
 
 static CGFloat bc_whole_height(void) {
-    if ((g_mode_flags & BC_MODE_CAREFUL) == 0u || g_result_count == 0 || bc_label_width(g_row_views[0].titleLabel) < (g_panel_w - 2 * BC_EDGE - BC_TEXT_X) * 0.6) {
+    if ((g_mode_flags & BC_MODE_CAREFUL) == 0u) {
         return 0.0;
     }
-    g_whole.stringValue = g_result_names[0];
+    g_whole.stringValue = g_note;
     return ceil([g_whole.cell cellSizeForBounds:NSMakeRect(0, 0, g_panel_w - 2 * BC_EDGE, CGFLOAT_MAX)].height) + 10.0;
 }
 

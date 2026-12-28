@@ -11,18 +11,26 @@ priv fn zap_row(name: str, keys: str, move does: cartridge.Does, move other: Opt
 pub fn answer(question: cartridge.Question) -> cartridge.Answer {
     let answer = cartridge.nothing()
     let news = if question.news.is_empty() { "early" } else { question.news.clone() }
+    if question.confirming.starts_with("🩸") {
+        for i in 0u64..8u64 { answer.first.push(zap_row("Way ${i}", "Return to do it", .Run("way ${i}"), .None)) }
+        return answer
+    }
     if !question.confirming.is_empty() {
         let text = question.confirming.clone()
         answer.title = "Do this?"
-        answer.first.push(zap_row("Do ${text}", "Return to do it  ·  ⌘Return for the other  ·  Esc to go back", .PageOnce("did ${news} ${text}"), .Some(.Run("other ${news} ${text}"))))
+        answer.first.push(zap_row("Do ${text}", "Return to do it  ·  ⌘Return for the other  ·  Esc to go back", .Page("did ${news} ${text}"), .Some(.Run("other ${news} ${text}"))))
         answer.first.push(zap_row("Do ${text} there", "Return to do it there  ·  Esc to go back", .Run("there ${news} ${text}"), .None))
         return answer
     }
     let ask = cartridge.words_after(question.query, "zap")
-    let once = cartridge.words_after(question.query, "zaponce")
     let page = cartridge.words_after(question.query, "zappage")
     if !ask.is_empty() { answer.first.push(zap_row("Ask ${ask}", "Return to check first", .Confirm(ask.clone()), .None)) }
-    if !once.is_empty() { answer.first.push(zap_row("Once ${once}", "Return to open", .PageOnce("once ${once}"), .None)) }
+    let fill = cartridge.words_after(question.query, "zapfill")
+    if !fill.is_empty() {
+        let text = if fill == "lines" { "one\ntwo" } else { "" }
+        for _ in 0u64..(if fill == "most" { 600u64 } else if fill == "over" { 601u64 } else { 0u64 }) { text.push("🩸") }
+        answer.first.push(zap_row("Fill ${fill}", "Return to check first", .Confirm(text), .None))
+    }
     if !page.is_empty() { answer.first.push(zap_row("Page ${page}", "Return to open  ·  ⌘Return for the other page", .Page("page ${page}"), .Some(.Page("second ${page}")))) }
     answer
 }

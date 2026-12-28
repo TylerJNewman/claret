@@ -71,7 +71,6 @@ priv fn target_of(id: str, does: cartridge.Does) -> str {
         .Pick(file) => "pick:${id}:${file}",
         .Run(request) => "run:${id}:${request}",
         .Page(request) => "page:${id}:${request}",
-        .PageOnce(request) => "once:${id}:${request}",
         .Confirm(text) => "sure:${id}:${text}",
     }
 }
@@ -129,6 +128,7 @@ pub fn pick_rows(mut deck: Deck, id: str, asks: bool, picked: str, query: str, n
     let question = picking_question(asks, picked, query, now, found)
     let answer = answer_of(mut deck, id, mut question)
     add_ui_rows(id, answer.first, mut rows)
+    if asks && picked.len() > 300u64 { rows.truncate(4u64) }
     answer.title.clone()
 }
 
@@ -252,7 +252,7 @@ pub fn cartridge_action_of(target: str) -> Option<ItemAction> {
         let split = target.find_from("\t", 5u64) ?? 0u64
         return if split == 0u64 { .None } else { .Some(ItemAction.OpenWithApp { app: target[5u64..split].clone(), path: target[split + 1u64..target.len()].clone() }) }
     }
-    let page = target.starts_with("page:") || target.starts_with("once:")
+    let page = target.starts_with("page:")
     let asks = target.starts_with("sure:")
     let pick = asks || target.starts_with("pick:")
     if !page && !pick && !target.starts_with("run:") {

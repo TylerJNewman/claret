@@ -748,7 +748,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     let title = pick_rows(mut deck, id, asks, file, query, state.cur_ts, found, mut rows)
                     send_asks(mut deck)
                     MacUI.set_title(title)
-                    MacUI.set_note("", 0u32, 0u32)
+                    MacUI.set_note(if asks { file } else { "" }, 0u32, 0u32)
                     push_ui_rows(rows, recent_apps, false, mode_flag_actions() | (if asks { mode_flag_careful() } else { 0u32 }))
                 }
                 LauncherEffect.RenderQuestionAgain => {

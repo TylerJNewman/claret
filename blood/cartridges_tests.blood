@@ -196,25 +196,24 @@ priv fn does_anything(effects: Vec<LauncherEffect>) -> bool {
     false
 }
 
-test "what a page that opens once was asked is not brought back, and what did not run is" {
-    let st = demo_state()
+test "what was typed is not brought back once a question was answered, and is otherwise" {
     let none = Vec.new<UiRow>()
-    for target in ["once:demo:y", "page:demo:y", "run:demo:y"] {
-        for back in [true, false] {
-            let _ = step_launcher(mut st, LauncherEvent.Hidden { reason: DismissReason.Escape, now_ts: 1001u64 }, none)
-            let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
-            let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "typed" }, none)
-            let does: cartridge.Does = if target == "once:demo:y" { .PageOnce("y") } else if target == "page:demo:y" { .Page("y") } else { .Run("y") }
-            let rows: Vec<UiRow> = [test_row("a", move does)]
-            assert rows[0].target == target
-            let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
-            if back { let _ = step_launcher(mut st, LauncherEvent.Back, none) }
-            let _ = step_launcher(mut st, LauncherEvent.Hidden { reason: DismissReason.Blur, now_ts: 1003u64 }, none)
-            let did = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1004u64, cfg_stamp: 100u64 }, none)
-            if did[0] is LauncherEffect.SyncQuery { query, .. } {
-                assert query == (if target == "page:demo:y" { "typed" } else { "" })
-            } else {
-                assert false
+    for asks in [true, false] {
+        for answered in [true, false] {
+            for back in [true, false] {
+                let st = demo_state()
+                let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+                let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "typed" }, none)
+                if asks { let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, [test_row("a", .Confirm("rm x"))]) }
+                if answered { let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, [test_row("a", .Page("y"))]) }
+                if back { let _ = step_launcher(mut st, LauncherEvent.Back, none) }
+                let _ = step_launcher(mut st, LauncherEvent.Hidden { reason: DismissReason.Blur, now_ts: 1003u64 }, none)
+                let did = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1004u64, cfg_stamp: 100u64 }, none)
+                if did[0] is LauncherEffect.SyncQuery { query, .. } {
+                    assert query == (if asks && answered { "" } else { "typed" })
+                } else {
+                    assert false
+                }
             }
         }
     }
@@ -246,7 +245,7 @@ test "a file row's other thing is done too, and the panel stays when it has more
     assert row_with_other(.Copy("a"), .File("/h/a.pdf")).other == "open:/h/a.pdf"
     assert other_caps_of("") == 0u32
     assert other_caps_of("run:demo:x") == cap_revealable()
-    for other in ["page:demo:x", "once:demo:x", "sure:demo:x", "pick:demo:x", "query:x"] {
+    for other in ["page:demo:x", "sure:demo:x", "pick:demo:x", "query:x"] {
         assert other_caps_of(other) == cap_revealable() | cap_other_stays()
     }
 }
@@ -263,7 +262,7 @@ test "a row that asks first needs a second Return" {
     assert !does_anything(asked)
     assert asked[1] is LauncherEffect.RenderPick { id: "demo", file: "rm x:y", query: "" }
     assert st.mode is PanelMode.PickingFor { asks: true, .. }
-    let shown: Vec<UiRow> = [test_row("a", .PageOnce("rm x:y"))]
+    let shown: Vec<UiRow> = [test_row("a", .Page("rm x:y"))]
     let ran = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, shown)
     assert ran[1] is LauncherEffect.StartPage { .. }
 }
@@ -297,7 +296,7 @@ test "any edit closes the question, and news does not change it" {
 }
 
 test "nothing runs once a cartridge is off, however it is asked for" {
-    let rows: Vec<UiRow> = [row_with_other(.PageOnce("rm x"), .Run("there rm x")), test_row("b", .Run("host rm x"))]
+    let rows: Vec<UiRow> = [row_with_other(.Page("rm x"), .Run("there rm x")), test_row("b", .Run("host rm x"))]
     let first: Vec<UiRow> = [test_row("c", .Confirm("rm x"))]
     let none = Vec.new<UiRow>()
     for on in [true, false] {
@@ -314,7 +313,7 @@ test "nothing runs once a cartridge is off, however it is asked for" {
 }
 
 priv fn asked_rows(news: str) -> Vec<UiRow> {
-    let rows: Vec<UiRow> = [row_with_other(.PageOnce("page ${news}"), .Run("run ${news}")), test_row("b", .Run("second ${news}"))]
+    let rows: Vec<UiRow> = [row_with_other(.Page("page ${news}"), .Run("run ${news}")), test_row("b", .Run("second ${news}"))]
     rows
 }
 
@@ -328,7 +327,7 @@ test "late news can't change what the second Return runs" {
         for e in step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, shown) {
             if e is LauncherEffect.RenderPick { .. } { shown = asked_rows(news) }
         }
-        assert shown[0].target == "once:demo:page early"
+        assert shown[0].target == "page:demo:page early"
         news = "late"
         for ev in [LauncherEvent.CartridgeNews { page: "" }, LauncherEvent.QueryChanged { raw: "" }, LauncherEvent.CartridgeNews { page: "" }] {
             for e in step_launcher(mut st, ev, shown) {
@@ -342,5 +341,52 @@ test "late news can't change what the second Return runs" {
             if e is LauncherEffect.ExecuteAction { action: ItemAction.RunCartridge { request, .. }, .. } { sent = request.clone() }
         }
         assert sent == (if way == 0u64 { "page early" } else if way == 1u64 { "run early" } else { "second early" })
+    }
+}
+
+test "a drop-in's run and page rows reach it, and a built-in that is off is still refused" {
+    let none = Vec.new<UiRow>()
+    for own in [true, false] {
+        for page in [true, false] {
+            let st = demo_state()
+            st.cfg.cartridges.clear()
+            let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+            let id = if own { "+count" } else { "count" }
+            let rows: Vec<UiRow> = [test_place(4u8, "a", if page { "page:${id}:px" } else { "run:${id}:rx" })]
+            let did = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
+            assert does_anything(did) == own
+            for e in did {
+                if e is LauncherEffect.StartPage { id, request, .. } { assert id == "+count" && request == "px" }
+                if e is LauncherEffect.ExecuteAction { action: ItemAction.RunCartridge { id, request }, .. } { assert id == "+count" && request == "rx" }
+            }
+        }
+    }
+}
+
+test "a text that can't be shown in full is refused, never cut" {
+    let none = Vec.new<UiRow>()
+    let most = ""
+    for _ in 0u64..600u64 { most.push("界") }
+    let refused = ["${most}x", "rm x\nls", "rm x\u{0}", "rm\tx", "rm x\u{7f}", "rm x\u{85}ls", "rm \u{202e}x", "rm x\u{2028}ls", "rm \u{2066}x", "\n"]
+    for text in refused {
+        for second in [true, false] {
+            let st = demo_state()
+            let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+            let rows: Vec<UiRow> = [if second { row_with_other(.Copy("x"), .Confirm(text.clone())) } else { test_row("a", .Confirm(text.clone())) }]
+            let did = if second { step_launcher(mut st, LauncherEvent.RowSecondary { op: SecondaryOp.Reveal, row_index: 0u64, now_ts: 1002u64 }, rows) } else { step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows) }
+            assert !does_anything(did) && st.mode is PanelMode.Visible { query: "" }
+            let said = ""
+            for e in did {
+                assert !(e is LauncherEffect.RenderPick { .. })
+                if e is LauncherEffect.ShowFailure { message } { said = message.clone() }
+            }
+            assert said.ends_with("Nothing was run.") && said.contains("too long") == (text.len() > 600u64)
+        }
+    }
+    for text in [most, "rm x", "écho “ünï” 🩸 👩\u{200d}👧"] {
+        let st = demo_state()
+        let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+        let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, [test_row("a", .Confirm(text.clone()))])
+        assert st.mode is PanelMode.PickingFor { file, asks: true, .. } && file == text
     }
 }

@@ -61,7 +61,6 @@ pub struct LauncherState {
     last_recent_ts: u64,
     cur_ts: u64,
     scroll: u64,
-    ran: str,
 }
 
 pub enum LauncherEvent {
@@ -587,7 +586,6 @@ pub fn make_launcher_state(home: str, move cfg: Config, walk_sig: u64, cfg_stamp
         last_recent_ts: 0u64,
         cur_ts: now_ts,
         scroll: 0u64,
-        ran: "",
     }
 }
 
@@ -667,11 +665,6 @@ priv fn active_query_of(mode: PanelMode) -> str {
     }
 }
 
-priv fn query_to_keep(state: LauncherState) -> str {
-    let q = active_query_of(state.mode)
-    if q == state.ran { "" } else { q }
-}
-
 priv fn acted_row_of(mode: PanelMode) -> Option<UiRow> {
     match mode {
         PanelMode.Actions { row, .. } => .Some(clone_ui_row(row)),
@@ -723,14 +716,37 @@ priv fn cartridge_in(act: ItemAction) -> Option<str> {
     }
 }
 
+priv fn why_not_ask(text: str) -> str {
+    let letters: u64 = 0u64
+    for i in 0u64..text.len() {
+        let b = text.byte(i)
+        if b < 32u8 || b == 127u8 || (b == 0xC2u8 && text.byte(i + 1u64) < 0xA0u8) || (b == 0xE2u8 && "\u{200e}\u{200f}\u{2028}\u{2029}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}".contains(text[i..i + 3u64])) {
+            return "That has line breaks or hidden characters. Nothing was run."
+        }
+        if b & 0xC0u8 != 0x80u8 { letters += 1u64 }
+    }
+    if letters > 600u64 { "That is too long to show in full. Nothing was run." } else { "" }
+}
+
+priv fn refuse(mut state: LauncherState, why: str, mut out: Vec<LauncherEffect>) {
+    go_to_query(mut state, "", false, mut out)
+    out.push(LauncherEffect.ShowFailure { message: why.clone() })
+    out.push(LauncherEffect.PresentPanel)
+}
+
 priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out: Vec<LauncherEffect>) {
     let cur_q = active_query_of(state.mode)
     if row_action_of(row.kind, row.target) is .Some(act) {
-        if cartridge_in(act) is .Some(id) && !vec_contains_str(state.cfg.cartridges, id) {
-            go_to_query(mut state, "", false, mut out)
-            out.push(LauncherEffect.ShowFailure { message: "That cartridge is off. Nothing was run." })
-            out.push(LauncherEffect.PresentPanel)
+        if cartridge_in(act) is .Some(id) && !id.starts_with("+") && !vec_contains_str(state.cfg.cartridges, id) {
+            refuse(mut state, "That cartridge is off. Nothing was run.", mut out)
             return
+        }
+        if act is ItemAction.PickFor { file, asks: true, .. } {
+            let why = why_not_ask(file)
+            if !why.is_empty() {
+                refuse(mut state, why, mut out)
+                return
+            }
         }
         match act {
             ItemAction.EnterFileSearch => go_to_query(mut state, "> ", false, mut out),
@@ -754,8 +770,7 @@ priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out:
                 out.push(LauncherEffect.RenderDeck)
             }
             ItemAction.OpenPage { id, request } => {
-                state.ran = if row.target.starts_with("once:") { cur_q.clone() } else { "" }
-                state.mode = PanelMode.Page { query: cur_q, text: "" }
+                state.mode = PanelMode.Page { query: if state.mode is PanelMode.PickingFor { asks: true, .. } { "" } else { cur_q }, text: "" }
                 out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
                 out.push(LauncherEffect.StartPage { id: id.clone(), request: request.clone(), title: row.name.clone() })
                 out.push(LauncherEffect.ShowPage { text: "" })
@@ -856,7 +871,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                     }
                 }
                 _ => {
-                    active_q = query_to_keep(state)
+                    active_q = active_query_of(state.mode)
                 }
             }
             state.mode = PanelMode.Visible { query: active_q.clone() }
@@ -900,7 +915,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                     state.mode = PanelMode.Hidden { resume_query: "", dismissed_at: 0u64 }
                 }
             } else if keep {
-                state.mode = PanelMode.Hidden { resume_query: query_to_keep(state), dismissed_at: now_ts }
+                state.mode = PanelMode.Hidden { resume_query: active_query_of(state.mode), dismissed_at: now_ts }
             } else {
                 state.mode = PanelMode.Hidden { resume_query: "", dismissed_at: 0u64 }
                 out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
@@ -914,7 +929,6 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                 out.push(LauncherEffect.RenderPick { id: id.clone(), file: file.clone(), query: raw.clone() })
                 state.mode = PanelMode.PickingFor { query: query.clone(), id: id.clone(), file: file.clone(), typed: raw.clone(), asks: false }
             } else {
-                if raw != state.ran { state.ran = "" }
                 state.mode = PanelMode.Visible { query: raw.clone() }
                 state.scroll = 0u64
                 out.push(LauncherEffect.RenderQuery { query: raw.clone() })

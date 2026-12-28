@@ -60,6 +60,7 @@ def jobs(c, home, cmd, shots):
 
     s = question()
     shot("question")
+    res["whole: the text being confirmed is shown, not a row's name"] = s["whole"] == "this" and s["whole_fits"]
     res["ask: one Return only asks"] = asking(s) and names(s) == ["Do this", "Do this there"] and did() == []
     c.key("return")
     time.sleep(0.4)
@@ -116,7 +117,7 @@ def jobs(c, home, cmd, shots):
     long = "a long line that has to be read to its very end " * 8 + "END"
     s = question(long)
     shot("whole")
-    res["whole: a long question is shown to its end"] = s["whole"] == f"Do {long}" and s["whole_fits"]
+    res["whole: a long question is shown to its end"] = s["whole"] == long.strip() and s["whole_fits"] and s["on_screen"]
     c.key("esc")
     res["whole: it is gone from other lists"] = c.do("type", text="zap this")["whole"] == ""
 
@@ -130,21 +131,17 @@ def jobs(c, home, cmd, shots):
         res[f"news: {name} does what was shown, not what came later"] = did() == [f"{want} early this"]
     c.do("news", name="zap", text="early")
 
-    ask("zaponce this")
-    c.key("return")
-    time.sleep(0.4)
-    res["once: what was typed does not come back"] = did() == ["once this"] and reopened() == ""
-    ask("zaponce this")
-    c.key("return")
-    c.key("esc")
-    res["once: nor after Esc"] = reopened() == ""
     ask("zappage this")
     c.key("return")
-    res["once: another page's does"] = reopened() == "zappage this"
+    res["back: what opened a page is brought back"] = reopened() == "zappage this"
     question()
     c.key("return")
     time.sleep(0.4)
-    res["once: nor what was confirmed"] = reopened() == ""
+    res["back: what was confirmed is not"] = reopened() == ""
+    question()
+    c.key("return")
+    c.key("esc")
+    res["back: nor after Esc"] = reopened() == ""
 
     ask("zappage this")
     s = c.key("return", cmd)
@@ -160,6 +157,26 @@ def jobs(c, home, cmd, shots):
     return res
 
 
+def filled(c, home, shots):
+    res = {}
+    for what in ("most", "over", "lines"):
+        c.fresh()
+        c.do("type", text=f"zapfill {what}")
+        s = c.key("return")
+        if shots:
+            c.do("shot", path=str((shots / f"fill-{what}.png").resolve()))
+        if what == "most":
+            res["limit: the longest text is shown to its end, with the panel fully on the screen"] = s["whole"] == "🩸" * 600 and s["whole_fits"] and s["on_screen"]
+            res["limit: a long text leaves room for four rows"] = names(s) == [f"Way {i}" for i in range(4)]
+        else:
+            time.sleep(0.6)
+            c.key("return")
+            time.sleep(0.4)
+            want = "too long" if what == "over" else "line breaks"
+            res[f"limit: {want}: it says so, asks nothing and runs nothing"] = s["whole"] == "" and any(want in t for t in s["text"]) and not (home / "did").exists()
+    return res
+
+
 def main():
     shots = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     if shots:
@@ -172,6 +189,12 @@ def main():
         c = probe.Claret(tmp / "copy/probe.dylib", home, CONFIG)
         try:
             res = jobs(c, home, probe.CMD, shots)
+        finally:
+            c.close()
+        (home / "did").unlink(missing_ok=True)
+        c = probe.Claret(tmp / "copy/probe.dylib", home, CONFIG + "width\t480\n")
+        try:
+            res |= filled(c, home, shots)
         finally:
             c.close()
     finally:

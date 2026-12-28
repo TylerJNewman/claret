@@ -48,7 +48,6 @@ pub enum Does {
     Pick(str),
     Run(str),
     Page(str),
-    PageOnce(str),
     Confirm(str),
 }
 
