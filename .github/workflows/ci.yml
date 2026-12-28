@@ -91,6 +91,9 @@ jobs:
       - name: Check asking Claude and Codex
         run: bash eval/cartridges/ask_check.sh
 
+      - name: Check finding and running commands
+        run: bash eval/cartridges/terminal_check.sh
+
       - name: Check marking up the screen
         run: |
           bash eval/cartridges/screen_access_check.sh

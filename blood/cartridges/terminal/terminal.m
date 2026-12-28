@@ -33,6 +33,7 @@ static int g_terminal_tries = 0;
 static double g_terminal_tried = 0.0;
 static NSString *g_terminal_hosts = @"";
 static NSString *g_terminal_rest = @"";
+static NSString *g_terminal_names = nil;
 static dispatch_queue_t g_terminal_queue, g_terminal_hosts_queue;
 
 static NSString *terminal_shell(void) {
@@ -306,6 +307,25 @@ static void terminal_add_commands(NSMutableOrderedSet<NSString *> *names) {
     }
 }
 
+static NSString *terminal_marked(NSArray<NSString *> *names, NSString *dictionary) {
+    NSMutableSet<NSString *> *ours = [NSMutableSet set], *ordinary = [NSMutableSet set];
+    for (NSString *name in names) {
+        [ours addObject:name.lowercaseString];
+    }
+    [dictionary enumerateLinesUsingBlock:^(NSString *line, BOOL *stop) {
+        (void)stop;
+        NSString *word = line.lowercaseString;
+        if ([ours containsObject:word]) {
+            [ordinary addObject:word];
+        }
+    }];
+    NSMutableString *out = [NSMutableString string];
+    for (NSString *name in names) {
+        [out appendFormat:@"%@%s\n", name, dictionary.length == 0 || [ordinary containsObject:name.lowercaseString] ? "" : "\t"];
+    }
+    return out;
+}
+
 static OSStatus terminal_send(size_t app, AEEventClass kind, AEEventID id, AESendMode mode, long secs, AEDesc *reply, const char *shape, ...) {
     AppleEvent event = { typeNull, NULL };
     const char *to = TERMINAL_APPS[app].bundle;
@@ -369,7 +389,11 @@ static void terminal_look(BOOL ask) {
         terminal_find_path();
         NSMutableOrderedSet<NSString *> *names = [NSMutableOrderedSet orderedSet];
         terminal_add_commands(names);
-        g_terminal_rest = [names.array componentsJoinedByString:@"\n"];
+        NSString *all = [names.array componentsJoinedByString:@"\n"];
+        if (![all isEqualToString:g_terminal_names]) {
+            g_terminal_names = all;
+            g_terminal_rest = terminal_marked(names.array, [NSString stringWithContentsOfFile:@"/usr/share/dict/words" encoding:NSUTF8StringEncoding error:NULL]);
+        }
         terminal_tell();
     });
     dispatch_async(g_terminal_hosts_queue, ^{

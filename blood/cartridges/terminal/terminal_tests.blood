@@ -40,10 +40,10 @@ priv fn terminal_names(rows: Vec<cartridge.Row>) -> str {
 
 test "a command is offered only when its first word is exactly one that is installed" {
     let deck = terminal_answer("git status", terminal_news())
-    assert deck.first.is_empty()
-    assert terminal_names(deck.last) == "Run git status"
-    assert terminal_said(deck.last[0].does) == "once:\t\tgit status"
-    assert terminal_other(deck.last[0]) == "run:Rex\t\tgit status"
+    assert deck.last.is_empty()
+    assert terminal_names(deck.first) == "Run git status"
+    assert terminal_said(deck.first[0].does) == "once:\t\tgit status"
+    assert terminal_other(deck.first[0]) == "run:Rex\t\tgit status"
     for q in ["gti status", "gi", "gitt", "Git status", "GIT", "", " ", "one", "app", "host", "devbox", "notes", "$", "$ ", "$5 + 3", "$62.50 + 18%"] {
         let none = terminal_answer(q, terminal_news())
         assert none.first.is_empty()
@@ -61,6 +61,23 @@ test "words that could mean something else stay under the other results" {
         assert terminal_answer(q, terminal_news()).last.is_empty()
         assert terminal_answer(q, terminal_news()).first[0].name == "Run ${q}"
     }
+}
+
+test "a command that can't be ordinary words comes first" {
+    let news = "app\tRex\t/A/Rex.app\naws\t\nnpm\t\ncargo\nmake\nopen\nsplit\ntee\nfind\nsay\ngit\nzed\t\nterraform\t\n\n"
+    for q in ["aws sso login", "npm run dev", "cargo build", "git status", "terraform plan", "$ make dinner"] {
+        let got = terminal_answer(q, news)
+        assert got.last.is_empty() && !got.first.is_empty()
+    }
+    for q in ["make dinner", "open house", "split bill", "tee time", "find invoice", "say hello", "cargo pants", "aws", "npm", "git", "zed", "cargo"] {
+        let got = terminal_answer(q, news)
+        assert got.first.is_empty() && got.last.len() == 1u64
+    }
+    assert terminal_target("npm run dev", news) == "sure:npm run dev"
+    for q in ["aw sso login", "AWS sso login", "aws\t"] {
+        assert terminal_answer(q, "aws\t\n").first.is_empty()
+    }
+    assert terminal_answer("aws sso login", "zed\naws\n\n").first.is_empty()
 }
 
 test "a leading dollar sign puts the command first, with every place it can run" {
@@ -95,7 +112,7 @@ test "text with hidden control keys is never offered" {
 
 test "accents, other alphabets and emoji are kept" {
     for q in ["é ñ ü", "日本語 한국어 Привет", "🩸 👩\u{200d}👧 ❤\u{fe0f}\u{200d}🔥", "→ … “x”"] {
-        assert terminal_answer("ls ${q}", terminal_news()).last[0].name == "Run ls ${q}"
+        assert terminal_answer("ls ${q}", terminal_news()).first[0].name == "Run ls ${q}"
     }
 }
 

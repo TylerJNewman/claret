@@ -68,6 +68,7 @@ python3 eval/run_eval_v2.py --variant check --passes 2 --no-report --flow-dir /t
 ruby -c Casks/claret.rb
 bash eval/cartridges/check_removable.sh
 bash eval/cartridges/ask_check.sh
+bash eval/cartridges/terminal_check.sh
 bash eval/cartridges/mark_check.sh
 bash eval/cartridges/record_check.sh
 bash eval/cartridges/record_check.sh --full
