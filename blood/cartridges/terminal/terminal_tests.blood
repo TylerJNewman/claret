@@ -162,6 +162,24 @@ test "commands that sign in open in a terminal window, never on the page" {
     }
 }
 
+test "a plain sign-in opens in a terminal app on one Return, and nowhere else" {
+    let news = "app\tRex\t/A/Rex.app\nhost\th1\tdevbox\naws\t\ngh\t\ngcloud\t\naz\t\nnpm\t\nvercel\t\n"
+    for c in ["aws sso login", "gh auth login", "gcloud auth login", "az login", "npm login", "vercel login"] {
+        let got = terminal_answer(c, "${news}\n")
+        assert got.last.is_empty() && got.first.len() == 1u64 && got.first[0].other is .None
+        assert terminal_said(got.first[0].does) == "run:Rex\t\t${c}"
+        for row in terminal_answer("$ ${c}", "${news}\n").first { assert terminal_said(row.does).starts_with("run:Rex\t") }
+        let alone = terminal_answer(c, "aws\t\ngh\t\ngcloud\t\naz\t\nnpm\t\nvercel\t\n\naws\t\n").first
+        assert alone.is_empty() || (alone.len() == 1u64 && alone[0].does is .Copy(_))
+        for more in ["${c} --profile x", "${c} x", "${c};", "${c} && ls", "${c} > x", "sudo ${c}", "x ${c}"] {
+            assert terminal_target("$ ${more}", "${news}\n") == "sure:${more}"
+        }
+    }
+    for c in ["npm  login", "gh auth refresh", "gcloud init", "aws login", "npm logout"] {
+        assert terminal_target("$ ${c}", "${news}\n") == "sure:${c}"
+    }
+}
+
 test "only commands known to read run on one Return" {
     for c in ["ls", "ls -la ~/Desktop", "pwd", "echo hello", "cat -n a.txt", "tail -f x.log", "head -5 x", "du -hsd1 .", "ps aux", "sort -u x", "sort --reverse x", "grep -rn todo src", "grep --include=a.c -r x .",
               "git status", "git status -sb", "git log --oneline -5", "git log --since=2.days HEAD~3", "git diff --cached --stat", "git show HEAD~1", "git stash list", "git branch", "git branch -a", "git branch --show-current", "git remote -v",

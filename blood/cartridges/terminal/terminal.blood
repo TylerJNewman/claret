@@ -72,6 +72,13 @@ priv fn signs_in(command: str) -> bool {
     line.contains(" gh auth refresh ") || line.contains(" gcloud init ")
 }
 
+priv fn only_signs_in(command: str) -> bool {
+    for known in "aws sso login,gh auth login,gcloud auth login,az login,npm login,vercel login".split(",") {
+        if command == known { return true }
+    }
+    false
+}
+
 priv fn command_needs_terminal(command: str) -> bool {
     if signs_in(command) { return true }
     let words = terminal_words(command)
@@ -210,7 +217,7 @@ pub fn answer(question: cartridge.Question) -> cartridge.Answer {
     let clear = forced || clearly_command(command)
     let rows = Vec.new<cartridge.Row>()
     let stuck = signs_in(command) && news_of(question.news, "app").is_empty()
-    if !stuck && (!command_only_reads(command) || !(forced || reads_like_a_command(words))) {
+    if !stuck && !only_signs_in(command) && (!command_only_reads(command) || !(forced || reads_like_a_command(words))) {
         rows.push(cartridge.Row { name: "Run ${command}", detail: "Asks before it runs", icon: "terminal", keys: "Return to check before it runs", does: .Confirm(command.clone()) })
     } else {
         rows = command_rows(command, question.news, clear)
