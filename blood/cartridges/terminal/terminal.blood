@@ -29,45 +29,38 @@ priv fn one_of(word: str, list: str) -> bool {
     !word.is_empty() && list.contains(" ${word} ")
 }
 
-priv fn risky_pairs() -> str {
-    "git reset --hard,git clean ,git restore ,git rm ,git push -f,git push -uf,git push --force,git push -d,git push --delete,git push --mirror,git push +,git push :,git branch -D,git stash drop,git stash clear,git switch -f,git switch --discard,git switch -C,docker prune ,terraform destroy ,kubectl delete ,gh delete "
+priv fn read_only_commands() -> str {
+    "ls|1AaBCcdFfGgHhiklmnOopqRrSsTtuvWwx|color;pwd|LP|;whoami|!|;echo|n|;date|!u|;cat|benstuv|;head|cnq|;tail|cFfnqr|;wc|clmw|;du|acdghkmsx|;df|ghHiklm|;which|as|;file|bhiL|;ps|AaCcefjlMmopruwx|;uptime|!|;uname|!amnprsv|;id|Ggnpru|;sort|bdfghkMnrstuV|ignore-case numeric-sort reverse unique;grep|ABCcEeFGHhIiLlmnoqRrsvwx|color count exclude exclude-dir ignore-case include line-number recursive;git status|bsuv|branch ignored long porcelain short show-stash;git log,git show,git diff,git stash list|binpsuw|abbrev-commit all author branches cached date decorate follow format graph grep max-count merges name-only name-status no-merges numstat oneline patch pretty reverse shortstat since staged stat until;git blame|eLw|;git branch|!arv|all remotes show-current;git remote|!v|;docker ps,docker images|aflnqs|all filter format no-trunc quiet;kubectl get|Anolw|all-namespaces namespace output selector show-labels watch;npm ls,npm list,npm outdated|g|depth global;brew list,brew info|1|cask formula versions;gh pr list,gh pr view,gh pr status,gh pr checks,gh issue list,gh issue view,gh run list,gh run view|AaclLRs|author comments label limit repo state"
 }
 
-priv fn writes_over(command: str) -> bool {
-    let i: u64 = 0u64
-    while i < command.len() {
-        let run = i
-        while run < command.len() && command.byte(run) == 62u8 { run += 1u64 }
-        if run == i + 1u64 {
-            let to = command[run..command.len()].trim()
-            let amp = to.len() > 1u64 && to.byte(0u64) == 38u8 && (to.byte(1u64) == 45u8 || (to.byte(1u64) >= 48u8 && to.byte(1u64) <= 57u8))
-            let after = if to.len() > 9u64 { to.byte(9u64) } else { 32u8 }
-            let nowhere = to.starts_with("/dev/null") && (starts_command(after) || after == 32u8 || after == 41u8)
-            if !amp && !nowhere { return true }
+priv fn known_word(word: str, letters: str, names: str) -> bool {
+    if word.starts_with("--") {
+        let end = word.find("=") ?? word.len()
+        return one_of(word[2u64..end].clone(), " ${names} ")
+    }
+    if !word.starts_with("-") || word == "-" { return word.is_empty() || !letters.starts_with("!") }
+    for i in 1u64..word.len() {
+        let b = word.byte(i)
+        if !(b >= 48u8 && b <= 57u8) && (b == 33u8 || !letters.contains(word[i..i + 1u64])) { return false }
+    }
+    true
+}
+
+pub fn command_only_reads(command: str) -> bool {
+    for i in 0u64..command.len() {
+        let b = command.byte(i)
+        if b < 128u8 && !is_alnum_ascii(b) && !" -_./,:=@%+~".contains(command[i..i + 1u64]) { return false }
+    }
+    for line in read_only_commands().split(";") {
+        let p = line.split("|")
+        for name in p[0].split(",") {
+            if command != name && !command.starts_with("${name} ") { continue }
+            let rest = command[name.len()..command.len()].clone()
+            for w in rest.split(" ") {
+                if !known_word(w, p[1], p[2]) { return false }
+            }
+            return true
         }
-        i = if run > i { run } else { i + 1u64 }
-    }
-    false
-}
-
-pub fn command_can_destroy(command: str) -> bool {
-    let words = terminal_words(std.text.join(command.split("/"), " "))
-    let line = " ${std.text.join(words, " ")} "
-    if line.contains("ſ") || line.contains("K") { return true }
-    let low = lower_ascii_str(line)
-    let fetches = low.contains(" curl ") || low.contains(" wget ")
-    let edits = low.contains(" sed ") || low.contains(" perl ") || low.contains(" ruby ")
-    for w in low.split(" ") {
-        if one_of(w, " rm rmdir unlink srm sudo doas su dd fdisk diskutil shutdown reboot halt kill killall pkill shred truncate mv cp tee -delete --delete --in-place ") { return true }
-        if fetches && (w.starts_with("python") || one_of(w, " sh bash zsh dash ksh fish node bun deno perl ruby php osascript source eval ")) { return true }
-        if edits && w.starts_with("-") && !w.starts_with("--") && w.contains("i") { return true }
-    }
-    if low.contains(" mkfs") || low.contains(" newfs") || low.contains(" --in-place=") || writes_over(command) { return true }
-    if low.contains(" git ") && line.contains(" checkout ") && !line.contains(" checkout -b ") { return true }
-    for rule in risky_pairs().split(",") {
-        let at = rule.find(" ") ?? 0u64
-        let then = rule.find_from(" ", at + 1u64) ?? 0u64
-        if low.contains(" ${rule[0u64..at]} ") && line.contains(" ${rule[at + 1u64..then]} ") && line.contains(rule[then..rule.len()]) { return true }
     }
     false
 }
@@ -100,13 +93,11 @@ priv fn clearly_command(command: str) -> bool {
     false
 }
 
-priv fn runs_at_once(words: Vec<str>) -> bool {
-    if one_of(words[0], " git gh npm npx pnpm docker kubectl ls pwd whoami echo python3 ") { return true }
-    if words.len() > 1u64 && words[0] == "brew" && one_of(words[1], " install uninstall upgrade update info search outdated doctor services ") { return true }
+priv fn reads_like_a_command(words: Vec<str>) -> bool {
+    if one_of(words[0], " git gh npm docker kubectl brew ls pwd whoami echo du df ps wc uname uptime ") { return true }
     for i in 1u64..words.len() {
         let w = words[i]
-        if w.starts_with("/") || w.starts_with("~/") || w.starts_with("./") || w.starts_with("../") { return true }
-        if w.len() > 1u64 && w.byte(0u64) == 45u8 && (w.byte(1u64) == 45u8 || is_upper_ascii(w.byte(1u64)) || is_lower_ascii(w.byte(1u64))) { return true }
+        if w.starts_with("/") || w.starts_with("~/") || w.starts_with("./") || w.starts_with("../") || (w.len() > 1u64 && w.starts_with("-")) { return true }
     }
     false
 }
@@ -180,10 +171,9 @@ pub fn terminal_cartridge(mut deck: Deck) {
     if !cartridge_is_on(mut deck, "terminal", "Terminal", "Type a command, or $ to see every way to run it") { return }
     let news = cartridge_news(deck, "terminal")
     if deck.picking {
-        deck.title = if command_can_destroy(deck.file) { "This can delete or change things for good" } else { "Run this as a command?" }
+        deck.title = "Run this command?"
         deck.careful = true
         deck.first = command_rows(deck.file, news, true)
-        if command_can_destroy(deck.file) { deck.first[0].icon = "exclamationmark.triangle" }
         return
     }
     let text = deck.query.trim().clone()
@@ -194,10 +184,9 @@ pub fn terminal_cartridge(mut deck: Deck) {
     let words = command.split(" ")
     if command.is_empty() || (!forced && !news.contains("\n${words[0]}\n")) { return }
     let clear = forced || clearly_command(command)
-    let risky = command_can_destroy(command)
     let rows = Vec.new<CartridgeRow>()
-    if risky || !(forced || runs_at_once(words)) {
-        rows.push(CartridgeRow { name: "Run ${command}", detail: "Asks before it runs", icon: if risky { "exclamationmark.triangle" } else { "terminal" }, keys: "Return to check before it runs", target: "pick:terminal:${command}" })
+    if !command_only_reads(command) || !(forced || reads_like_a_command(words)) {
+        rows.push(CartridgeRow { name: "Run ${command}", detail: "Asks before it runs", icon: "terminal", keys: "Return to check before it runs", target: "pick:terminal:${command}" })
     } else {
         rows = command_rows(command, news, clear)
     }

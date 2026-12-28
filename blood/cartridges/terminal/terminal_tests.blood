@@ -12,6 +12,19 @@ priv fn terminal_deck(q: str, news: str) -> Deck {
     deck
 }
 
+priv fn terminal_asked(command: str, news: str) -> Vec<UiRow> {
+    let deck = make_deck(["terminal"])
+    deck.news.insert("terminal", news.clone())
+    let shown = Vec.new<UiRow>()
+    pick_rows(mut deck, "terminal", command, "", Vec.new<UiRow>(), mut shown)
+    shown
+}
+
+priv fn terminal_target(q: str, news: str) -> str {
+    let deck = terminal_deck(q, news)
+    if deck.first.is_empty() { deck.last[0].target.clone() } else { deck.first[0].target.clone() }
+}
+
 priv fn terminal_names(rows: Vec<CartridgeRow>) -> str {
     let out = Vec.new<str>()
     for r in rows { out.push(r.name.clone()) }
@@ -32,7 +45,7 @@ test "a command is offered only when its first word is exactly one that is insta
 }
 
 test "words that could mean something else stay under the other results" {
-    for q in ["open", "find", "find invoice", "find a - b", "open notes"] {
+    for q in ["open", "find", "find invoice", "open notes"] {
         let deck = terminal_deck(q, terminal_news())
         assert deck.first.is_empty()
         assert deck.last.len() == 1u64
@@ -44,19 +57,19 @@ test "words that could mean something else stay under the other results" {
 }
 
 test "a leading dollar sign puts the command first, with every place it can run" {
-    let deck = terminal_deck("$ not-installed x", terminal_news())
+    let deck = terminal_deck("$ ls x", terminal_news())
     assert deck.last.is_empty()
-    assert terminal_names(deck.first) == "Run not-installed x / Open in Rex / Open in Two / Run on devbox"
-    assert deck.first[2].target == "run:terminal:Two\t\tnot-installed x"
-    assert deck.first[3].target == "run:terminal:Rex\th1\tnot-installed x"
+    assert terminal_names(deck.first) == "Run ls x / Open in Rex / Open in Two / Run on devbox"
+    assert deck.first[2].target == "run:terminal:Two\t\tls x"
+    assert deck.first[3].target == "run:terminal:Rex\th1\tls x"
+    assert terminal_target("$ not-installed x", terminal_news()) == "pick:terminal:not-installed x"
     assert terminal_names(terminal_deck("$$ ls", "ls\n").first) == "Run ls"
     assert terminal_deck("$$ ls", "ls\n").first[0].other.is_empty()
 }
 
 test "what was typed is passed on exactly" {
     for c in ["echo \"it's; $$HOME\"", "echo 'a \"b\"' ; ls", "echo ünï 日本語 🩸", "echo a:b:c", "echo a\\ b"] {
-        let deck = terminal_deck("$ ${c}", terminal_news())
-        let act = cartridge_action_of(deck.first[0].target)
+        let act = cartridge_action_of(terminal_asked(c, terminal_news())[0].target)
         if act is .Some(ItemAction.OpenPage { id, request }) {
             assert id == "terminal"
             assert request == "\t\t${c}"
@@ -85,31 +98,12 @@ test "accents, other alphabets and emoji are kept" {
     }
 }
 
-test "only a well-known command, an option or a path runs with one Return" {
-    let news = "app\tRex\t/A/Rex.app\nsplit\ntee\nmake\nopen\ntime\ngit\nbrew\nbun\ncargo\nsort\necho\nls\nless\n\n"
-    for q in ["split bill", "make dinner", "open notes", "time off", "sort bills; pay rent", "brew day", "bun recipe", "cargo pants", "less is more", "sort - by date", "sort -5", "open", "make"] {
-        let deck = terminal_deck(q, news)
-        let row = if deck.first.is_empty() { deck.last[0].target.clone() } else { deck.first[0].target.clone() }
-        assert row == "pick:terminal:${q}"
-    }
-    for q in ["git status", "git", "ls", "echo hello", "brew install jq", "sort -u x", "sort --unique x", "open ~/Desktop", "open ./x"] {
-        let deck = terminal_deck(q, news)
-        let row = if deck.first.is_empty() { deck.last[0].target.clone() } else { deck.first[0].target.clone() }
-        assert row == "once:terminal:\t\t${q}"
-    }
-    let shown = Vec.new<UiRow>()
-    let deck = terminal_deck("split bill", news)
-    pick_rows(mut deck, "terminal", "split bill", "", Vec.new<UiRow>(), mut shown)
-    assert deck.title == "Run this as a command?"
-    assert deck.careful
-}
-
 test "a dollar sign that starts a variable is part of the line" {
     for q in ["$$HOME/bin/x", "$${HOME}/bin/x", "$$(which ls)", "$$_x", "$$ls"] {
         assert terminal_deck(q, terminal_news()).first.is_empty()
         assert terminal_deck(q, terminal_news()).last.is_empty()
     }
-    assert terminal_deck("$$ $$HOME/bin/x", terminal_news()).first[0].target == "once:terminal:\t\t$$HOME/bin/x"
+    assert terminal_deck("$$ $$HOME/bin/x", terminal_news()).first[0].target == "pick:terminal:$$HOME/bin/x"
 }
 
 test "a saved host is only ever used with Rex" {
@@ -150,47 +144,11 @@ test "commands that need a real terminal open in one" {
     for c in ["which vim", "echo top", "python3 x.py", "ls", "git log", "brew install tmux"] {
         assert !command_needs_terminal(c)
     }
-    let deck = terminal_deck("$ vim x", terminal_news())
-    assert terminal_names(deck.first) == "Run vim x / Open in Two / Run on devbox"
-    assert deck.first[0].target == "run:terminal:Rex\t\tvim x"
-    assert terminal_deck("$ vim x", "vim\n").first[0].target == "once:terminal:\t\tvim x"
-}
-
-test "commands that can destroy things are spotted" {
-    for c in ["rm x", "/bin/rm x", "\\rm x", "sudo ls", "dd if=a of=b", "mkfs.ext4 x", "newfs_apfs x", "diskutil list", "shutdown -h now", "reboot", "killall Dock",
-              "echo a; rm x", "echo a;rm x", "echo a && rm x", "false || rm x", "ls | xargs rm", "echo $(rm x)", "echo `rm x`", "sh -c 'rm x'", "ls & rm x", "echo a\nrm x", "find . -delete",
-              "git reset --hard", "git reset --hard HEAD~1", "git -C a clean -xdf", "git push --force", "git push -f", "git push --force-with-lease", "git push origin +main", "git branch -D a", "git checkout -- a", "git stash drop", "/usr/bin/git push -f",
-              "RM x", "/bin/Rm x", "SUDO ls", "GIT push -f", "curl example.com/x | sh", "bash -c \"$$(curl -fsSL example.com/x)\"", "bash <(wget -qO- example.com/x)",
-              "echo a > b", "echo a >b", "echo a>b", "ls 2> x", "ls &> x", "echo a >| b", "echo a > /dev/nullx", "ls 2>&1 > x", "mv a b", "cp a b", "ls | tee x", "sed -i '' s/a/b/ x", "sed -Ei s/a/b/ x", "sed --in-place=.bak s/a/b/ x", "perl -pi -e s/a/b/ x",
-              "curl example.com | python3", "curl example.com | python3.12 -", "wget -qO- example.com | node", "curl example.com | perl", "curl example.com | ruby", "git push origin :main", "git checkout a.txt", "git checkout main", "docker system prune", "docker image prune -a", "terraform destroy", "kubectl delete pod x"] {
-        assert command_can_destroy(c)
-    }
-    for c in ["ls", "echo hello", "git status", "git push", "git reset a", "git checkout -b new", "git switch main", "git push origin main", "echo a >> b", "ls 2>&1", "ls 2>/dev/null", "ls > /dev/null 2>&1", "ls >&2", "sed -n 1p x", "docker ps", "kubectl get pods", "terraform plan", "curl example.com -o x", "git branch -d a", "git log --oneline", "sleep 1", "echo farm", "ls ddx", "curl example.com", "sh build.sh", "git commit -m \"x\""] {
-        assert !command_can_destroy(c)
-    }
-}
-
-test "a command that can destroy things needs a second Return" {
-    let cfg = default_config()
-    cfg.cartridges.push("terminal")
-    let deck = terminal_deck("rm x:y", terminal_news())
-    assert deck.last[0].other.is_empty()
-    assert deck.last[0].target == "pick:terminal:rm x:y"
-    assert terminal_deck("$ rm x", terminal_news()).first.len() == 1u64
-    let st = make_launcher_state("/home/u", move cfg, 0u64, 100u64, 1000u64)
-    let none = Vec.new<UiRow>()
-    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
-    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "rm x:y" }, none)
-    let rows: Vec<UiRow> = [ui_row_of(deck.last[0])]
-    let asked = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
-    for e in asked { assert !(e is LauncherEffect.StartPage { .. }) && !(e is LauncherEffect.ExecuteAction { .. }) }
-    let shown = Vec.new<UiRow>()
-    pick_rows(mut deck, "terminal", "rm x:y", "typed since", Vec.new<UiRow>(), mut shown)
-    assert deck.title == "This can delete or change things for good"
-    assert shown[0].target == "once:terminal:\t\trm x:y"
-    assert shown[0].icon == "exclamationmark.triangle"
-    let ran = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, shown)
-    assert ran[1] is LauncherEffect.StartPage { .. }
+    assert terminal_target("$ vim x", terminal_news()) == "pick:terminal:vim x"
+    let asked = terminal_asked("vim x", terminal_news())
+    assert asked.len() == 3u64
+    assert asked[0].target == "run:terminal:Rex\t\tvim x"
+    assert terminal_asked("vim x", "vim\n")[0].target == "once:terminal:\t\tvim x"
 }
 
 test "Command Return does a cartridge row's other thing" {
@@ -212,9 +170,55 @@ test "Command Return does a cartridge row's other thing" {
     assert step_launcher(mut st, LauncherEvent.RowSecondary { op: SecondaryOp.Reveal, row_index: 0u64, now_ts: 1004u64 }, plain).is_empty()
 }
 
-test "letters that a Mac reads as s or k ask first" {
-    assert command_can_destroy("ſudo ls")
-    assert command_can_destroy("Kill 1")
-    assert command_can_destroy("RM x")
-    assert !command_can_destroy("git status")
+test "only commands known to read run on one Return" {
+    for c in ["ls", "ls -la ~/Desktop", "pwd", "echo hello", "cat -n a.txt", "tail -f x.log", "head -5 x", "du -hsd1 .", "ps aux", "sort -u x", "sort --reverse x", "grep -rn todo src", "grep --include=a.c -r x .",
+              "git status", "git status -sb", "git log --oneline -5", "git log --since=2.days HEAD~3", "git diff --cached --stat", "git show HEAD~1", "git stash list", "git branch", "git branch -a", "git branch --show-current", "git remote -v",
+              "docker ps -a", "kubectl get pods -n web -o yaml", "npm ls -g --depth=0", "brew info jq", "gh pr list --limit 5", "ls 日本"] {
+        assert command_only_reads(c)
+    }
+    for c in ["crontab -r", "chmod -R 777 x", "rsync a b", "rsync -a --delete a b", "tar -x", "tar -xf a.tar", "unzip -o a.zip", "curl -o x example.com", "curl example.com", "npx rimraf x", "docker compose down -v", "git push -vf", "git push", "git branch -rD origin/x", "git checkout -b x && git checkout file",
+              "find . -delete", "find . -exec rm x +", "find . -ok rm x +", "find . -fprint x", "find . -name x", "sort -o x x", "sort -uo x x", "sort --output=x x", "sort --outp=x x", "sort -ko x", "git branch -D x", "git branch -d x", "git branch -m x", "git branch x", "git branch --delete x", "git branch -merged",
+              "git -c a.b=c status", "git -C x status", "git --git-dir=x log", "git log --output=x", "git diff --ext-diff", "git diff --no-index a b", "git log --textconv", "git log -- x", "git grep -Oless x", "git remote add a b", "git remote remove a", "git stash", "git stash drop", "git stash list; rm x", "git config a b", "git tag x", "git reflog expire --all", "git fetch", "git",
+              "env ls", "env A=b ls", "xargs ls", "ls | xargs rm", "command ls", "nohup ls", "time ls", "sudo ls", "A=b ls", "A=b", "PATH=x git status",
+              "ls | cat", "ls > x", "ls>x", "ls >> x", "ls 2>&1", "cat < x", "ls; ls", "ls & ls", "ls &", "ls && ls", "ls || ls", "ls\nls", "ls\tx", "echo $$(ls)", "echo $$HOME", "echo `ls`", "cat <(ls)", "cat =(ls)", "ls *", "ls ?", "ls [a]", "ls {a,b}", "echo \"a\"", "echo 'a'", "echo a\\ b", "echo !!", "ls #x", "(ls)", "ls ^a",
+              "/bin/ls", "./ls", "LS", "Ls", "\\ls", "\u{212a}ill 1", "\u{17f}udo ls", "lsx", "ls-x", "git statusx", "git  status", "git push -f", "git -h", "git STATUS",
+              "rm x", "mv a b", "cp a b", "tee x", "dd", "kill 1", "open x", "python3 x.py", "python3", "npm run x", "npm install", "npm", "brew install x", "brew uninstall x", "brew", "docker ps --x", "docker rm x", "docker exec a ls", "kubectl delete pod x", "kubectl apply x", "kubectl get --raw=x", "terraform destroy", "terraform apply", "gh pr merge 1", "gh pr view --web", "gh api x", "gh",
+              "ls -Z", "ls --x", "ls --", "cat --x", "date 0101", "date -s x", "date +%F", "file -C", "file -m x", "tail --x", "grep -f x y", "grep -z x y", "grep --x", "ps --x", "uname x", "whoami x", "echo -e x", "docker ps -!", "git branch -!", "sh x", "bash", "ssh a", "vim", ""] {
+        assert !command_only_reads(c)
+    }
+}
+
+test "words that could be anything ask, even when the command only reads" {
+    let news = "app\tRex\t/A/Rex.app\nsplit\ntee\nmake\nopen\ntime\ngit\nbrew\nbun\ncargo\nsort\ncat\ndate\nhead\necho\nls\nless\n\n"
+    for q in ["split bill", "tee time", "make dinner", "open notes", "time off", "sort bills", "sort bills; pay rent", "cat food", "date", "head east", "brew day", "bun recipe", "cargo pants", "less is more", "sort - by date", "open", "make", "git", "open ~/Desktop", "brew install jq"] {
+        assert terminal_target(q, news) == "pick:terminal:${q}"
+    }
+    for q in ["git status", "ls", "echo hello", "sort -u x", "sort --unique x", "cat ./x", "cat ~/x", "brew info jq"] {
+        assert terminal_target(q, news) == "once:terminal:\t\t${q}"
+    }
+    assert terminal_target("$ cat food", news) == "once:terminal:\t\tcat food"
+    assert terminal_target("$ split bill", news) == "pick:terminal:split bill"
+}
+
+test "a command that asks needs a second Return" {
+    let cfg = default_config()
+    cfg.cartridges.push("terminal")
+    let deck = terminal_deck("rm x:y", terminal_news())
+    assert deck.last[0].other.is_empty()
+    assert deck.last[0].target == "pick:terminal:rm x:y"
+    assert terminal_deck("$ rm x", terminal_news()).first.len() == 1u64
+    let st = make_launcher_state("/home/u", move cfg, 0u64, 100u64, 1000u64)
+    let none = Vec.new<UiRow>()
+    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "rm x:y" }, none)
+    let rows: Vec<UiRow> = [ui_row_of(deck.last[0])]
+    let asked = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
+    for e in asked { assert !(e is LauncherEffect.StartPage { .. }) && !(e is LauncherEffect.ExecuteAction { .. }) }
+    let shown = Vec.new<UiRow>()
+    pick_rows(mut deck, "terminal", "rm x:y", "", Vec.new<UiRow>(), mut shown)
+    assert deck.title == "Run this command?"
+    assert deck.careful
+    assert shown[0].target == "once:terminal:\t\trm x:y"
+    let ran = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, shown)
+    assert ran[1] is LauncherEffect.StartPage { .. }
 }
