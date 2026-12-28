@@ -85,6 +85,7 @@ test "a page opens, fills, copies on Return, and stops when it closes" {
 
 test "Esc leaves a page and brings back what was typed" {
     let st = make_launcher_state("/home/u", default_config(), 0u64, 100u64, 1000u64)
+    st.cfg.cartridges.push("ask")
     let none = Vec.new<UiRow>()
     let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
     let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "ask why" }, none)

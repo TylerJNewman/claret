@@ -705,9 +705,24 @@ priv fn file_rerender_query(mode: PanelMode) -> Option<str> {
     }
 }
 
+priv fn cartridge_in(act: ItemAction) -> Option<str> {
+    match act {
+        ItemAction.OpenPage { id, .. } => .Some(id.clone()),
+        ItemAction.RunCartridge { id, .. } => .Some(id.clone()),
+        ItemAction.PickFor { id, .. } => .Some(id.clone()),
+        _ => .None,
+    }
+}
+
 priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out: Vec<LauncherEffect>) {
     let cur_q = active_query_of(state.mode)
     if row_action_of(row.kind, row.target) is .Some(act) {
+        if cartridge_in(act) is .Some(id) && !vec_contains_str(state.cfg.cartridges, id) {
+            go_to_query(mut state, "", false, mut out)
+            out.push(LauncherEffect.ShowFailure { message: "That cartridge is off. Nothing was run." })
+            out.push(LauncherEffect.PresentPanel)
+            return
+        }
         match act {
             ItemAction.EnterFileSearch => go_to_query(mut state, "> ", false, mut out),
             ItemAction.SetQuery { query } => go_to_query(mut state, query, query == "help", mut out),

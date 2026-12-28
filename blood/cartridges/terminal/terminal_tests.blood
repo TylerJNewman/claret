@@ -117,6 +117,7 @@ test "a saved host is only ever used with Rex" {
 test "a command that ran is not brought back, and one that did not is" {
     let cfg = default_config()
     let st = make_launcher_state("/home/u", move cfg, 0u64, 100u64, 1000u64)
+    st.cfg.cartridges.push("x")
     let none = Vec.new<UiRow>()
     for target in ["once:x:y", "page:x:y", "run:x:y"] {
         for back in [true, false] {
@@ -154,6 +155,7 @@ test "commands that need a real terminal open in one" {
 test "Command Return does a cartridge row's other thing" {
     let cfg = default_config()
     let st = make_launcher_state("/home/u", move cfg, 0u64, 100u64, 1000u64)
+    st.cfg.cartridges.push("x")
     let none = Vec.new<UiRow>()
     let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
     let row = CartridgeRow { name: "a", detail: "", icon: "", keys: "", target: "page:x:y", other: "run:x:z" }
@@ -236,4 +238,29 @@ test "any edit closes the question, and Return then runs what was typed" {
     let typed = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "ls" }, none)
     assert typed[0] is LauncherEffect.RenderQuery { query: "ls" }
     assert st.mode is PanelMode.Visible { query: "ls" }
+}
+
+test "nothing runs once Terminal is off, however it is asked for" {
+    let row = CartridgeRow { name: "a", detail: "", icon: "", keys: "", target: "once:terminal:\t\trm x", other: "run:terminal:Rex\t\trm x" }
+    let host = CartridgeRow { name: "b", detail: "", icon: "", keys: "", target: "run:terminal:Rex\th1\trm x" }
+    let rows: Vec<UiRow> = [ui_row_of(row), ui_row_of(host)]
+    let first: Vec<UiRow> = [ui_row_of(CartridgeRow { name: "c", detail: "", icon: "", keys: "", target: "sure:terminal:rm x" })]
+    let none = Vec.new<UiRow>()
+    for on in [true, false] {
+        for way in 0u64..3u64 {
+            let cfg = default_config()
+            cfg.cartridges.push("terminal")
+            let st = make_launcher_state("/home/u", move cfg, 0u64, 100u64, 1000u64)
+            let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+            let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, first)
+            assert st.mode is PanelMode.PickingFor { .. }
+            if !on { st.cfg.cartridges.clear() }
+            let did = if way == 0u64 { step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, rows) } else if way == 1u64 { step_launcher(mut st, LauncherEvent.RowSecondary { op: SecondaryOp.Reveal, row_index: 0u64, now_ts: 1003u64 }, rows) } else { step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 1u64, now_ts: 1003u64 }, rows) }
+            let ran = false
+            for e in did {
+                if e is LauncherEffect.StartPage { .. } || e is LauncherEffect.ExecuteAction { .. } { ran = true }
+            }
+            assert ran == on
+        }
+    }
 }

@@ -626,6 +626,10 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
             qstr = std.text.from_utf8_lossy(apps_buf.view_of()[0u64..got])
         }
         let lev = decode_ui_event(ev, qstr, ev_ts, ev_stamp)
+        let picks = lev is LauncherEvent.ActivateRow { .. } || lev is LauncherEvent.RowSecondary { .. }
+        if picks && !config_path.is_empty() && MacUI.config_stamp(config_path) != state.last_cfg_stamp {
+            if reload_config(config_path) is .Some(saved) { state.cfg.cartridges = saved.cartridges }
+        }
         let effects = step_launcher(mut state, lev, rows)
         let ei: u64 = 0u64
         while ei < effects.len() {
