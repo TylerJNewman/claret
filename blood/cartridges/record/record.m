@@ -2,6 +2,7 @@
 #import "cartridges/record/plan.h"
 #import <AVFoundation/AVFoundation.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+#import <dlfcn.h>
 
 #ifndef RECORD_MOST_SECS
 #define RECORD_MOST_SECS 300.0
@@ -33,6 +34,7 @@ typedef struct {
     dispatch_semaphore_t closed;
     CGDirectDisplayID display;
     CGRect bounds;
+    double first;
     BOOL finished;
 }
 @end
@@ -169,7 +171,7 @@ static void record_calm(void) {
     g_record_trail = nil;
     g_record_dot_count = 0;
     if (g_record_glow.on) {
-        ((record_span_t *)(g_record_marks.mutableBytes + g_record_marks.length))[-1].to = CACurrentMediaTime() - g_record_began;
+        ((record_span_t *)(g_record_marks.mutableBytes + g_record_marks.length))[-1].to = CACurrentMediaTime();
     }
     g_record_glow = (record_glow_t){0};
 }
@@ -281,7 +283,14 @@ static void record_make_stills(void) {
     }
     record_still_t plan[RECORD_STILLS];
     BOOL pointed = g_record_marks.length > 0;
-    size_t count = record_stills(g_record_marks.bytes, g_record_marks.length / sizeof(record_span_t), length, plan);
+    double zero = g_record_watcher->first > 0.0 ? g_record_watcher->first : g_record_began;
+    record_span_t *marks = g_record_marks.mutableBytes;
+    size_t mark_count = g_record_marks.length / sizeof(record_span_t);
+    for (size_t i = 0; i < mark_count; i++) {
+        marks[i].from -= zero;
+        marks[i].to -= zero;
+    }
+    size_t count = record_stills(marks, mark_count, length, plan);
     NSData *planned = [NSData dataWithBytes:plan length:count * sizeof(record_still_t)];
     NSMutableArray<NSValue *> *times = [NSMutableArray array];
     for (size_t i = 0; i < count; i++) {
@@ -410,7 +419,7 @@ static void record_draw(double now, CGPoint at) {
     BOOL was = g_record_glow.on;
     double since_key = CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, kCGEventKeyDown);
     BOOL on = record_glow(&g_record_glow, flags == NSEventModifierFlagShift, since_key, now);
-    record_span_t span = {now - g_record_began, now - g_record_began};
+    record_span_t span = {now, now};
     if (on && !was) {
         [g_record_marks appendBytes:&span length:sizeof span];
     } else if (on || was) {
@@ -578,6 +587,16 @@ static void record_make_glow(NSScreen *screen) {
     CGPoint at = NSEvent.mouseLocation, origin = g_record_over.frame.origin;
     record_draw(now, CGPointMake(at.x - origin.x, at.y - origin.y));
 }
+- (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sample ofType:(SCStreamOutputType)type {
+    CVImageBufferRef (*image)(CMSampleBufferRef) = dlsym(RTLD_DEFAULT, "CMSampleBufferGetImageBuffer");
+    CMTime (*shown)(CMSampleBufferRef) = dlsym(RTLD_DEFAULT, "CMSampleBufferGetPresentationTimeStamp");
+    if (first > 0.0 || image == NULL || shown == NULL || image(sample) == NULL) {
+        return;
+    }
+    CMTime at = shown(sample);
+    first = at.timescale > 0 ? (double)at.value / at.timescale : 0.0;
+    [stream removeStreamOutput:(id)self type:type error:nil];
+}
 - (void)recordingOutputDidStartRecording:(SCRecordingOutput *)output {
     (void)output;
     double began = CACurrentMediaTime();
@@ -643,6 +662,10 @@ static void record_make_glow(NSScreen *screen) {
 static void record_find(CGDirectDisplayID display, record_box_t area, CGFloat scale, int tries);
 
 static void record_run(SCShareableContent *content, CGDirectDisplayID display, record_box_t area, CGFloat scale, int tries) {
+    if (g_record_hurry) {
+        record_end(@"Nothing was recorded. The clipboard is unchanged", 3.0);
+        return;
+    }
     SCDisplay *from = nil;
     for (SCDisplay *each in content.displays) {
         from = each.displayID == display ? each : from;
@@ -687,6 +710,10 @@ static void record_run(SCShareableContent *content, CGDirectDisplayID display, r
     RecordWatcher *watcher = g_record_watcher;
     SCStream *stream = g_record_stream;
     BOOL added = [stream addRecordingOutput:g_record_output error:nil];
+    [stream addStreamOutput:(id)watcher type:SCStreamOutputTypeScreen sampleHandlerQueue:dispatch_get_main_queue() error:nil];
+    g_record_time.label.stringValue = @"0:00";
+    [g_record_time.window displayIfNeeded];
+    [CATransaction flush];
     [stream startCaptureWithCompletionHandler:^(NSError *error) {
         if (error != nil || !added) {
             record_closed(watcher);
