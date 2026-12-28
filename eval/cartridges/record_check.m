@@ -510,7 +510,7 @@ static void start_times(NSWindow *w, NSPoint o, NSSize size) {
     for (int i = 0; i < 2; i++) {
         from[i] = CACurrentMediaTime();
         g_flags = NSEventModifierFlagShift;
-        circle(mid, 100, 20, i == 0 ? 0.5 : 0.8, 1);
+        circle(mid, 100, 20, 0.8, 1);
         g_flags = 0;
         to[i] = CACurrentMediaTime();
         run(i == 0 ? 0.4 : 2.3);
