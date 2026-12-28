@@ -1,4 +1,4 @@
-namespace claret
+namespace cartridge.send
 
 priv struct SendNews {
     state: str,
@@ -9,33 +9,28 @@ priv struct SendNews {
     shows: str,
 }
 
-priv fn send_leaf(path: str) -> str {
-    let parts = path.split("/")
-    parts[parts.len() - 1u64].clone()
+priv fn send_app_row(app: cartridge.Place, file: str) -> cartridge.Row {
+    cartridge.Row { name: "Open in ${app.name}", detail: "", icon: app.path.clone(), keys: "Return to open it there  ·  Esc to go back", does: .OpenWith { app: app.path.clone(), file: file.clone() } }
 }
 
-priv fn send_app_row(app: UiRow, file: str) -> CartridgeRow {
-    CartridgeRow { name: "Open in ${app.name}", detail: "", icon: app.target.clone(), keys: "Return to open it there  ·  Esc to go back", target: "with:${app.target}\t${file}" }
-}
-
-priv fn send_folder_row(folder: UiRow, file: str) -> CartridgeRow {
-    CartridgeRow { name: "Move to ${folder.name}", detail: folder.detail.clone(), icon: folder.target.clone(), keys: "Return to move it there  ·  Esc to go back", target: "run:send:move\t${file}\t${folder.target}" }
+priv fn send_folder_row(folder: cartridge.Place, file: str) -> cartridge.Row {
+    cartridge.Row { name: "Move to ${folder.name}", detail: folder.detail.clone(), icon: folder.path.clone(), keys: "Return to move it there  ·  Esc to go back", does: .Run("move\t${file}\t${folder.path}") }
 }
 
 priv fn send_can_hold(folder: str, file: str) -> bool {
-    folder != file && !folder.starts_with("${file}/") && "${folder}/${send_leaf(file)}" != file
+    folder != file && !folder.starts_with("${file}/") && "${folder}/${cartridge.last_part(file)}" != file
 }
 
-priv fn send_places(mut deck: Deck) {
-    let q = lower_ascii_str(deck.query.trim())
+priv fn send_places(question: cartridge.Question, mut answer: cartridge.Answer) {
+    let q = cartridge.lower(question.query.trim())
     for turn in 0..2 {
-        for r in deck.found {
-            let first = lower_ascii_str(r.name).starts_with(q)
+        for r in question.places {
+            let first = cartridge.lower(r.name).starts_with(q)
             if first == (turn == 0) {
-                if r.kind == 0u8 {
-                    deck.first.push(send_app_row(r, deck.file))
-                } else if send_can_hold(r.target, deck.file) {
-                    deck.first.push(send_folder_row(r, deck.file))
+                if r.is_app {
+                    answer.first.push(send_app_row(r, question.file))
+                } else if send_can_hold(r.path, question.file) {
+                    answer.first.push(send_folder_row(r, question.file))
                 }
             }
         }
@@ -53,36 +48,39 @@ priv fn send_news_of(news: str) -> Vec<SendNews> {
     out
 }
 
-priv fn send_news_row(n: SendNews) -> CartridgeRow {
+priv fn send_news_row(n: SendNews) -> cartridge.Row {
     if n.state == "moved" {
-        CartridgeRow { name: "Put ${n.name} Back", detail: "Moved to ${n.folder}", icon: "arrow.uturn.backward", keys: "Return to undo the move", target: "run:send:undo" }
+        cartridge.Row { name: "Put ${n.name} Back", detail: "Moved to ${n.folder}", icon: "arrow.uturn.backward", keys: "Return to undo the move", does: .Run("undo") }
     } else if n.state == "busy" {
-        CartridgeRow { name: "Moving ${n.name}…", detail: "To ${n.folder}", icon: "arrow.right.circle", keys: "Return to show the folder", target: "open:${n.shows}" }
+        cartridge.Row { name: "Moving ${n.name}…", detail: "To ${n.folder}", icon: "arrow.right.circle", keys: "Return to show the folder", does: .Open(n.shows.clone()) }
     } else {
-        CartridgeRow { name: n.note.clone(), detail: "", icon: "exclamationmark.circle", keys: "Return to show the folder", target: "open:${n.shows}" }
+        cartridge.Row { name: n.note.clone(), detail: "", icon: "exclamationmark.circle", keys: "Return to show the folder", does: .Open(n.shows.clone()) }
     }
 }
 
-pub fn send_cartridge(mut deck: Deck) {
-    if !cartridge_is_on(mut deck, "send", "Send to…", "Press ⌘K on a file to open or move it") {
-        return
+pub fn card() -> cartridge.Card {
+    cartridge.Card { name: "Send to…", about: "Press ⌘K on a file to open or move it" }
+}
+
+pub fn answer(question: cartridge.Question) -> cartridge.Answer {
+    let answer = cartridge.nothing()
+    if question.picking {
+        answer.title = "Send ${cartridge.last_part(question.file)} to…"
+        send_places(question, mut answer)
+        return answer
     }
-    if deck.picking {
-        deck.title = "Send ${send_leaf(deck.file)} to…"
-        send_places(mut deck)
-        return
+    if !question.file.is_empty() {
+        answer.actions.push(cartridge.Row { name: "Send to…", detail: "An app or a folder", icon: "paperplane", keys: "Return to pick an app or folder  ·  Esc to go back", does: .Pick(question.file.clone()) })
+        return answer
     }
-    if !deck.file.is_empty() {
-        deck.actions.push(CartridgeRow { name: "Send to…", detail: "An app or a folder", icon: "paperplane", keys: "Return to pick an app or folder  ·  Esc to go back", target: "pick:send:${deck.file}" })
-        return
-    }
-    let q = lower_ascii_str(deck.query.trim())
-    for n in send_news_of(cartridge_news(deck, "send")) {
-        let fresh = n.state != "moved" || deck.now < n.at + 600u64
+    let q = cartridge.lower(question.query.trim())
+    for n in send_news_of(question.news) {
+        let fresh = n.state != "moved" || question.now < n.at + 600u64
         if q == "undo" && n.state != "failed" {
-            deck.first.push(send_news_row(n))
-        } else if fresh && (q.is_empty() || (q.len() >= 3u64 && lower_ascii_str(n.name).starts_with(q))) {
-            deck.last.push(send_news_row(n))
+            answer.first.push(send_news_row(n))
+        } else if fresh && (q.is_empty() || (q.len() >= 3u64 && cartridge.lower(n.name).starts_with(q))) {
+            answer.last.push(send_news_row(n))
         }
     }
+    answer
 }

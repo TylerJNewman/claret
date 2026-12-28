@@ -333,8 +333,7 @@ priv fn render_ui_query(
     }
     if !is_help_query(qstr) && !qstr.starts_with(">") && !is_path_query(qstr) {
         add_cartridge_rows(mut deck, qstr, cur_ts, mut rows)
-        for ask in deck.asks { let _ = MacUI.cartridge_start(ask.id, ask.request) }
-        deck.asks.clear()
+        send_asks(mut deck)
     }
     MacUI.set_note(list_note(mode_flags, first, rows.len(), found), first.to_u32(), total.to_u32())
     push_ui_rows(rows, recent_apps, previous_first, mode_flags)
@@ -417,6 +416,11 @@ priv fn render_deck(deck: Deck, scroll: u64, mut rows: Vec<UiRow>) needs { MacUI
     MacUI.set_title("Cartridges")
     MacUI.set_note(if total > rows.len() { "${first + 1u64}–${first + rows.len()} of ${total}" } else { "" }, first.to_u32(), total.to_u32())
     push_ui_rows(rows, Vec.new<str>(), false, mode_flag_actions())
+}
+
+priv fn send_asks(mut deck: Deck) needs { MacUI } {
+    for ask in deck.asks { let _ = MacUI.cartridge_start(ask.id, ask.request) }
+    deck.asks.clear()
 }
 
 priv fn start_cartridges(mut deck: Deck, mut buf: Vec<u8>) needs { MacUI } {
@@ -642,7 +646,8 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     MacUI.set_title(row.name)
                     MacUI.set_note("", 0u32, 0u32)
                     action_rows(row, row_is_running(row, recent_apps), mut rows)
-                    add_cartridge_actions(mut deck, row, mut rows)
+                    add_cartridge_actions(mut deck, row, state.cur_ts, mut rows)
+                    send_asks(mut deck)
                     push_ui_rows(rows, recent_apps, false, mode_flag_actions())
                 }
                 LauncherEffect.RenderOpenWith { row } => {
@@ -728,8 +733,9 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 }
                 LauncherEffect.RenderPick { id, file, query } => {
                     let found = find_places(home, index, file_index, recent_index, boosts, file, query, mut apps_buf, mut m, mut scratch, mut top)
-                    pick_rows(mut deck, id, file, query, move found, mut rows)
-                    MacUI.set_title(deck.title)
+                    let title = pick_rows(mut deck, id, file, query, state.cur_ts, found, mut rows)
+                    send_asks(mut deck)
+                    MacUI.set_title(title)
                     MacUI.set_note("", 0u32, 0u32)
                     push_ui_rows(rows, recent_apps, false, mode_flag_actions())
                 }

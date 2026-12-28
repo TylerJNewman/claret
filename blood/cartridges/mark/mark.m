@@ -298,7 +298,7 @@ static void mark_begin(void) {
         return;
     }
     mark_hush();
-    uint64_t gen = ++g_launch_gen, step = ++g_mark_step;
+    uint64_t gen = bc_begin(), step = ++g_mark_step;
     if (mark_too_old()) {
         bc_fail(gen, @"Marking up the screen needs macOS 15.2 or later.");
         return;

@@ -1,12 +1,10 @@
-namespace claret
+namespace cartridge.meeting
 
-priv fn meeting_rows_at(now: u64, q: str, news: str) -> (Vec<CartridgeRow>, Vec<CartridgeRow>) {
-    let deck = make_deck(["meeting"])
-    deck.news.insert("meeting", news.clone())
-    deck.query = q.clone()
-    deck.now = now
-    meeting_cartridge(mut deck)
-    (deck.first, deck.last)
+priv fn meeting_rows_at(now: u64, q: str, news: str) -> (Vec<cartridge.Row>, Vec<cartridge.Row>) {
+    let question = cartridge.typed(q, news)
+    question.now = now
+    let got = answer(question)
+    (got.first, got.last)
 }
 
 priv fn sample_day() -> str {
@@ -41,9 +39,9 @@ test "meeting lists what is next and joins it" {
     assert rows.0.len() == 2u64
     assert rows.0[0].name == "Standup"
     assert rows.0[0].detail == "In 5 min  ·  Google Meet"
-    assert rows.0[0].target == "open:https://meet.google.com/abc-defg-hij?authuser=me@acme.com"
+    assert rows.0[0].does is .Open("https://meet.google.com/abc-defg-hij?authuser=me@acme.com")
     assert rows.0[1].detail == "In 2 h 52 min"
-    assert rows.0[1].target == "open:/System/Applications/Calendar.app"
+    assert rows.0[1].does is .Open("/System/Applications/Calendar.app")
 }
 
 test "a meeting joins the opening list only around its start" {
@@ -55,8 +53,8 @@ test "a meeting joins the opening list only around its start" {
 }
 
 test "meeting says when it has no access or nothing to show" {
-    assert meeting_rows_at(0u64, "meeting", "ask").0[0].target == "run:meeting:on"
-    assert meeting_rows_at(0u64, "meeting", "no").0[0].target.starts_with("open:x-apple.systempreferences:")
+    assert meeting_rows_at(0u64, "meeting", "ask").0[0].does is .Run("on")
+    assert meeting_rows_at(0u64, "meeting", "no").0[0].does is .Open(_)
     assert meeting_rows_at(0u64, "", "ask").1.is_empty()
     assert meeting_rows_at(90000u64, "agenda", sample_day()).0[0].name == "No meetings in the next 24 hours"
     assert meeting_rows_at(0u64, "meeting", "").0.is_empty()

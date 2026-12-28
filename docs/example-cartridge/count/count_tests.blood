@@ -1,0 +1,16 @@
+namespace cartridge.count
+
+test "count says how many words were typed, and copies it" {
+    let got = answer(cartridge.typed("Count  the quick  fox", ""))
+    assert got.first.len() == 1u64
+    assert got.first[0].name == "3 words"
+    assert got.first[0].does is .Copy("3 words")
+    assert answer(cartridge.typed("count one", "")).first[0].name == "1 word"
+}
+
+test "count stays out of other searches" {
+    for q in ["", "count", "counter strike", "notes"] {
+        let got = answer(cartridge.typed(q, ""))
+        assert got.first.is_empty() && got.last.is_empty()
+    }
+}

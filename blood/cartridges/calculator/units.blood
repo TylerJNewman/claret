@@ -1,4 +1,4 @@
-namespace claret
+namespace cartridge.calculator
 
 priv struct CalcUnit { kind: u8, factor: f64, offset: f64 = 0.0, label: str, names: str }
 

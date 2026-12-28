@@ -1,4 +1,4 @@
-namespace claret
+namespace cartridge.calculator
 
 test "calculator accepts sums, not search names" {
     let cases = [

@@ -1,4 +1,4 @@
-#import "mac/bc_cartridge.h"
+#import "mac/bc_internal.h"
 #import <Quartz/Quartz.h>
 
 @interface ClaretQuickLookController : NSObject <QLPreviewPanelDataSource, QLPreviewPanelDelegate>

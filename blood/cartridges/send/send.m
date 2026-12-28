@@ -223,23 +223,19 @@ static void send_finished(NSString *problem, NSString *from, NSString *folder, B
         g_send_moved = send_line(@"moved", from, folder, @"", folder);
     }
     send_tell();
-    const char *root = getenv("HOME");
-    if (root != NULL) {
-        bc_ui_files_start((const uint8_t *)root, strlen(root));
-        bc_ui_recent_start((const uint8_t *)root, strlen(root));
-    }
+    bc_files_changed();
 }
 
 static int32_t send_begin(NSString *from, NSString *folder, BOOL undo) {
     if (g_send_busy != nil) {
-        send_report([NSString stringWithFormat:@"%@ was not moved, because Claret was still moving something else.", from.lastPathComponent], from, folder, g_launch_gen);
+        send_report([NSString stringWithFormat:@"%@ was not moved, because Claret was still moving something else.", from.lastPathComponent], from, folder, bc_turn());
         send_tell();
         return 0;
     }
     if (g_send_queue == nil) {
         g_send_queue = dispatch_queue_create("claret.send", DISPATCH_QUEUE_SERIAL);
     }
-    uint64_t gen = ++g_launch_gen;
+    uint64_t gen = bc_begin();
     struct timespec was = g_send_born;
     g_send_failed = nil;
     g_send_busy = send_line(@"busy", from, folder, @"", folder);

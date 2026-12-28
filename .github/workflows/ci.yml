@@ -80,12 +80,12 @@ jobs:
             echo "Domain policy or activating focus call leaked into bc_panel.m" >&2
             exit 1
           fi
-          if grep -rnE '^\s*(//|/\*)' blood/*.blood blood/cartridges blood/mac/*.h blood/mac/*.c blood/mac/*.m; then
+          if grep -rnE '^\s*(//|/\*)' blood/*.blood blood/cartridges docs/example-cartridge blood/mac/*.h blood/mac/*.c blood/mac/*.m; then
             echo "Code comments found in blood/ sources" >&2
             exit 1
           fi
 
-      - name: Check that every cartridge can be removed
+      - name: Check that every cartridge can be removed, and a new one added
         run: bash eval/cartridges/check_removable.sh
 
       - name: Check asking Claude and Codex

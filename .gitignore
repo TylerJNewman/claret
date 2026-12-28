@@ -12,3 +12,4 @@ rust-baseline/target/
 dist/
 Claret.app/
 *.zip
+blood/plugged.blood

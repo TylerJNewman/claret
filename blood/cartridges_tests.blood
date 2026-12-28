@@ -1,7 +1,11 @@
 namespace claret
 
-priv fn test_row(name: str) -> CartridgeRow {
-    CartridgeRow { name: name.clone(), detail: "", icon: "circle", keys: "", target: "copy:${name}" }
+priv fn test_row(name: str, move does: cartridge.Does) -> UiRow {
+    ui_row_of("demo", cartridge.Row { name: name.clone(), detail: "", icon: "circle", keys: "", does: does })
+}
+
+priv fn test_place(kind: u8, name: str, target: str) -> UiRow {
+    UiRow { kind: kind, name: name.clone(), target: target.clone(), id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: "Documents" }
 }
 
 test "a list of cartridges is read, toggled and written back" {
@@ -42,10 +46,12 @@ test "the list of cartridges scrolls past the first eight" {
 }
 
 test "a cartridge row does one thing and is never remembered" {
-    let r = ui_row_of(test_row("4"))
+    let r = test_row("4", .Copy("4"))
     assert r.id.is_empty()
     assert row_action_of(r.kind, r.target) is .Some(ItemAction.CopyText { .. })
     assert row_caps_of(r.kind, r.target) == cap_dismiss_on_activate()
+    assert test_row("file", .File("/h/a.pdf")).kind == 2u8
+    assert test_row("app", .OpenWith { app: "/A/N.app", file: "/h/a.pdf" }).target == "with:/A/N.app\t/h/a.pdf"
     assert row_action_of(4u8, "open:https://x.test") is .Some(ItemAction.OpenUrl { .. })
     assert row_action_of(4u8, "run:quit:force 1 /A.app") is .Some(ItemAction.RunCartridge { .. })
     assert row_action_of(4u8, "run:broken") is .None
@@ -55,7 +61,7 @@ test "a cartridge row does one thing and is never remembered" {
 test "cartridge rows keep the list to eight" {
     let rows = Vec.new<UiRow>()
     for n in 0..8 { rows.push(text_row("app $n", "app $n")) }
-    place_cartridge_rows([test_row("top")], [test_row("end")], mut rows)
+    place_cartridge_rows([test_row("top", .Copy("top"))], [test_row("end", .Copy("end"))], mut rows)
     assert rows.len() == 8u64
     assert rows[0].name == "top"
     assert rows[1].name == "app 0"
@@ -71,7 +77,7 @@ test "a page opens, fills, copies on Return, and stops when it closes" {
     assert shown[2] is LauncherEffect.PresentPanel
     assert shown[3] is LauncherEffect.StartCartridges
     let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "ask why" }, none)
-    let rows: Vec<UiRow> = [ui_row_of(CartridgeRow { name: "Ask X", detail: "", icon: "", keys: "", target: "page:ask:x why" })]
+    let rows: Vec<UiRow> = [test_row("Ask X", .Page("x why"))]
     let opened = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
     assert opened[1] is LauncherEffect.StartPage { .. }
     assert opened[2] is LauncherEffect.ShowPage { text: "" }
@@ -88,9 +94,86 @@ test "Esc leaves a page and brings back what was typed" {
     let none = Vec.new<UiRow>()
     let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
     let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "ask why" }, none)
-    let rows: Vec<UiRow> = [ui_row_of(CartridgeRow { name: "Ask X", detail: "", icon: "", keys: "", target: "page:ask:x why" })]
+    let rows: Vec<UiRow> = [test_row("Ask X", .Page("x why"))]
     let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
     let back = step_launcher(mut st, LauncherEvent.Back, none)
     assert back[0] is LauncherEffect.SyncQuery { query: "ask why", select_all: false }
     assert back[2] is LauncherEffect.StopPage
+}
+
+test "a request names the cartridge that made the row, and keeps colons that were typed" {
+    assert test_row("x", .Pick("/h/a")).target == "pick:demo:/h/a"
+    assert test_row("x", .Run("force 1")).target == "run:demo:force 1"
+    let act = cartridge_action_of(test_row("x", .Page("codex what is 10:30 in Tokyo")).target)
+    if act is .Some(ItemAction.OpenPage { id, request }) {
+        assert id == "demo"
+        assert request == "codex what is 10:30 in Tokyo"
+    } else {
+        assert false
+    }
+}
+
+test "a request is sent once, and again when it changes" {
+    let deck = make_deck(Vec.new<str>())
+    remember_ask(mut deck, "demo", "find net")
+    remember_ask(mut deck, "demo", "find net")
+    assert deck.asks.len() == 1u64
+    assert deck.asks[0].id == "demo" && deck.asks[0].request == "find net"
+    remember_ask(mut deck, "demo", "")
+    remember_ask(mut deck, "demo", "find net 30")
+    assert deck.asks.len() == 2u64
+}
+
+test "typing while picking keeps the file, and Esc returns to the search" {
+    let st = make_launcher_state("/h", default_config(), 0u64, 100u64, 1000u64)
+    let none = Vec.new<UiRow>()
+    let file: Vec<UiRow> = [test_place(2u8, "Plan.pdf", "/h/Plan.pdf")]
+    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "plan" }, file)
+    let _ = step_launcher(mut st, LauncherEvent.ShowActions { row_index: 0u64 }, file)
+    let acts: Vec<UiRow> = [test_place(4u8, "Send to…", "pick:send:/h/Plan.pdf")]
+    let asked = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, acts)
+    assert asked[1] is LauncherEffect.RenderPick { id: "send", file: "/h/Plan.pdf", query: "" }
+    let typed = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "tr" }, none)
+    assert typed.len() == 1u64
+    assert typed[0] is LauncherEffect.RenderPick { file: "/h/Plan.pdf", query: "tr", .. }
+    let told = step_launcher(mut st, LauncherEvent.CartridgeNews { page: "" }, none)
+    assert told[1] is LauncherEffect.RenderPick { id: "send", file: "/h/Plan.pdf", query: "tr" }
+    let places: Vec<UiRow> = [test_place(4u8, "Move to Trips", "run:send:move\t/h/Plan.pdf\t/h/Trips")]
+    assert (row_caps_of(4u8, places[0].target) & cap_dismiss_on_activate()) != 0u32
+    let back = step_launcher(mut st, LauncherEvent.Back, places)
+    assert back[0] is LauncherEffect.SyncQuery { query: "plan", select_all: false }
+}
+
+test "a file a cartridge offers in the actions opens that file" {
+    let st = make_launcher_state("/h", default_config(), 0u64, 100u64, 1000u64)
+    let none = Vec.new<UiRow>()
+    let file: Vec<UiRow> = [test_place(2u8, "Plan.pdf", "/h/Plan.pdf")]
+    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "plan" }, file)
+    let _ = step_launcher(mut st, LauncherEvent.ShowActions { row_index: 0u64 }, file)
+    let acts: Vec<UiRow> = [test_place(2u8, "Notes.pdf", "/h/Notes.pdf")]
+    let done = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, acts)
+    let opened = false
+    for e in done {
+        if e is LauncherEffect.ExecuteAction { action: ItemAction.OpenPath { path }, .. } { opened = path == "/h/Notes.pdf" }
+    }
+    assert opened
+}
+
+test "a place is written as words" {
+    assert place_words("/Users/u", "/Users/u/Documents/Trips/Rome") == "Documents › Trips"
+    assert place_words("/Users/u", "/Users/u/Documents") == "Home"
+    assert place_words("/Users/u", "/Volumes/Stick/Work") == "Volumes › Stick"
+}
+
+test "the cartridge list scrolls when there are more than eight" {
+    let st = make_launcher_state("/h", default_config(), 0u64, 100u64, 1000u64)
+    let none = Vec.new<UiRow>()
+    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+    let rows: Vec<UiRow> = [text_row("Cartridges", "choose cartridges")]
+    let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
+    let moved = step_launcher(mut st, LauncherEvent.ScrollTo { first: 2u64 }, none)
+    assert moved[0] is LauncherEffect.RenderDeck
+    assert st.scroll == 2u64
 }

@@ -1,23 +1,21 @@
-namespace claret
+namespace cartridge.quit
 
-priv fn quit_rows_for(q: str) -> (Vec<CartridgeRow>, Vec<CartridgeRow>) {
-    let deck = make_deck(["quit"])
-    deck.news.insert("quit", "9\t0\t1\t\t/Applications/Raycast.app\tRaycast\n10\t0\t0\t\t/Applications/Notes.app\tNotes\n11\t1\t0\t\t/Applications/Safari.app\tSafari\n12\t0\t0\t\t/Applications/Google Chrome.app\tGoogle Chrome\n13\t0\t0\t10:34 AM\t/Applications/Thorium.app\tThorium\n14\t0\t0\t11:30 AM\t/Applications/Thorium.app\tThorium")
-    deck.query = q.clone()
-    quit_cartridge(mut deck)
-    (deck.first, deck.last)
+priv fn quit_rows_for(q: str) -> (Vec<cartridge.Row>, Vec<cartridge.Row>) {
+    let question = cartridge.typed(q, "9\t0\t1\t\t/Applications/Raycast.app\tRaycast\n10\t0\t0\t\t/Applications/Notes.app\tNotes\n11\t1\t0\t\t/Applications/Safari.app\tSafari\n12\t0\t0\t\t/Applications/Google Chrome.app\tGoogle Chrome\n13\t0\t0\t10:34 AM\t/Applications/Thorium.app\tThorium\n14\t0\t0\t11:30 AM\t/Applications/Thorium.app\tThorium")
+    let got = answer(question)
+    (got.first, got.last)
 }
 
 test "quit lists the app that did not quit first, and still offers a plain quit" {
     let rows = quit_rows_for("quit")
     assert rows.0.len() == 6u64
     assert rows.0[0].name == "Quit Safari"
-    assert rows.0[0].target == "run:quit:quit 11 /Applications/Safari.app"
+    assert rows.0[0].does is .Run("quit 11 /Applications/Safari.app")
     assert rows.0[1].name == "Force Quit Safari"
     assert rows.0[1].detail == "Did not quit"
-    assert rows.0[1].target == "run:quit:force 11 /Applications/Safari.app"
+    assert rows.0[1].does is .Run("force 11 /Applications/Safari.app")
     assert rows.0[2].name == "Quit Notes"
-    assert rows.0[2].target == "run:quit:quit 10 /Applications/Notes.app"
+    assert rows.0[2].does is .Run("quit 10 /Applications/Notes.app")
 }
 
 test "quit narrows by any word of the name and forces only when asked" {
@@ -26,7 +24,7 @@ test "quit narrows by any word of the name and forces only when asked" {
     assert rows.0[0].name == "Quit Google Chrome"
     assert quit_rows_for("force quit notes").0[0].name == "Force Quit Notes"
     assert quit_rows_for("force quit saf").0.len() == 1u64
-    assert quit_rows_for("kill notes").0[0].target.starts_with("run:quit:force 10 ")
+    assert quit_rows_for("kill notes").0[0].does is .Run("force 10 /Applications/Notes.app")
 }
 
 test "quit stays out of other searches unless an app did not quit" {
@@ -52,5 +50,5 @@ test "quit tells two copies of one app apart" {
     assert rows.len() == 2u64
     assert rows[0].detail == "Opened 10:34 AM"
     assert rows[1].detail == "Opened 11:30 AM"
-    assert rows[1].target == "run:quit:quit 14 /Applications/Thorium.app"
+    assert rows[1].does is .Run("quit 14 /Applications/Thorium.app")
 }

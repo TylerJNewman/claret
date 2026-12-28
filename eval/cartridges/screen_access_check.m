@@ -2,6 +2,10 @@
 
 BOOL g_cartridge_answer = NO;
 void bc_cartridge_event(void) {}
+uint64_t g_launch_gen = 0;
+atomic_int g_should_stop = 0;
+void bc_ui_files_start(const uint8_t *home, size_t len) { (void)home, (void)len; }
+void bc_ui_recent_start(const uint8_t *home, size_t len) { (void)home, (void)len; }
 
 int main(int argc, char **argv) {
     @autoreleasepool {

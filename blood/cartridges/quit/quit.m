@@ -128,7 +128,7 @@ static int32_t quit_start(NSString *request) {
         return 0;
     }
     BOOL force = [parts[0] isEqualToString:@"force"];
-    uint64_t gen = ++g_launch_gen;
+    uint64_t gen = bc_begin();
     NSString *still = [NSString stringWithFormat:@"%@ is still open.", quit_name(app)];
     if (!force) {
         quit_ask(app);

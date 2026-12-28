@@ -177,13 +177,20 @@ def jobs(c, tmp, shots, ask):
     shot("cartridges")
     res["list: every cartridge can be turned on or off"] = len(names(s)) == min(8, len([p for p in (HERE.parents[1] / "blood/cartridges").iterdir() if p.is_dir()]))
     config = tmp / "home/.config/claret/config.tsv"
-    s = c.key("return")
-    off = config.read_text()
-    c.key("return")
-    res["list: Return turns one off and on again, and it is saved"] = "cartridges\tmeeting,quit,ask\n" in off and "cartridges\tmeeting,quit,ask,calculator\n" in config.read_text()
-    for name in ["down", "down", "down", "return"]:
-        s = c.key(name)
-    quit_off = "cartridges\tmeeting,ask,calculator\n" in config.read_text()
+    count = len([p for p in (HERE.parents[1] / "blood/cartridges").iterdir() if p.is_dir()])
+
+    def turn(name):
+        s = c.do("state")
+        for _ in range(2 * count):
+            if s["rows"][s["selected"]]["name"] == name:
+                break
+            s = c.key("down")
+        c.key("return")
+        return config.read_text()
+
+    off = turn("Calculator")
+    res["list: Return turns one off and on again, and it is saved"] = "cartridges\tmeeting,quit,ask\n" in off and "cartridges\tmeeting,quit,ask,calculator\n" in turn("Calculator")
+    quit_off = "cartridges\tmeeting,ask,calculator\n" in turn("Quit a Stuck App")
     c.key("return")
     c.fresh()
     s = c.do("type", text="quit ")

@@ -1,4 +1,4 @@
-namespace claret
+namespace cartridge.calculator
 
 priv struct Calculation { sum: str, answer: str }
 
@@ -64,7 +64,7 @@ priv fn calc_day_month(a: u64, b: u64) -> bool {
 }
 
 priv fn calc_question(text: str) -> str {
-    let s = lower_ascii_str(text.trim())
+    let s = cartridge.lower(text.trim())
     for lead in ["what is ", "what's ", "whats ", "calculate "] {
         if s.starts_with(lead) { return s[lead.len()..s.len()].clone() }
     }
@@ -303,11 +303,14 @@ priv fn calc_number(s: str, mut p: CalcInput) -> CalcValue fails { std.Malformed
     .Real(real)
 }
 
-pub fn calculator_cartridge(mut deck: Deck) {
-    if !cartridge_is_on(mut deck, "calculator", "Calculator", "Type a sum or a unit") {
-        return
+pub fn card() -> cartridge.Card {
+    cartridge.Card { name: "Calculator", about: "Type a sum or a unit" }
+}
+
+pub fn answer(question: cartridge.Question) -> cartridge.Answer {
+    let answer = cartridge.nothing()
+    if calculate(question.query) is .Some(c) {
+        answer.first.push(cartridge.Row { name: c.answer.clone(), detail: c.sum.clone(), icon: "equal.circle", keys: "Return to copy the answer", does: .Copy(c.answer.clone()) })
     }
-    if calculate(deck.query) is .Some(c) {
-        deck.first.push(CartridgeRow { name: c.answer.clone(), detail: c.sum.clone(), icon: "equal.circle", keys: "Return to copy the answer", target: "copy:${c.answer}" })
-    }
+    answer
 }

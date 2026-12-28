@@ -1,11 +1,7 @@
-namespace claret
+namespace cartridge.documents
 
-priv fn documents_deck(news: str, q: str) -> Deck {
-    let deck = make_deck(["documents"])
-    deck.news.insert("documents", news.clone())
-    deck.query = q.clone()
-    documents_cartridge(mut deck)
-    deck
+priv fn documents_for(news: str, q: str) -> cartridge.Answer {
+    answer(cartridge.typed(q, news))
 }
 
 priv fn two_hits() -> str {
@@ -13,50 +9,43 @@ priv fn two_hits() -> str {
 }
 
 test "inside lists documents as files, with the words that were found" {
-    let deck = documents_deck(two_hits(), "Inside net 30")
-    assert deck.first.len() == 2u64
-    assert deck.first[0].name == "Lease.pdf"
-    assert deck.first[0].detail == "… due net 30 from receipt"
-    let row = ui_row_of(deck.first[0])
-    assert row.kind == 2u8 && row.id.is_empty()
-    assert row_action_of(row.kind, row.target) is .Some(ItemAction.OpenPath { path: "/Users/u/Documents/Lease.pdf" })
+    let got = documents_for(two_hits(), "Inside net 30")
+    assert got.first.len() == 2u64
+    assert got.first[0].name == "Lease.pdf"
+    assert got.first[0].detail == "… due net 30 from receipt"
+    assert got.first[0].does is .File("/Users/u/Documents/Lease.pdf")
 }
 
 test "markdown copies the document that was picked" {
-    let row = documents_deck(two_hits(), "markdown net 30").first[1]
-    assert row.target == "run:documents:copy /Users/u/Work/Terms.docx"
+    let row = documents_for(two_hits(), "markdown net 30").first[1]
+    assert row.does is .Run("copy /Users/u/Work/Terms.docx")
     assert row.icon == "/Users/u/Work/Terms.docx"
 }
 
-test "a search is sent once, and again when the words change" {
-    let deck = documents_deck("", "inside net")
-    assert deck.asks.len() == 1u64
-    assert deck.asks[0].id == "documents" && deck.asks[0].request == "find net"
-    assert deck.first[0].name == "Searching…"
-    documents_cartridge(mut deck)
-    assert deck.asks.len() == 1u64
-    deck.query = "inside net 30"
-    documents_cartridge(mut deck)
-    assert deck.asks.len() == 2u64
+test "a search asks for what was typed" {
+    let got = documents_for("", "inside net")
+    assert got.ask == "find net"
+    assert got.first[0].name == "Searching…"
+    assert documents_for("", "Inside net\t30").ask == "find net 30"
 }
 
 test "old results stay only while the words are being extended" {
-    assert documents_deck(two_hits(), "inside net 30 days").first.len() == 2u64
-    assert documents_deck(two_hits(), "inside lease").first[0].name == "Searching…"
+    assert documents_for(two_hits(), "inside net 30 days").first.len() == 2u64
+    assert documents_for(two_hits(), "inside lease").first[0].name == "Searching…"
 }
 
 test "inside says how much was read, and what was not" {
-    let none = documents_deck("ok\tzebra\t0\t4\t9\t2\n", "inside zebra").first
+    let none = documents_for("ok\tzebra\t0\t4\t9\t2\n", "inside zebra").first
     assert none[0].name == "No document has “zebra”"
     assert none[0].detail == "4 of 9 read so far  ·  2 could not be read"
-    assert documents_deck(two_hits(), "inside").first[0].detail == "9 documents  ·  1 could not be read"
-    let missing = documents_deck("no", "inside zebra").first[0]
-    assert missing.target.starts_with("copy:brew tap ") && missing.target.ends_with(missing.detail)
+    assert documents_for(two_hits(), "inside").first[0].detail == "9 documents  ·  1 could not be read"
+    let missing = documents_for("no", "inside zebra").first[0]
+    assert missing.does is .Copy(command) && command.starts_with("brew tap ") && command.ends_with(missing.detail)
 }
 
 test "documents stay out of ordinary searches" {
     for q in ["", "insider", "insides", "marked", "markdowns", "net 30"] {
-        let deck = documents_deck(two_hits(), q)
-        assert deck.first.is_empty() && deck.last.is_empty() && deck.asks.is_empty()
+        let got = documents_for(two_hits(), q)
+        assert got.first.is_empty() && got.last.is_empty() && got.ask.is_empty()
     }
 }

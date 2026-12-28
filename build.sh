@@ -15,6 +15,7 @@ if [[ ! -x "$BLOOD_BIN" ]]; then
   exit 1
 fi
 
+"$ROOT_DIR/plug.sh"
 cd "$ROOT_DIR/blood"
 "$BLOOD_BIN" pkg fetch --offline >/dev/null 2>&1 || "$BLOOD_BIN" pkg fetch
 "$BLOOD_BIN" check
