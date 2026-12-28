@@ -82,4 +82,10 @@ start_claret new
 draws new
 
 echo "== the same build records the screen"
-bash "$ROOT_DIR/eval/cartridges/record_installed.sh" "$APP" "$OUT_DIR/record" || { screencapture -x "$OUT_DIR/record/screen.png"; exit 1; }
+since="$(date '+%Y-%m-%d %H:%M:%S')"
+bash "$ROOT_DIR/eval/cartridges/record_installed.sh" "$APP" "$OUT_DIR/record" || {
+  screencapture -x "$OUT_DIR/record/screen.png" || true
+  log show --start "$since" --info --predicate 'process == "claret" OR process == "replayd"' > "$OUT_DIR/record/macos.log" 2>&1 || true
+  uptime
+  exit 1
+}
