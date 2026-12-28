@@ -8,6 +8,7 @@ priv fn plug_in_cartridges(mut deck: Deck) {
     documents_cartridge(mut deck)
     send_cartridge(mut deck)
     mark_cartridge(mut deck)
+    record_cartridge(mut deck)
     clips_cartridge(mut deck)
     emoji_cartridge(mut deck)
 }

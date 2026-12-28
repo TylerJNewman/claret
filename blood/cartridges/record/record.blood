@@ -1,0 +1,41 @@
+namespace claret
+
+priv fn recording_row(state: str) -> CartridgeRow {
+    if state == "no" {
+        return CartridgeRow { name: "Let Claret see the screen", detail: "Turn on Claret under Screen & System Audio Recording, then reopen it", icon: "lock", keys: "Return to open System Settings", target: "open:x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" }
+    }
+    if state == "on" {
+        return CartridgeRow { name: "Stop Recording", detail: "Saves it and copies it for your agent", icon: "stop.circle", keys: "Return to stop", target: "run:record:stop" }
+    }
+    CartridgeRow {
+        name: "Record the Screen",
+        detail: if state == "old" { "Needs macOS 15 or later" } else if state == "busy" { "Hold Shift to point at things" } else { "Hold Shift to point at things  ·  ⌃⌥R" },
+        icon: "record.circle",
+        keys: "Return to choose what to record",
+        target: "run:record:start",
+    }
+}
+
+pub fn record_cartridge(mut deck: Deck) {
+    if !cartridge_is_on(mut deck, "record", "Record the Screen", "Type record, or press ⌃⌥R") {
+        return
+    }
+    let q = lower_ascii_str(deck.query.trim())
+    if q.len() < 3u64 { return }
+    for word in ["record", "recording", "record screen", "record the screen", "screen record", "screen recording"] {
+        if !word.starts_with(q) { continue }
+        ask_cartridge_for(mut deck, "record", "look ${deck.now}")
+        let news = cartridge_news(deck, "record").split("\t")
+        let row = recording_row(news[0])
+        if q != word && !q.starts_with("record") {
+            deck.last.push(row)
+            return
+        }
+        deck.first.push(row)
+        if news.len() == 2u64 {
+            let parts = news[1].split("/")
+            deck.first.push(CartridgeRow { name: "Latest Recording", detail: parts[parts.len() - 2u64].clone(), icon: "", keys: "", target: news[1].clone() })
+        }
+        return
+    }
+}

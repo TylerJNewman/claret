@@ -52,7 +52,7 @@ def jobs(c, shots):
     c.fresh()
     c.do("type", text="cartridges")
     c.key("return")
-    for _ in range(8):
+    for _ in range(len([p for p in (HERE.parents[1] / "blood/cartridges").iterdir() if p.is_dir()]) - 1):
         s = c.key("down")
     shot("cartridges")
     res["list: the last cartridge can be reached"] = s["rows"][s["selected"]]["name"] == "Emoji"
