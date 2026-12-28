@@ -21,6 +21,8 @@ cp -R docs/example-drop-in/count ~/.config/claret/cartridges/count
 
 Open Claret, type `cartridges`, and turn on Count Words. Then type `count some words`. The example needs Python 3.
 
+For a larger one that is compiled, asks first, shows output as it comes, and opens other apps, see [Terminal](../drop-ins/terminal/README.md).
+
 The folder's name uses small letters, digits, `_` and `-`, starts with a letter, and has at most 32 characters. Two files are needed:
 
 - `card` is plain text. The first line is the name, and the second is the line shown in the Cartridges list.

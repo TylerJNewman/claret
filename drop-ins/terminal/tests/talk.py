@@ -69,6 +69,17 @@ def gone(pids, secs=4):
     return not alive(pids)
 
 
+def kept_by_claret(t, base):
+    reader = base / "rows"
+    subprocess.run(["clang", "-std=c23", "-fobjc-arc", "-w", f"-I{HERE.parents[2] / 'blood'}", *[x for f in ("AppKit", "ApplicationServices", "Carbon", "QuartzCore") for x in ("-framework", f)], str(HERE / "rows.m"), "-o", str(reader)], check=True)
+    queries = ["git status", "ls", "$ ls", "$ rm x", "aws sso login", "$ aws sso login", "$ vim x", "$ cat a:b", "$ echo \"a\\b\" | tee 'c' && rm -rf ~/x", "$ echo 🩸❤️ ünï 日本語"]
+    queries += ["$ echo " + letter * (493 // len(letter.encode())) for letter in ("a", "é", "🩸", '"', "\\")]
+    said = "\n".join(json.dumps({"query": q, "rows": t.typed(q)}) for q in queries)
+    done = subprocess.run([str(reader)], input=said, capture_output=True, text=True, env={**os.environ, "HOME": str(base / "home")})
+    print(done.stdout.strip())
+    return done.returncode == 0
+
+
 def jobs(folder, home, tmp, res):
     def start():
         t = Terminal(folder, home, tmp)
@@ -94,6 +105,7 @@ def jobs(folder, home, tmp, res):
     res["typed: a command that only reads runs on one Return"] = rows[0]["page"] == "git status" and json.loads(rows[0]["other"]["run"]) == ["Rex", "", "git status"]
     rows = t.typed("$ rm x")
     res["typed: another command asks, with the exact text"] = len(rows) == 1 and rows[0]["ask"]["text"] == "rm x" and [r["name"] for r in rows[0]["ask"]["rows"]] == ["Run rm x", "Open in Rex", "Open in Ghostty", "Run on devbox"]
+    res["typed: Claret keeps every row"] = kept_by_claret(t, folder.parent)
     res["typed: other words give no rows"] = t.typed("holiday photos") == []
     t.send(*[{"event": "typed", "query": f"$ echo {i}", "now": 0} for i in range(3000)])
     got = []
@@ -186,9 +198,9 @@ def main():
         for name in (".zshrc", ".bash_profile"):
             (home / name).write_text('export PATH="$HOME/tools:$PATH"\n')
         jobs(folder, home, tmp, res)
-        left = {str(p.relative_to(base)) for p in base.rglob("*") if p.is_file()} - {"terminal/card", "terminal/run", "home/.zshrc", "home/.bash_profile", "home/pids", "tmp/errors"}
+        left = {str(p.relative_to(base)) for p in base.rglob("*") if p.is_file()} - {"terminal/card", "terminal/run", "rows", "home/.zshrc", "home/.bash_profile", "home/pids", "tmp/errors"}
         print("files left:", sorted(left))
-        kept = [p for p in base.rglob("*") if p.is_file() and p.name not in ("run", "pids") and b"holiday" in p.read_bytes()]
+        kept = [p for p in base.rglob("*") if p.is_file() and p.name not in ("run", "rows", "pids") and b"holiday" in p.read_bytes()]
         res["nothing typed is kept, and nothing is logged"] = not kept and (tmp / "errors").read_bytes() == b""
         res["it writes no files"] = left == set()
     finally:
