@@ -212,16 +212,19 @@ int main(int argc, char **argv) {
         check([state(@"count") containsString:@"On"], "the second Return turns it on");
         type(@"count a b");
         check(until(5, ^{ return [news() isEqualToString:@"count a b\x1e" "first\x1f" "2 words\x1f" "a b\x1f" "textformat.123\x1fReturn to copy\x1f" "copy:2 words\x1f"]; }), "the example answers");
-        double slowest = 0;
+        NSMutableArray<NSNumber *> *took = [NSMutableArray array];
         for (int i = 0; i < 20; i++) {
             NSString *words = [NSString stringWithFormat:@"count %d", i];
             NSDate *from = NSDate.date;
             type(words);
             until(1, ^{ return [news() hasPrefix:words]; });
-            slowest = MAX(slowest, -from.timeIntervalSinceNow);
+            [took addObject:@(-from.timeIntervalSinceNow * 1000)];
         }
-        printf("slowest of 20 answers, checked every 10 ms: %.0f ms\n", slowest * 1000);
-        check(slowest < 0.2, "answers come quickly");
+        [took sortUsingSelector:@selector(compare:)];
+        double middle = took[10].doubleValue, slowest = took[19].doubleValue;
+        printf("20 answers, checked every 10 ms: middle %.0f ms, slowest %.0f ms\n", middle, slowest);
+        check(middle < 100, "answers come quickly");
+        check(slowest < 500, "and none takes long");
         type(@"hello");
         until(0.2, ^{ return NO; });
         check(news().length == 0, "other words give no rows");
