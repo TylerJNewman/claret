@@ -211,3 +211,10 @@ test "Command Return does a cartridge row's other thing" {
     let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1003u64, cfg_stamp: 100u64 }, none)
     assert step_launcher(mut st, LauncherEvent.RowSecondary { op: SecondaryOp.Reveal, row_index: 0u64, now_ts: 1004u64 }, plain).is_empty()
 }
+
+test "letters that a Mac reads as s or k ask first" {
+    assert command_can_destroy("ſudo ls")
+    assert command_can_destroy("Kill 1")
+    assert command_can_destroy("RM x")
+    assert !command_can_destroy("git status")
+}
