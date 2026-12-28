@@ -124,7 +124,7 @@ priv fn push_ui_rows(rows: Vec<UiRow>, recent_apps: Vec<str>, previous_first: bo
             i += 1
             continue
         }
-        MacUI.push_result(r.kind, caps, r.name, r.target, if previous_first && i == 0u64 { "Previous app" } else { row_detail_of(r.kind, r.target) }, "${choose}${row_keys_of(r.kind, r.target, running, mode_flags)}", r.mtime.to_i64())
+        MacUI.push_result(r.kind, caps, r.name, r.target, if previous_first && i == 0u64 { "Previous app" } else if r.kind == 2u8 { r.detail } else { row_detail_of(r.kind, r.target) }, "${choose}${row_keys_of(r.kind, r.target, running, mode_flags)}", r.mtime.to_i64())
         i += 1
     }
     MacUI.render_results(mode_flags)
@@ -326,9 +326,63 @@ priv fn render_ui_query(
     }
     if !is_help_query(qstr) && !qstr.starts_with(">") && !is_path_query(qstr) {
         add_cartridge_rows(mut deck, qstr, cur_ts, mut rows)
+        for ask in deck.asks { let _ = MacUI.cartridge_start(ask.id, ask.request) }
+        deck.asks.clear()
     }
     MacUI.set_note(list_note(mode_flags, first, rows.len(), found), first.to_u32(), total.to_u32())
     push_ui_rows(rows, recent_apps, previous_first, mode_flags)
+}
+
+priv fn keep_kind(from: Vec<UiRow>, kind: u8, limit: u64, home: str, mut out: Vec<UiRow>) {
+    let kept: u64 = 0u64
+    for r in from {
+        if r.kind == kind && kept < limit {
+            let c = clone_ui_row(r)
+            if kind == 3u8 { c.detail = place_words(home, r.target) }
+            out.push(move c)
+            kept += 1u64
+        }
+    }
+}
+
+priv fn find_places(
+    home: str,
+    index: Index,
+    fi: FileIndex,
+    recent_fi: FileIndex,
+    boosts: BoostLookup,
+    file: str,
+    q: str,
+    mut buf: Vec<u8>,
+    mut m: fuzzy.Matcher,
+    mut scratch: QueryScratch,
+    mut top: Vec<Hit>,
+) -> Vec<UiRow> needs { std.sys.Fs, MacUI } {
+    let out = Vec.new<UiRow>()
+    let part = Vec.new<UiRow>()
+    if q.trim().is_empty() {
+        let got = MacUI.apps_for_file_copy(file, mut buf.view_of_mut())
+        app_choice_rows(std.text.from_utf8_lossy(buf.view_of()[0u64..got]), mut part)
+        keep_kind(part, 0u8, 4u64, home, mut out)
+        let _ = query_path_dir(home, boosts, "~/", max_browse_rows(), mut m, mut part)
+        keep_kind(part, 3u8, max_result_rows(), home, mut out)
+    } else if is_path_query(q) {
+        let _ = query_path_dir(home, boosts, q, max_browse_rows(), mut m, mut part)
+        keep_kind(part, 3u8, max_browse_rows(), home, mut out)
+    } else {
+        query_index(index, q, 24u64, 4u8, mut m, mut scratch, mut top)
+        populate_rows_from_hits(index, top, mut part)
+        tidy_app_rows(q, mut part)
+        keep_kind(part, 0u8, 4u64, home, mut out)
+        query_file_index(fi, recent_fi, boosts, "> ${q} folder", 24u64, mut m, mut part)
+        let apps = out.len()
+        keep_kind(part, 3u8, max_result_rows(), home, mut out)
+        if out.len() == apps {
+            query_file_index(fi, recent_fi, boosts, "> ${q}", 24u64, mut m, mut part)
+            keep_kind(part, 3u8, max_result_rows(), home, mut out)
+        }
+    }
+    out
 }
 
 priv fn render_looks(current: str, scroll: u64, mut rows: Vec<UiRow>) needs { MacUI } {
@@ -569,6 +623,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     MacUI.set_title(row.name)
                     MacUI.set_note("", 0u32, 0u32)
                     action_rows(row, row_is_running(row, recent_apps), mut rows)
+                    add_cartridge_actions(mut deck, row, mut rows)
                     push_ui_rows(rows, recent_apps, false, mode_flag_actions())
                 }
                 LauncherEffect.RenderOpenWith { row } => {
@@ -652,11 +707,19 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 LauncherEffect.ShowPage { text } => {
                     MacUI.show_page(if text.is_empty() { "Working…" } else { text }, if text.is_empty() { "Esc to go back" } else { "↑↓ to scroll  ·  Return to copy  ·  Esc to go back" })
                 }
+                LauncherEffect.RenderPick { id, file, query } => {
+                    let found = find_places(home, index, file_index, recent_index, boosts, file, query, mut apps_buf, mut m, mut scratch, mut top)
+                    pick_rows(mut deck, id, file, query, move found, mut rows)
+                    MacUI.set_title(deck.title)
+                    MacUI.set_note("", 0u32, 0u32)
+                    push_ui_rows(rows, recent_apps, false, mode_flag_actions())
+                }
                 LauncherEffect.CopyPage { text } => {
                     let _ = MacUI.copy_text(text)
                 }
                 LauncherEffect.ShowFailure { message } => {
                     rows.clear()
+                    MacUI.set_title("")
                     MacUI.show_notice(message, 0u32)
                 }
                 LauncherEffect.PresentPanel => {
@@ -670,10 +733,12 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 }
                 LauncherEffect.ReloadConfig { force_walk } => {
                     let prev_walk_sig = state.walk_sig
-                    let new_cfg = load_config(config_path)
-                    let new_walk_sig = walk_config_signature(new_cfg)
-                    state.cfg = new_cfg
+                    if reload_config(config_path) is .Some(new_cfg) { state.cfg = new_cfg }
+                    let new_walk_sig = walk_config_signature(state.cfg)
                     state.walk_sig = new_walk_sig
+                    for id in deck.on {
+                        if !vec_contains_str(state.cfg.cartridges, id) { let _ = MacUI.cartridge_start(id, "off") }
+                    }
                     apply_ui_config(state.cfg, state.walk_sig)
                     set_deck_on(mut deck, state.cfg.cartridges)
                     start_cartridges(mut deck, mut apps_buf)
@@ -756,6 +821,8 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                         ItemAction.SetQuery { .. } => -1,
                         ItemAction.ChooseCartridges => -1,
                         ItemAction.OpenPage { .. } => -1,
+                        ItemAction.PickFor { .. } => -1,
+                        ItemAction.OpenWithApp { path, app } => MacUI.open_with(path, app),
                         ItemAction.CopyText { text } => MacUI.copy_text(text),
                         ItemAction.RunCartridge { id, request } => MacUI.cartridge_start(id, request),
                     }
@@ -789,7 +856,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                         }
                         SecondaryOp.Reveal => {
                             let rrc = MacUI.reveal_path(row.target)
-                            if rrc == 0 {
+                            if rrc == 0 && !row.id.is_empty() {
                                 let norm_q = normalize_history_query(query)
                                 commit_usage_after_action(frec_path, qh_path, mut frec_table, mut boosts, mut index, mut qh, row, norm_q, !norm_q.is_empty(), ats)
                             }

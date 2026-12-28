@@ -16,6 +16,8 @@ pub enum ItemAction {
     CopyText { text: str },
     RunCartridge { id: str, request: str },
     OpenPage { id: str, request: str },
+    OpenWithApp { path: str, app: str },
+    PickFor { id: str, file: str },
 }
 
 @derive(Copy)
@@ -45,6 +47,7 @@ pub enum PanelMode {
     PickingLook,
     PickingCartridges,
     Page { query: str, text: str },
+    PickingFor { query: str, id: str, file: str },
 }
 
 pub struct LauncherState {
@@ -112,6 +115,7 @@ pub enum LauncherEffect {
     StartPage { id: str, request: str, title: str },
     StopPage,
     ShowPage { text: str },
+    RenderPick { id: str, file: str, query: str },
     CopyPage { text: str },
     ShowFailure { message: str },
     Stop,
@@ -126,6 +130,7 @@ pub fn cap_tabbable() -> u32 { 16u32 }
 pub fn cap_running() -> u32 { 32u32 }
 pub fn cap_shows_hotkey() -> u32 { 64u32 }
 pub fn cap_file() -> u32 { 128u32 }
+pub fn cap_draggable() -> u32 { 8192u32 }
 pub fn cap_look(id: u32) -> u32 { (id + 1u32) << 16u32 }
 
 pub fn max_result_rows() -> u64 { 8u64 }
@@ -480,6 +485,10 @@ pub fn row_caps_of(kind: u8, target: str) -> u32 {
                 caps |= icon_bits
             }
             ItemAction.OpenPage { .. } => {}
+            ItemAction.PickFor { .. } => {}
+            ItemAction.OpenWithApp { .. } => {
+                caps |= cap_dismiss_on_activate()
+            }
             ItemAction.CopyText { .. } => {
                 caps |= cap_dismiss_on_activate()
             }
@@ -492,7 +501,7 @@ pub fn row_caps_of(kind: u8, target: str) -> u32 {
             ItemAction.OpenPath { .. } => {
                 caps |= cap_dismiss_on_activate() | cap_revealable() | cap_copyable() | cap_quicklookable()
                 if kind == 2u8 || kind == 3u8 {
-                    caps |= cap_file()
+                    caps |= cap_file() | cap_draggable()
                 }
                 if kind == 3u8 {
                     caps |= cap_tabbable()
@@ -532,6 +541,8 @@ pub fn should_record_usage_for_action(norm_q: str, action: ItemAction) -> bool {
         ItemAction.CopyText { .. } => false,
         ItemAction.RunCartridge { .. } => false,
         ItemAction.OpenPage { .. } => false,
+        ItemAction.OpenWithApp { .. } => false,
+        ItemAction.PickFor { .. } => false,
         ItemAction.SetQuery { .. } => false,
         _ => true,
     }
@@ -638,6 +649,7 @@ priv fn active_query_of(mode: PanelMode) -> str {
         PanelMode.PickingLook => "",
         PanelMode.PickingCartridges => "",
         PanelMode.Page { query, .. } => query.clone(),
+        PanelMode.PickingFor { query, .. } => query.clone(),
         PanelMode.Hidden { .. } => "",
     }
 }
@@ -713,6 +725,11 @@ priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out:
                 out.push(LauncherEffect.StartPage { id: id.clone(), request: request.clone(), title: row.name.clone() })
                 out.push(LauncherEffect.ShowPage { text: "" })
             }
+            ItemAction.PickFor { id, file } => {
+                state.mode = PanelMode.PickingFor { query: cur_q, id: id.clone(), file: file.clone() }
+                out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
+                out.push(LauncherEffect.RenderPick { id: id.clone(), file: file.clone(), query: "" })
+            }
             ItemAction.ReloadConfig => {
                 state.mode = PanelMode.Hidden { resume_query: "", dismissed_at: 0u64 }
                 state.last_refresh_ts = now_ts
@@ -755,9 +772,21 @@ priv fn run_secondary(mut state: LauncherState, op: SecondaryOp, row: UiRow, now
     }
 }
 
+priv fn needs_open_panel(ev: LauncherEvent) -> bool {
+    match ev {
+        LauncherEvent.QueryChanged { .. } => true,
+        LauncherEvent.ActivateRow { .. } => true,
+        LauncherEvent.RowSecondary { .. } => true,
+        _ => false,
+    }
+}
+
 pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRow>) -> Vec<LauncherEffect> {
     let out = Vec.with_capacity<LauncherEffect>(8u64)
     let had_page = state.mode is PanelMode.Page { .. }
+    if state.mode is PanelMode.Hidden { .. } && needs_open_panel(ev) {
+        return move out
+    }
     match ev {
         LauncherEvent.Quit => {
             out.push(LauncherEffect.Stop)
@@ -828,9 +857,13 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             }
         }
         LauncherEvent.QueryChanged { raw } => {
-            state.mode = PanelMode.Visible { query: raw.clone() }
-            state.scroll = 0u64
-            out.push(LauncherEffect.RenderQuery { query: raw.clone() })
+            if state.mode is PanelMode.PickingFor { id, file, .. } {
+                out.push(LauncherEffect.RenderPick { id: id.clone(), file: file.clone(), query: raw.clone() })
+            } else {
+                state.mode = PanelMode.Visible { query: raw.clone() }
+                state.scroll = 0u64
+                out.push(LauncherEffect.RenderQuery { query: raw.clone() })
+            }
         }
         LauncherEvent.FilesReady => {
             out.push(LauncherEffect.IngestFiles { rerender_query: file_rerender_query(state.mode) })
@@ -955,7 +988,9 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                 } else if state.mode is PanelMode.OpenWith { row, .. } {
                     close_with(mut state, LauncherEffect.OpenWithApp { path: row.target.clone(), app: rows[row_index].target.clone() }, mut out)
                 } else if acted_row_of(state.mode) is .Some(acted) {
-                    if rows[row_index].target == "act:openwith" {
+                    if rows[row_index].kind == 4u8 {
+                        activate_row(mut state, rows[row_index], now_ts, mut out)
+                    } else if rows[row_index].target == "act:openwith" {
                         state.mode = PanelMode.OpenWith { query: active_query_of(state.mode), row: clone_ui_row(acted) }
                         out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
                         out.push(LauncherEffect.RenderOpenWith { row: acted })

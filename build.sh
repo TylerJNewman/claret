@@ -24,10 +24,11 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   shopt -s nullglob
   CARTRIDGES=("$ROOT_DIR"/blood/cartridges/*/*.m)
   shopt -u nullglob
-  clang -shared -O2 -std=c23 -fobjc-arc -Wall -Wextra \
+  clang -shared -Oz -std=c23 -fobjc-arc -Wall -Wextra \
     -I"$ROOT_DIR/blood" \
     -framework AppKit -framework ApplicationServices -framework Carbon -framework Foundation -framework Quartz -framework QuartzCore \
     -install_name "@executable_path/libclaret_ui.dylib" \
+    -flto -Wl,-dead_strip -Wl,-exported_symbol,_bc_ui_api -Wl,-objc_stubs_small \
     "$ROOT_DIR/blood/mac/bc_panel.m" \
     "$ROOT_DIR/blood/mac/bc_actions.m" \
     "$ROOT_DIR/blood/mac/bc_walker.m" \

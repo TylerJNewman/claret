@@ -8,9 +8,12 @@ static OSStatus probe_register_hotkey(UInt32 c, UInt32 m, EventHotKeyID i, Event
 }
 #import <AppKit/AppKit.h>
 #define NSHomeDirectory() (@(getenv("HOME")))
+#define bc_card bc_card_real
 #include "../../blood/mac/bc_panel.m"
+#undef bc_card
 #include "../../blood/mac/bc_cartridge.h"
 #undef bc_ui_api
+#include <objc/runtime.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 
@@ -40,7 +43,42 @@ static void p_present(void) {
     dispatch_async(dispatch_get_main_queue(), ^{ bc_stop_outside_click_watch(); });
 }
 
+static BOOL p_still = NO;
+static NSEventModifierFlags p_held = 0;
+@implementation NSEvent (Probe)
++ (NSEventModifierFlags)modifierFlags { return p_held; }
+@end
+static NSPanel *p_card = nil;
+bc_card_t bc_card(CGFloat w, CGFloat h);
+bc_card_t bc_card(CGFloat w, CGFloat h) {
+    bc_card_t c = bc_card_real(w, h);
+    c.window.alphaValue = 0;
+    p_card = c.window;
+    return c;
+}
+@implementation NSWorkspace (Probe)
+- (BOOL)accessibilityDisplayShouldReduceMotion { return p_still; }
+@end
+static CAShapeLayer *p_line(CALayer *l) {
+    if ([l isKindOfClass:CAShapeLayer.class]) return (CAShapeLayer *)l;
+    for (CALayer *s in l.sublayers) { CAShapeLayer *f = p_line(s); if (f) return f; }
+    return nil;
+}
+static BOOL p_is_key = NO;
+static ClaretRowView *p_dragged = nil;
+@implementation ClaretRowView (Probe)
+- (NSDraggingSession *)beginDraggingSessionWithItems:(NSArray<NSDraggingItem *> *)items event:(NSEvent *)event source:(id<NSDraggingSource>)source {
+    (void)event;
+    NSURL *url = items[0].item;
+    NSDragOperation out = [source draggingSession:(id)self sourceOperationMaskForDraggingContext:NSDraggingContextOutsideApplication];
+    NSString *said = [NSString stringWithFormat:@"%lu %@", (unsigned long)out, url.path];
+    p_note(@"drag", (const uint8_t *)said.UTF8String, strlen(said.UTF8String));
+    p_dragged = self;
+    return nil;
+}
+@end
 @implementation ClaretPanel (Probe)
+- (BOOL)isKeyWindow { return p_is_key; }
 - (void)makeKeyAndOrderFront:(id)s { (void)s; self.alphaValue = 0; self.ignoresMouseEvents = YES; [self orderFrontRegardless]; }
 @end
 
@@ -59,16 +97,20 @@ static void p_text(NSView *v, NSMutableArray *out) {
 }
 static NSDictionary *p_state(void) {
     NSMutableArray *text = [NSMutableArray array], *rows = [NSMutableArray array], *ax = [NSMutableArray array];
-    for (NSWindow *w in NSApp.windows) if (w.isVisible && w.contentView && w.frame.size.width > 200) p_text(w.contentView, text);
+    for (NSWindow *w in NSApp.windows) if (w != p_card && w.isVisible && w.contentView && w.frame.size.width > 200) p_text(w.contentView, text);
     for (uint32_t i = 0; i < g_result_count; i++) {
         [rows addObject:@{@"kind": @(g_result_kinds[i]), @"name": g_result_names[i], @"target": g_result_targets[i]}];
         ClaretRowView *r = g_row_views[i];
         [ax addObject:@{@"element": @(r.isAccessibilityElement), @"label": r.accessibilityLabel ?: @"", @"role": r.accessibilityRole ?: @""}];
     }
+    NSMutableArray *said = [NSMutableArray array];
+    CAShapeLayer *line = p_card.isVisible ? p_line(p_card.contentView.layer) : nil;
+    if (line) p_text(p_card.contentView, said);
+    NSDictionary *card = line ? @{@"text": said, @"height": @(CGPathGetBoundingBox(line.path).size.height), @"moves": @(line.animationKeys.count > 0), @"clicks_pass": @(p_card.ignoresMouseEvents)} : @{};
     NSArray *log = [p_log copy];
     [p_log removeAllObjects];
-    return @{@"visible": @(g_panel.isVisible), @"query": g_search_field.stringValue ?: @"", @"selected": @(g_selected), @"rows": rows,
-             @"text": text, @"ax": ax, @"did": log, @"hotkey": g_hotkey_label ?: @"", @"stopping": @(atomic_load(&g_should_stop) != 0),
+    return @{@"card": card, @"visible": @(g_panel.isVisible), @"query": g_search_field.stringValue ?: @"", @"selected": @(g_selected), @"rows": rows,
+             @"text": text, @"pasteboard": [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString] ?: @"", @"ax": ax, @"did": log, @"hotkey": g_hotkey_label ?: @"", @"stopping": @(atomic_load(&g_should_stop) != 0),
              @"open_ms": @(p_open_ms), @"type_ms": @(p_type_ms)};
 }
 static void p_key(unsigned short code, NSEventModifierFlags f, NSString *ch) {
@@ -77,8 +119,11 @@ static void p_key(unsigned short code, NSEventModifierFlags f, NSString *ch) {
     if ((f & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) && [g_panel performKeyEquivalent:e]) return;
     [g_panel sendEvent:e];
 }
-static void p_shot(NSString *path) {
-    NSView *v = g_panel.contentView;
+static void p_mouse(ClaretRowView *r, NSEventType type, CGFloat x, CGFloat y, NSEventModifierFlags mods) {
+    [g_panel sendEvent:[NSEvent mouseEventWithType:type location:[r convertPoint:NSMakePoint(x, y) toView:nil] modifierFlags:mods
+        timestamp:0 windowNumber:g_panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]];
+}
+static void p_shot(NSString *path, NSView *v) {
     NSBitmapImageRep *b = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:(NSInteger)(v.bounds.size.width * 2) pixelsHigh:(NSInteger)(v.bounds.size.height * 2)
         bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
     b.size = v.bounds.size;
@@ -102,18 +147,35 @@ static void p_do(NSDictionary *c) {
         NSEvent *e = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:[r convertPoint:NSMakePoint(60, 20) toView:nil] modifierFlags:0
             timestamp:0 windowNumber:g_panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
         [r mouseDown:e];
+        [r mouseUp:e];
     } else if ([op isEqual:@"send_click"]) {
         ClaretRowView *r = g_row_views[[c[@"row"] unsignedIntegerValue]];
-        [g_panel sendEvent:[NSEvent mouseEventWithType:[c[@"right"] boolValue] ? NSEventTypeRightMouseDown : NSEventTypeLeftMouseDown
-            location:[r convertPoint:NSMakePoint([c[@"x"] doubleValue], 20) toView:nil] modifierFlags:[c[@"mods"] unsignedIntegerValue]
-            timestamp:0 windowNumber:g_panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]];
-    } else if ([op isEqual:@"news"]) bc_cartridge_news([c[@"name"] UTF8String], c[@"text"]);
+        BOOL right = [c[@"right"] boolValue];
+        p_mouse(r, right ? NSEventTypeRightMouseDown : NSEventTypeLeftMouseDown, [c[@"x"] doubleValue], 20, [c[@"mods"] unsignedIntegerValue]);
+        p_mouse(r, right ? NSEventTypeRightMouseUp : NSEventTypeLeftMouseUp, [c[@"x"] doubleValue], 20, [c[@"mods"] unsignedIntegerValue]);
+    } else if ([op isEqual:@"mouse"]) {
+        NSEventType type = [c[@"do"] isEqual:@"down"] ? NSEventTypeLeftMouseDown : [c[@"do"] isEqual:@"up"] ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDragged;
+        p_mouse(g_row_views[[c[@"row"] unsignedIntegerValue]], type, [c[@"x"] doubleValue], [c[@"y"] doubleValue], 0);
+    } else if ([op isEqual:@"drop"]) {
+        [p_dragged draggingSession:(id)p_dragged endedAtPoint:NSZeroPoint operation:[c[@"as"] unsignedIntegerValue]];
+    } else if ([op isEqual:@"key_window"]) {
+        p_is_key = [c[@"on"] boolValue];
+        if (!p_is_key) [g_delegate windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:g_panel]];
+    } else if ([op isEqual:@"flags"]) {
+        [g_panel sendEvent:[NSEvent keyEventWithType:NSEventTypeFlagsChanged location:NSZeroPoint modifierFlags:[c[@"mods"] unsignedIntegerValue] timestamp:0
+            windowNumber:g_panel.windowNumber context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:55]];
+    } else if ([op isEqual:@"held"]) p_held = [c[@"mods"] unsignedIntegerValue];
+    else if ([op isEqual:@"news"]) bc_cartridge_news([c[@"name"] UTF8String], c[@"text"]);
+    else if ([op isEqual:@"answer"]) bc_cartridge_answer([c[@"name"] UTF8String], c[@"text"]);
     else if ([op isEqual:@"news_then_return"]) {
         bc_cartridge_news([c[@"name"] UTF8String], c[@"text"]);
         dispatch_async(dispatch_get_main_queue(), ^{ p_key(36, 0, @"\r"); });
     } else if ([op isEqual:@"ax_menu"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformShowMenu];
     else if ([op isEqual:@"ax_press"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformPress];
-    else if ([op isEqual:@"shot"]) p_shot(c[@"path"]);
+    else if ([op isEqual:@"shot"]) p_shot(c[@"path"], g_panel.contentView);
+    else if ([op isEqual:@"start"]) for (NSString *r in c[@"requests"]) bc_ui_cartridge_start((const uint8_t *)[c[@"name"] UTF8String], strlen([c[@"name"] UTF8String]), (const uint8_t *)r.UTF8String, strlen(r.UTF8String));
+    else if ([op isEqual:@"card_shot"]) p_shot(c[@"path"], p_card.contentView);
+    else if ([op isEqual:@"reduce_motion"]) p_still = [c[@"on"] boolValue];
 }
 static dispatch_source_t p_src;
 static void p_listen(void) {
@@ -141,7 +203,13 @@ static void p_listen(void) {
     });
     dispatch_resume(p_src);
 }
+static NSPasteboard *p_board(id self, SEL _cmd) {
+    (void)self; (void)_cmd;
+    return [NSPasteboard pasteboardWithName:@"claret-probe"];
+}
 static int32_t p_init(uint32_t open) {
+    method_setImplementation(class_getClassMethod(NSPasteboard.class, @selector(generalPasteboard)), (IMP)p_board);
+    [NSPasteboard.generalPasteboard clearContents];
     p_log = [NSMutableArray array];
     p_t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     int32_t rc = bc_ui_init(open);

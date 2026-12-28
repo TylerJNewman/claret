@@ -936,6 +936,9 @@ test "a new shortcut must be safe, reads well, and replaces only its own config 
         assert load_config(p).hotkey == "opt+cmd+k"
         assert save_config_line(p, "hotkey", "ctrl+space")
         assert load_config(p).hotkey == "ctrl+space"
+        assert reload_config(p) is .Some(_)
+        std.sys.Fs.write(p, std.bytes.of_str(""))?
+        assert reload_config(p) is .None
     }
 }
 
@@ -1131,6 +1134,9 @@ test "Return goes into a folder while browsing, and opens it in Finder from a se
     assert opened[0] is LauncherEffect.HidePanel
     assert (row_caps_of(3u8, "/home/u/Trips") & cap_file()) != 0u32
     assert (row_caps_of(0u8, "/Applications/Safari.app") & cap_file()) == 0u32
+    for row in [(2u8, "/home/u/a.txt", true), (3u8, "/home/u/Trips", true), (0u8, "/Applications/Safari.app", false), (1u8, "act:copyfile", false), (4u8, "copy:/a.txt", false)] {
+        assert ((row_caps_of(row.0, row.1) & cap_draggable()) != 0u32) == row.2
+    }
 }
 
 test "a long folder scrolls one row at a time, and typing goes back to the top" {
@@ -1359,4 +1365,91 @@ test "A failed action brings the window back with the reason" {
     assert st.mode is PanelMode.Visible { query: "" }
     assert out[2] is LauncherEffect.ShowFailure { message: "Zed could not be opened." }
     assert out[3] is LauncherEffect.PresentPanel
+}
+
+priv fn order_event(which: u64) -> LauncherEvent {
+    if which == 0u64 { LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 } }
+    else if which == 1u64 { LauncherEvent.Hidden { reason: DismissReason.Blur, now_ts: 1001u64 } }
+    else if which == 2u64 { LauncherEvent.Hidden { reason: DismissReason.Escape, now_ts: 1001u64 } }
+    else if which == 3u64 { LauncherEvent.QueryChanged { raw: "why" } }
+    else if which == 4u64 { LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1001u64 } }
+    else if which == 5u64 { LauncherEvent.ActivateRow { row_index: 1u64, now_ts: 1001u64 } }
+    else if which == 6u64 { LauncherEvent.Back }
+    else if which == 7u64 { LauncherEvent.CartridgeNews { page: "late answer" } }
+    else if which == 8u64 { LauncherEvent.FilesReady }
+    else if which == 9u64 { LauncherEvent.ShowActions { row_index: 1u64 } }
+    else { LauncherEvent.RowSecondary { op: SecondaryOp.Reveal, row_index: 1u64, now_ts: 1001u64 } }
+}
+
+test "every order of late results and key presses keeps a closed panel closed and one page running" {
+    let rows = Vec.new<UiRow>()
+    rows.push(UiRow { kind: 4u8, name: "Ask", target: "page:ask:codex why", id: "", score: 1, entry_idx: 0u64, mtime: 0u64 })
+    rows.push(UiRow { kind: 0u8, name: "Mail", target: "/Applications/Mail.app", id: "app:/Applications/Mail.app", score: 1, entry_idx: 0u64, mtime: 0u64 })
+    let code: u64 = 0u64
+    while code < 161051u64 {
+        let st = make_launcher_state("", default_config(), 0u64, 100u64, 1000u64)
+        let pages: u64 = 0u64
+        let rest = code
+        let at: u64 = 0u64
+        while at < 5u64 {
+            let which = rest % 11u64
+            rest = rest / 11u64
+            at += 1u64
+            let closed = st.mode is PanelMode.Hidden { .. }
+            let effects = step_launcher(mut st, order_event(which), rows)
+            let i: u64 = 0u64
+            while i < effects.len() {
+                if effects[i] is LauncherEffect.StartPage { .. } { pages += 1u64 }
+                if effects[i] is LauncherEffect.StopPage {
+                    assert pages == 1u64
+                    pages = 0u64
+                }
+                if closed {
+                    assert !(effects[i] is LauncherEffect.ExecuteAction { .. })
+                    assert !(effects[i] is LauncherEffect.ExecuteSecondary { .. })
+                    assert !(effects[i] is LauncherEffect.StartPage { .. })
+                    assert !(effects[i] is LauncherEffect.ShowPage { .. })
+                }
+                i += 1u64
+            }
+            assert pages == (if st.mode is PanelMode.Page { .. } { 1u64 } else { 0u64 })
+            if closed && which != 0u64 {
+                assert st.mode is PanelMode.Hidden { .. }
+            }
+        }
+        code += 1u64
+    }
+}
+
+test "every order of events around picking an app or folder keeps the file, and a closed panel moves nothing" {
+    let rows = Vec.new<UiRow>()
+    rows.push(UiRow { kind: 4u8, name: "Send to…", target: "pick:send:/h/Plan.pdf", id: "", score: 1, entry_idx: 0u64, mtime: 0u64 })
+    rows.push(UiRow { kind: 4u8, name: "Move to Trips", target: "run:send:move\t/h/Plan.pdf\t/h/Trips", id: "", score: 1, entry_idx: 0u64, mtime: 0u64 })
+    let code: u64 = 0u64
+    let picks: u64 = 0u64
+    while code < 14641u64 {
+        let st = make_launcher_state("", default_config(), 0u64, 100u64, 1000u64)
+        let rest = code
+        let at: u64 = 0u64
+        while at < 4u64 {
+            let which = rest % 11u64
+            rest = rest / 11u64
+            at += 1u64
+            let closed = st.mode is PanelMode.Hidden { .. }
+            let picking = st.mode is PanelMode.PickingFor { .. }
+            let effects = step_launcher(mut st, order_event(which), rows)
+            for e in effects {
+                if e is LauncherEffect.RenderPick { file, .. } {
+                    assert !closed
+                    assert file == "/h/Plan.pdf"
+                    picks += 1u64
+                }
+                if closed { assert !(e is LauncherEffect.ExecuteAction { .. }) }
+            }
+            if picking && which == 3u64 { assert st.mode is PanelMode.PickingFor { file: "/h/Plan.pdf", .. } }
+            if closed && which != 0u64 { assert st.mode is PanelMode.Hidden { .. } }
+        }
+        code += 1u64
+    }
+    assert picks > 0u64
 }
