@@ -101,6 +101,10 @@ pub fn cartridge_news(deck: Deck, id: str) -> str {
     deck.news.lookup(id) ?? ""
 }
 
+pub fn renew_screen_row() -> CartridgeRow {
+    CartridgeRow { name: "Already on?", detail: "Remove with −, add with +, then reopen", icon: "arrow.clockwise", keys: "Return to open System Settings", target: "open:x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" }
+}
+
 pub fn ask_cartridge_for(mut deck: Deck, id: str, request: str) {
     if (deck.asked.lookup(id) ?? "") != request {
         deck.asked.insert(id.clone(), request.clone())

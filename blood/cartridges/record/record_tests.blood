@@ -38,7 +38,10 @@ test "record shows the latest video as a file, and can be stopped" {
 
 test "record says how to let Claret see the screen, and hides a shortcut it could not get" {
     assert record_rows_for("record", "no").0[0].target.starts_with("open:x-apple.systempreferences:")
-    assert record_rows_for("record", "no").0[0].detail.contains("Remove Claret")
+    let refused = record_rows_for("record", "no").0
+    assert refused.len() == 2u64 && refused[0].detail.starts_with("Turn on Claret")
+    assert refused[1].detail.starts_with("Remove") && refused[1].target == refused[0].target
+    assert record_rows_for("record", "ok").0.len() == 1u64
     assert record_rows_for("record", "ok").0[0].detail.ends_with("⌃⌥R")
     assert !record_rows_for("record", "busy").0[0].detail.contains("⌃⌥R")
 }

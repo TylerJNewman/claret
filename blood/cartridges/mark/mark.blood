@@ -2,7 +2,7 @@ namespace claret
 
 priv fn mark_row(news: str) -> CartridgeRow {
     if news == "no" {
-        return CartridgeRow { name: "Let Claret see the screen", detail: "Already on? Remove Claret with −, then add it with +", icon: "lock", keys: "Return to open System Settings  ·  Then reopen Claret", target: "open:x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" }
+        return CartridgeRow { name: "Let Claret see the screen", detail: "Turn on Claret, then reopen it", icon: "lock", keys: "Return to open System Settings", target: "open:x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" }
     }
     CartridgeRow {
         name: "Mark Up the Screen",
@@ -20,7 +20,9 @@ pub fn mark_cartridge(mut deck: Deck) {
     let q = lower_ascii_str(deck.query.trim())
     for word in ["mark up", "markup", "circle", "annotate", "screenshot"] {
         if q == "mark" || q == word {
-            deck.first.push(mark_row(cartridge_news(deck, "mark")))
+            let news = cartridge_news(deck, "mark")
+            deck.first.push(mark_row(news))
+            if news == "no" { deck.first.push(renew_screen_row()) }
             return
         }
         if q.len() >= 3u64 && word.starts_with(q) {
