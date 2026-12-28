@@ -66,6 +66,12 @@ def jobs(c):
     s = c.key("down", OPTION)
     res["a short list: Option-Down picks the last row"] = names(s) == first and s["selected"] == len(first) - 1
     c.fresh()
+    s = c.do("type", text="quartz memo")
+    first = names(s)
+    for _ in range(8):
+        s = c.key("down")
+    res["exactly eight results: Down on the last goes back to the first"] = len(first) == 8 and names(s) == first and s["selected"] == 0
+    c.fresh()
     typed = sorted(c.do("type", text="harbor note"[:n], wait=0.03)["type_ms"] for _ in range(5) for n in range(1, 12))
     res["ms to show after typing, middle and slowest 5%"] = [round(typed[len(typed) // 2], 1), round(typed[int(len(typed) * 0.95)], 1)]
     return res
@@ -75,7 +81,7 @@ def main():
     tmp = Path(tempfile.mkdtemp(prefix="claret-scroll", dir="/private/tmp"))
     try:
         build_probe(tmp / "probe.dylib")
-        make_home(tmp / "home", [[f"Documents/{f}", 1] for f in FILES] + [["Documents/Cedar Plan.txt", 1], ["Documents/Cedar Plan Two.txt", 1]])
+        make_home(tmp / "home", [[f"Documents/{f}", 1] for f in FILES] + [[f"Documents/Quartz Memo {i}.txt", 1] for i in range(8)] + [["Documents/Cedar Plan.txt", 1], ["Documents/Cedar Plan Two.txt", 1]])
         c = Claret(tmp / "probe.dylib", tmp / "home", "hotkey\tnone\n")
         try:
             res = jobs(c)

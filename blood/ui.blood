@@ -275,7 +275,7 @@ priv fn render_ui_query(
     mut rows: Vec<UiRow>,
 ) needs { std.sys.Fs, MacUI } {
     let norm_q = if qh.is_empty() { "" } else { normalize_history_query(qstr) }
-    let fetch_limit: u64 = if norm_q.is_empty() { 8u64 } else { 24u64 }
+    let fetch_limit: u64 = if norm_q.is_empty() { max_result_rows() + 1u64 } else { 24u64 }
     let previous_first = false
     let mode_flags: u32 = if qstr.starts_with(">") { mode_flag_file_search() } else if shows_inline_files(qstr) { mode_flag_inline_files() } else { 0u32 }
     if boosts.map.len() < new_user_opens() {
@@ -319,8 +319,8 @@ priv fn render_ui_query(
         lowest = min_inline_file_score()
         add_unseen_rows(rows, lowest_score(), mut others)
         if shows_inline_files(qstr) {
-            query_file_index(fi, recent_fi, boosts, qstr, 8u64, mut m, mut files)
-            more = files.len() == 8u64 && files[7u64].score >= lowest
+            query_file_index(fi, recent_fi, boosts, qstr, max_result_rows() + 1u64, mut m, mut files)
+            more = files.len() > max_result_rows() && files[max_result_rows()].score >= lowest
         }
         append_inline_files(mut rows, files)
     }
@@ -328,12 +328,11 @@ priv fn render_ui_query(
     send_asks(mut deck)
     if scroll > 0u64 && more {
         query_file_index(fi, recent_fi, boosts, qstr, max_found_files(), mut m, mut files)
-        more = false
     }
     add_unseen_rows(others, lowest_score(), mut rows)
     add_unseen_rows(files, lowest, mut rows)
-    let total = rows.len() + (if more { 1u64 } else { 0u64 })
-    let first = scroll_start(scroll, rows.len())
+    let total = rows.len()
+    let first = scroll_start(scroll, total)
     keep_rows_from(first, mut rows)
     MacUI.set_note(list_note(mode_flags, first, rows.len(), found), first.to_u32(), total.to_u32())
     push_ui_rows(rows, recent_apps, previous_first, mode_flags)
