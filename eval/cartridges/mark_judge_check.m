@@ -7,6 +7,7 @@ BOOL g_cartridge_answer = NO;
 void bc_fail(uint64_t gen, NSString *message) { (void)gen, (void)message; }
 void bc_announce(NSWindow *from, NSString *words) { (void)from, (void)words; }
 void bc_cartridge_add(bc_cartridge_t cartridge) { (void)cartridge; }
+NSString *bc_screen_refusal(BOOL allowed) { return allowed ? nil : @"no"; }
 void bc_cartridge_news(const char *name, NSString *news) { (void)name, (void)news; }
 bc_card_t bc_card(CGFloat width, CGFloat height) { (void)width, (void)height; return (bc_card_t){0}; }
 

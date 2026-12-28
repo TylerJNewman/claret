@@ -1,8 +1,8 @@
 namespace claret
 
 priv fn recording_row(state: str) -> CartridgeRow {
-    if state == "no" {
-        return CartridgeRow { name: "Let Claret see the screen", detail: "Turn on Claret, then reopen it", icon: "lock", keys: "Return to open System Settings", target: "open:x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" }
+    if state == "no" || state == "updated" {
+        return screen_row(state)
     }
     if state == "on" {
         return CartridgeRow { name: "Stop Recording", detail: "Saves it and copies it for your agent", icon: "stop.circle", keys: "Return to stop", target: "run:record:stop" }

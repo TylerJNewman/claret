@@ -134,9 +134,9 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleVersion</key>
-    <string>19</string>
+    <string>20</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.11.0</string>
+    <string>0.12.0</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Claret uses this to control another app only when you ask it to, such as switching to dark mode or opening a command in your terminal app.</string>
     <key>LSUIElement</key>

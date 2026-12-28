@@ -30,6 +30,9 @@ test "mark says how to let Claret see the screen, and hides a shortcut it could 
     let refused = mark_rows_for("mark", "no").0
     assert refused.len() == 2u64 && refused[0].detail.starts_with("Turn on Claret")
     assert refused[1].detail.starts_with("Remove") && refused[1].target == refused[0].target
+    let updated = mark_rows_for("mark", "updated").0
+    assert updated.len() == 1u64 && updated[0].name == "Claret was updated"
+    assert updated[0].detail.starts_with("Remove with") && updated[0].target == refused[0].target
     assert mark_rows_for("mark", "ok").0.len() == 1u64
     assert mark_rows_for("mark", "ok").0[0].detail.ends_with("⌃⌥M")
     assert !mark_rows_for("mark", "busy").0[0].detail.contains("⌃⌥M")

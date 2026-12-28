@@ -286,7 +286,7 @@ static BOOL mark_too_old(void) {
 }
 
 static void mark_tell(void) {
-    bc_cartridge_news("mark", mark_too_old() ? @"old" : !CGPreflightScreenCaptureAccess() ? @"no" : g_mark_key == NULL ? @"busy" : @"ok");
+    bc_cartridge_news("mark", mark_too_old() ? @"old" : bc_screen_refusal(CGPreflightScreenCaptureAccess()) ?: (g_mark_key == NULL ? @"busy" : @"ok"));
 }
 
 static void mark_begin(void) {

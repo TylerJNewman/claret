@@ -39,6 +39,8 @@ typedef struct {
     BOOL running;
     BOOL early;
     BOOL finished;
+    BOOL empty;
+    NSString *draft;
 }
 @end
 
@@ -94,7 +96,7 @@ static BOOL record_too_old(void) {
 }
 
 static void record_tell(void) {
-    NSString *state = g_record_state >= RECORD_STARTING ? @"on" : record_too_old() ? @"old" : !CGPreflightScreenCaptureAccess() ? @"no" : g_record_key == NULL ? @"busy" : @"ok";
+    NSString *state = g_record_state >= RECORD_STARTING ? @"on" : record_too_old() ? @"old" : bc_screen_refusal(CGPreflightScreenCaptureAccess()) ?: (g_record_key == NULL ? @"busy" : @"ok");
     NSString *home = record_home();
     NSArray<NSString *> *folders = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:home error:nil] sortedArrayUsingSelector:@selector(compare:)];
     for (NSString *each in folders.reverseObjectEnumerator) {
@@ -275,6 +277,16 @@ static void record_hand_over(NSString *folder, NSArray<NSString *> *stills, doub
     record_end(words, 2.4);
 }
 
+static AVAsset *record_asset(NSString *video) {
+    [[NSBundle bundleWithPath:@"/System/Library/Frameworks/AVFoundation.framework"] load];
+    return [NSClassFromString(@"AVURLAsset") URLAssetWithURL:[NSURL fileURLWithPath:video] options:nil];
+}
+
+static double record_length(AVAsset *asset) {
+    CMTime took = asset.duration;
+    return took.timescale > 0 ? (double)took.value / took.timescale : 0.0;
+}
+
 static void record_make_stills(void) {
     NSString *folder = g_record_folder, *video = record_draft(folder);
     struct stat file;
@@ -283,10 +295,8 @@ static void record_make_stills(void) {
         record_end(@"Nothing was recorded. The clipboard is unchanged", 3.0);
         return;
     }
-    [[NSBundle bundleWithPath:@"/System/Library/Frameworks/AVFoundation.framework"] load];
-    AVAsset *asset = [NSClassFromString(@"AVURLAsset") URLAssetWithURL:[NSURL fileURLWithPath:video] options:nil];
-    CMTime took = asset.duration;
-    double length = took.timescale > 0 ? (double)took.value / took.timescale : 0.0;
+    AVAsset *asset = record_asset(video);
+    double length = record_length(asset);
     if (length <= 0.0) {
         record_broken();
         return;
@@ -643,6 +653,7 @@ static void record_make_glow(NSScreen *screen) {
 - (void)recordingOutputDidFinishRecording:(SCRecordingOutput *)output {
     (void)output;
     finished = YES;
+    empty = draft == nil || record_length(record_asset(draft)) <= 0.0;
     record_closed(self);
 }
 - (void)recordingOutput:(SCRecordingOutput *)output didFailWithError:(NSError *)error {
@@ -726,6 +737,7 @@ static void record_run(SCShareableContent *content, CGDirectDisplayID display, r
     g_record_output = [[NSClassFromString(@"SCRecordingOutput") alloc] initWithConfiguration:file delegate:(id)g_record_watcher];
     g_record_stream = [[NSClassFromString(@"SCStream") alloc] initWithFilter:what configuration:how delegate:(id)g_record_watcher];
     RecordWatcher *watcher = g_record_watcher;
+    watcher->draft = record_draft(g_record_folder);
     SCStream *stream = g_record_stream;
     BOOL added = [stream addRecordingOutput:g_record_output error:nil];
     [stream addStreamOutput:(id)watcher type:SCStreamOutputTypeScreen sampleHandlerQueue:dispatch_get_main_queue() error:nil];
@@ -936,9 +948,10 @@ __attribute__((destructor)) static void record_quit(void) {
     if (early) {
         dispatch_semaphore_wait(g_record_watcher->closed, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC));
     }
-    if ((early || g_record_state >= RECORD_ON) && g_record_watcher->finished) {
+    BOOL brief = early || (g_record_state == RECORD_SAVING && g_record_watcher->early);
+    if ((early || g_record_state >= RECORD_ON) && g_record_watcher->finished && !g_record_watcher->empty) {
         record_keep(g_record_folder);
-    } else if (early || (g_record_state == RECORD_SAVING && g_record_watcher->early)) {
+    } else if (brief || (g_record_state >= RECORD_ON && g_record_watcher->finished && CACurrentMediaTime() - g_record_began < 2.0)) {
         unlink(record_draft(g_record_folder).fileSystemRepresentation);
         rmdir(g_record_folder.fileSystemRepresentation);
     }

@@ -26,7 +26,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   shopt -u nullglob
   clang -shared -Oz -std=c23 -fobjc-arc -Wall -Wextra \
     -I"$ROOT_DIR/blood" \
-    -framework AppKit -framework ApplicationServices -framework Carbon -framework Foundation -framework Quartz -framework QuartzCore \
+    -framework AppKit -framework ApplicationServices -framework Carbon -framework Foundation -framework Quartz -framework QuartzCore -framework Security \
     -install_name "@executable_path/libclaret_ui.dylib" \
     -fno-jump-tables -flto -Wl,-mllvm,-machine-outliner-reruns=2 -Wl,-dead_strip -Wl,-exported_symbol,_bc_ui_api -Wl,-objc_stubs_small \
     -Wl,-rename_section,__TEXT,__cstring,__DATA_CONST,__cstring -Wl,-rename_section,__TEXT,__const,__DATA_CONST,__const_text \

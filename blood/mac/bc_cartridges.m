@@ -1,4 +1,5 @@
 #import "mac/bc_cartridge.h"
+#import <Security/Security.h>
 
 static bc_cartridge_t g_cartridges[16];
 static uint32_t g_cartridge_count = 0;
@@ -44,6 +45,25 @@ void bc_cartridge_news(const char *name, NSString *news) {
 
 void bc_cartridge_answer(const char *name, NSString *news) {
     bc_cartridge_tell(name, news, YES);
+}
+
+NSString *bc_screen_refusal(BOOL allowed) {
+    SecCodeRef code = NULL;
+    CFDictionaryRef info = NULL;
+    if (SecCodeCopySelf(kSecCSDefaultFlags, &code) == errSecSuccess) {
+        SecCodeCopySigningInformation(code, kSecCSDefaultFlags, &info);
+        CFRelease(code);
+    }
+    NSData *build = ((__bridge_transfer NSDictionary *)info)[(__bridge NSString *)kSecCodeInfoUnique];
+    NSUserDefaults *kept = NSUserDefaults.standardUserDefaults;
+    NSData *last = [kept dataForKey:@"screen-build"];
+    if (!allowed) {
+        return last != nil && build != nil && ![last isEqualToData:build] ? @"updated" : @"no";
+    }
+    if (build != nil && ![last isEqualToData:build]) {
+        [kept setObject:build forKey:@"screen-build"];
+    }
+    return nil;
 }
 
 void bc_page_put(NSString *text) {

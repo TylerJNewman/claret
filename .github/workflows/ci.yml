@@ -93,6 +93,7 @@ jobs:
 
       - name: Check marking up the screen
         run: |
+          bash eval/cartridges/screen_access_check.sh
           bash eval/cartridges/mark_check.sh
           bash eval/cartridges/mark_judge.sh
 
