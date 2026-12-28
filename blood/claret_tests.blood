@@ -1388,10 +1388,10 @@ test "failed searches are saved only when asked for, and only when the person ga
     let shorter = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "aws sso" }, weak)
     assert shorter.len() == 1u64
     let cleared = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "" }, weak)
-    assert cleared[0] is LauncherEffect.SaveFailedSearch { query: "aws sso", top_id: "file:/h/login.html", now_ts: 1001u64 }
+    assert cleared[0] is LauncherEffect.SaveFailedSearch { query: "aws sso", top_id: "file:/h/login.html" }
     let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "zzz" }, weak)
     let left = step_launcher(mut st, gone, none)
-    assert left[0] is LauncherEffect.SaveFailedSearch { query: "zzz", top_id: "nothing", now_ts: 1002u64 }
+    assert left[0] is LauncherEffect.SaveFailedSearch { query: "zzz", top_id: "nothing" }
     assert step_launcher(mut st, gone, none).is_empty()
 
     for quiet in "za,~/Doc,help".split(",") {
@@ -1403,7 +1403,7 @@ test "failed searches are saved only when asked for, and only when the person ga
 
     st.mode = PanelMode.Visible { query: "zzz" }
     let finder = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, none)
-    assert finder[0] is LauncherEffect.SaveFailedSearch { query: "zzz", top_id: "nothing", now_ts: 1003u64 }
+    assert finder[0] is LauncherEffect.SaveFailedSearch { query: "zzz", top_id: "nothing" }
     st.mode = PanelMode.Visible { query: "login" }
     let opened = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1004u64 }, weak)
     for e in opened { assert !(e is LauncherEffect.SaveFailedSearch { .. }) }

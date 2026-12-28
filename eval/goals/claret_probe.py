@@ -21,7 +21,10 @@ def make_home(home, files):
     for rel, age in files:
         p = Path(home) / rel
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_bytes(b"")
+        if rel.endswith("/"):
+            p.mkdir(exist_ok=True)
+        else:
+            p.write_bytes(b"")
         os.utime(p, (now - age * 86400,) * 2)
 
 

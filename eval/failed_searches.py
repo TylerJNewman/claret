@@ -59,7 +59,8 @@ def in_home(path):
         path = Path.home() / path
     age = max(0, (time.time() - path.stat().st_mtime) / 86400) if path.exists() else 1
     home = Path.home()
-    return [str(path.relative_to(home) if path.is_relative_to(home) else path.relative_to("/")), round(age, 3)]
+    name = str(path.relative_to(home) if path.is_relative_to(home) else path.relative_to("/"))
+    return [name + "/" if path.is_dir() else name, round(age, 3)]
 
 
 def add(query, file, app):
@@ -75,7 +76,7 @@ def add(query, file, app):
         want = [in_home(file)] if file else []
         have = {f[0] for f in data["files"]}
         data["files"] += [f for f in {f[0]: f for f in shown_files + want}.values() if f[0] not in have]
-        data["cases"].append({"id": f"real_{n}", "family": "real", "query": query, "want": [f[0] for f in want]})
+        data["cases"].append({"id": f"real_{n}", "family": "real", "query": query, "want": [f[0].rstrip("/") for f in want]})
     save(data)
     print(f"Added to {CASES}")
 

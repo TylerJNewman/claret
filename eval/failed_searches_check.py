@@ -44,8 +44,12 @@ def main():
         tool(on, "add", "zebra login", "--nothing")
         tool(on, "add", "teh zebra app", "--app", "Zebra")
         res["tool: a test is no longer waiting"] = "No failed searches" in tool(on).stdout
+        (on / "Documents/Quokka Trips").mkdir()
+        (on / "Documents/Quokka Trips/Notes.txt").touch()
+        tool(on, "add", "quokka trips", "--file", "~/Documents/Quokka Trips")
+        tool(on, "add", "quokka notes", "--file", "~/Documents/Quokka Trips/Notes.txt")
         ran = tool(on, "run")
-        res["tool: a search that still fails is reported"] = ran.returncode == 1 and "still wrong: zebra login" in ran.stdout and "still wrong: qzxvkw" not in ran.stdout
+        res["tool: a search that still fails is reported"] = ran.returncode == 1 and "still wrong: zebra login" in ran.stdout and "still wrong: qzxvkw" not in ran.stdout and "still wrong: quokka" not in ran.stdout
         if not all(res.values()):
             print(saved, ran.stdout)
     finally:
