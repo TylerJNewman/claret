@@ -344,6 +344,21 @@ test "late news can't change what the second Return runs" {
     }
 }
 
+test "what was typed stays gone when an answer opens another question or a picker" {
+    let none = Vec.new<UiRow>()
+    for asks in [true, false] {
+        let st = demo_state()
+        let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+        let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "typed" }, none)
+        let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, [test_row("a", .Confirm("rm x"))])
+        assert st.mode is PanelMode.PickingFor { query: "typed", .. }
+        let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, [if asks { test_row("a", .Confirm("rm y")) } else { test_row("a", .Pick("/h/a")) }])
+        assert st.mode is PanelMode.PickingFor { query: "", .. }
+        let _ = step_launcher(mut st, LauncherEvent.Back, none)
+        assert st.mode is PanelMode.Visible { query: "" }
+    }
+}
+
 test "a drop-in's run and page rows reach it, and a built-in that is off is still refused" {
     let none = Vec.new<UiRow>()
     for own in [true, false] {
