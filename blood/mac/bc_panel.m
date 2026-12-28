@@ -127,7 +127,6 @@ static CGFloat g_heading_h = 0.0;
 static NSTextField *g_whole = nil;
 static CGFloat g_whole_h = 0.0;
 static double g_careful_until = 0.0;
-static NSArray *g_clicked_list = nil;
 static CGFloat g_footer_h = 0.0;
 static NSString *g_note = @"";
 static NSView *g_divider_bottom = nil;
@@ -369,6 +368,12 @@ static void bc_trigger_activate(uint32_t idx) {
         bc_dismiss_panel_visual(BC_DISMISS_ACTIVATED, 0);
     }
     bc_emit_event(BC_EV_ACTIVATE, idx);
+}
+
+static void bc_pick(uint32_t idx) {
+    if ((g_mode_flags & BC_MODE_CAREFUL) == 0u) {
+        bc_trigger_activate(idx);
+    }
 }
 
 static void bc_trigger_path_action(uint32_t ev, uint32_t idx) {
@@ -1099,7 +1104,7 @@ static void bc_trigger_actions(uint32_t idx) {
 - (void)activate {
     if (self.rowIndex < g_result_count) {
         g_selected = (int32_t)self.rowIndex;
-        bc_trigger_activate(self.rowIndex);
+        bc_pick(self.rowIndex);
     }
 }
 
@@ -1121,10 +1126,7 @@ static void bc_trigger_actions(uint32_t idx) {
 - (void)mouseUp:(NSEvent *)event {
     BOOL same = [self isPressedRow];
     g_pressed_row = nil;
-    NSArray *list = @[ @(g_mode_flags), g_title ?: @"", [g_result_names copy] ];
-    BOOL repeat = event.clickCount > 1 && [list isEqual:g_clicked_list];
-    g_clicked_list = list;
-    if (same && !repeat && NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], self.bounds)) {
+    if (same && NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], self.bounds)) {
         [self activate];
     }
 }
@@ -1806,7 +1808,7 @@ static void bc_capture_key(NSEvent *event) {
             if (idx < g_result_count) {
                 g_selected = (int32_t)idx;
                 bc_refresh_selection_visuals();
-                bc_trigger_activate(idx);
+                bc_pick(idx);
                 return YES;
             }
         }
