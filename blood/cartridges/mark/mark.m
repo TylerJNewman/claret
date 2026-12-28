@@ -4,8 +4,10 @@
 
 static const double MARK_PAUSE_SECS = 1.0;
 static const double MARK_DONE_SECS = 1.4;
-static const CGFloat MARK_LINE = 4.0;
-static const CGFloat MARK_EDGE = 8.0;
+static const CGFloat MARK_LINE = 3.0;
+static const CGFloat MARK_INK = 0.75;
+static const CGFloat MARK_HALO = 1.5;
+static const CGFloat MARK_HALO_INK = 0.5;
 
 @interface MarkPanel : NSPanel
 @end
@@ -16,7 +18,6 @@ static CGMutablePathRef g_mark_done = NULL;
 static CGMutablePathRef g_mark_stroke = NULL;
 static NSMutableData *g_mark_points = nil;
 static mark_shape_t g_mark_last;
-static CAShapeLayer *g_mark_edge = nil;
 static CAShapeLayer *g_mark_line = nil;
 static bc_card_t g_mark_card;
 static EventHotKeyRef g_mark_key = NULL;
@@ -72,7 +73,6 @@ static void mark_close(void) {
         [NSCursor.arrowCursor set];
     }
     [panel orderOut:nil];
-    g_mark_edge = nil;
     g_mark_line = nil;
     g_mark_points = nil;
     g_mark_last = (mark_shape_t){0};
@@ -122,12 +122,11 @@ static NSData *mark_png(CGImageRef image, CGPathRef path, CGSize screen) {
     CGContextDrawImage(ctx, CGRectMake(0.0, 0.0, screen.width, screen.height), image);
     CGContextSetLineCap(ctx, kCGLineCapRound);
     CGContextSetLineJoin(ctx, kCGLineJoinRound);
-    for (int pass = 0; pass < 2; pass++) {
-        CGContextAddPath(ctx, path);
-        CGContextSetLineWidth(ctx, pass == 0 ? MARK_EDGE : MARK_LINE);
-        CGContextSetStrokeColorWithColor(ctx, (pass == 0 ? NSColor.whiteColor : NSColor.systemRedColor).CGColor);
-        CGContextStrokePath(ctx);
-    }
+    CGContextSetLineWidth(ctx, MARK_LINE);
+    CGContextSetShadowWithColor(ctx, CGSizeZero, MARK_HALO * 2.0 * scale, [NSColor colorWithWhite:1.0 alpha:MARK_HALO_INK / MARK_INK].CGColor);
+    CGContextSetStrokeColorWithColor(ctx, [NSColor.systemRedColor colorWithAlphaComponent:MARK_INK].CGColor);
+    CGContextAddPath(ctx, path);
+    CGContextStrokePath(ctx);
     CGImageRef out = CGBitmapContextCreateImage(ctx);
     CGContextRelease(ctx);
     if (out == NULL) {
@@ -165,9 +164,11 @@ static void mark_show_path(void) {
     }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    g_mark_edge.path = path;
+    CGPathRef halo = CGPathCreateCopyByStrokingPath(path, NULL, MARK_LINE, kCGLineCapRound, kCGLineJoinRound, 10.0);
     g_mark_line.path = path;
+    g_mark_line.shadowPath = halo;
     [CATransaction commit];
+    CGPathRelease(halo);
     CGPathRelease(path);
 }
 
@@ -237,17 +238,6 @@ static void mark_show_path(void) {
 }
 @end
 
-static CAShapeLayer *mark_layer(CGFloat width, NSColor *color, CGRect frame) {
-    CAShapeLayer *layer = [CAShapeLayer layer];
-    layer.frame = frame;
-    layer.fillColor = nil;
-    layer.strokeColor = color.CGColor;
-    layer.lineWidth = width;
-    layer.lineCap = kCALineCapRound;
-    layer.lineJoin = kCALineJoinRound;
-    return layer;
-}
-
 static void mark_open(CGImageRef image, NSScreen *screen) {
     mark_close();
     NSRect box = NSMakeRect(0.0, 0.0, screen.frame.size.width, screen.frame.size.height);
@@ -265,9 +255,18 @@ static void mark_open(CGImageRef image, NSScreen *screen) {
     CALayer *shot = [CALayer layer];
     shot.frame = box;
     shot.contents = (__bridge id)image;
-    g_mark_edge = mark_layer(MARK_EDGE, NSColor.whiteColor, box);
-    g_mark_line = mark_layer(MARK_LINE, NSColor.systemRedColor, box);
-    for (CALayer *layer in @[ shot, g_mark_edge, g_mark_line ]) {
+    g_mark_line = [CAShapeLayer layer];
+    g_mark_line.frame = box;
+    g_mark_line.fillColor = nil;
+    g_mark_line.strokeColor = [NSColor.systemRedColor colorWithAlphaComponent:MARK_INK].CGColor;
+    g_mark_line.lineWidth = MARK_LINE;
+    g_mark_line.lineCap = kCALineCapRound;
+    g_mark_line.lineJoin = kCALineJoinRound;
+    g_mark_line.shadowColor = NSColor.whiteColor.CGColor;
+    g_mark_line.shadowOpacity = (float)MARK_HALO_INK;
+    g_mark_line.shadowRadius = MARK_HALO;
+    g_mark_line.shadowOffset = CGSizeZero;
+    for (CALayer *layer in @[ shot, g_mark_line ]) {
         [view.layer addSublayer:layer];
     }
     panel.contentView = view;

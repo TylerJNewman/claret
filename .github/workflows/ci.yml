@@ -92,7 +92,9 @@ jobs:
         run: bash eval/cartridges/ask_check.sh
 
       - name: Check marking up the screen
-        run: bash eval/cartridges/mark_check.sh
+        run: |
+          bash eval/cartridges/mark_check.sh
+          bash eval/cartridges/mark_judge.sh
 
       - name: Check recording the screen
         env:
