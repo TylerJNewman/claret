@@ -271,6 +271,7 @@ static void cut_off(NSWindow *w, NSPoint o, NSSize size) {
     g_record_state = RECORD_STARTING;
     g_record_watcher = [[RecordWatcher alloc] init];
     g_record_watcher->closed = dispatch_semaphore_create(0);
+    g_record_hurry = NO;
     NSUInteger had = folders().count;
     record_run(nil, 0, (record_box_t){0, 0, 100, 100}, 2.0, 0);
     check([g_said containsString:@"could not start"] && tidy() && folders().count == had, "when macOS shows it nothing, it says it could not start and leaves no folder");
@@ -381,6 +382,96 @@ static void safety(NSWindow *w, NSPoint o, NSSize size) {
     record_tell();
     check(![g_news containsString:@"9999"] && [g_news containsString:folder.lastPathComponent], "a video left by a crash is never offered as the latest");
     [NSFileManager.defaultManager removeItemAtPath:crashed error:nil];
+}
+
+enum { CLOCK_BITS = 20, CLOCK_CELL = 24 };
+static double g_clock_zero = 0.0;
+static double ms(double at) { return (at - g_clock_zero) * 1000.0; }
+
+static NSTimer *clock_in(NSWindow *w) {
+    NSView *strip = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, w.frame.size.width, CLOCK_CELL)];
+    strip.wantsLayer = YES;
+    strip.layer.backgroundColor = NSColor.blackColor.CGColor;
+    [w.contentView addSubview:strip];
+    NSMutableArray<CALayer *> *cells = [NSMutableArray array];
+    for (int i = 0; i < CLOCK_BITS; i++) {
+        CALayer *cell = [CALayer layer];
+        cell.frame = CGRectMake(i * CLOCK_CELL, 0, CLOCK_CELL, CLOCK_CELL);
+        [strip.layer addSublayer:cell];
+        [cells addObject:cell];
+    }
+    g_clock_zero = CACurrentMediaTime();
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.004 repeats:YES block:^(NSTimer *t) {
+        (void)t;
+        int now = (int)ms(CACurrentMediaTime());
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        for (int i = 0; i < CLOCK_BITS; i++) cells[(NSUInteger)i].backgroundColor = (now >> i & 1 ? NSColor.whiteColor : NSColor.blackColor).CGColor;
+        [CATransaction commit];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
+    return timer;
+}
+
+static int clock_read(CMSampleBufferRef sample, CGFloat width) {
+    CVPixelBufferRef px = CMSampleBufferGetImageBuffer(sample);
+    CVPixelBufferLockBaseAddress(px, kCVPixelBufferLock_ReadOnly);
+    double cell = CLOCK_CELL * (double)CVPixelBufferGetWidth(px) / width;
+    const uint8_t *row = (const uint8_t *)CVPixelBufferGetBaseAddress(px) + (CVPixelBufferGetHeight(px) - (size_t)(cell / 2)) * CVPixelBufferGetBytesPerRow(px);
+    int out = 0;
+    for (int i = 0; i < CLOCK_BITS; i++) out |= (row[(size_t)((i + 0.5) * cell) * 4 + 1] > 128) << i;
+    CVPixelBufferUnlockBaseAddress(px, kCVPixelBufferLock_ReadOnly);
+    return out;
+}
+
+static void start_times(NSWindow *w, NSPoint o, NSSize size) {
+    NSTimer *timer = clock_in(w);
+    SEL start = @selector(startCaptureWithCompletionHandler:);
+    [[NSBundle bundleWithPath:@"/System/Library/Frameworks/ScreenCaptureKit.framework"] load];
+    Method starts = class_getInstanceMethod(NSClassFromString(@"SCStream"), start);
+    __block double asked = 0;
+    __block BOOL shown = NO;
+    __block IMP real = NULL;
+    real = method_setImplementation(starts, imp_implementationWithBlock(^(SCStream *self, void (^done)(NSError *)) {
+        shown = g_record_time.window.isVisible && [g_record_time.label.stringValue isEqualToString:@"0:00"];
+        [timer fire];
+        [CATransaction flush];
+        asked = CACurrentMediaTime();
+        ((void (*)(id, SEL, id))real)(self, start, done);
+    }));
+    for (int turn = 1; turn <= 2; turn++) {
+        only_ours(w);
+        record_begin();
+        drag(o.x, o.y, o.x + size.width, o.y + size.height);
+        going();
+        double began = g_record_began;
+        run(1.5);
+        NSString *video = record_video(g_record_folder);
+        double stopped = CACurrentMediaTime();
+        record_stop(nil);
+        idle();
+        AVURLAsset *asset = [NSClassFromString(@"AVURLAsset") URLAssetWithURL:[NSURL fileURLWithPath:video] options:nil];
+        AVAssetReader *reader = [[NSClassFromString(@"AVAssetReader") alloc] initWithAsset:asset error:nil];
+        AVAssetReaderTrackOutput *track = [NSClassFromString(@"AVAssetReaderTrackOutput") assetReaderTrackOutputWithTrack:[asset tracksWithMediaType:@"vide"].firstObject outputSettings:@{ (id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA) }];
+        [reader addOutput:track];
+        [reader startReading];
+        double first = 0, last = 0;
+        int n = 0;
+        printf("start %d, frames as time in the file -> time on the screen, counted from the timer's clock:", turn);
+        for (CMSampleBufferRef each; (each = [track copyNextSampleBuffer]) != NULL; CFRelease(each), n++) {
+            CMTime at = CMSampleBufferGetPresentationTimeStamp(each);
+            last = clock_read(each, size.width);
+            first = n == 0 ? last : first;
+            printf(" %.0f->%.0f", 1000.0 * (double)at.value / at.timescale, last - ms(began));
+        }
+        printf("\n  capture was asked for at %.0f, stopped at %.0f, file is %.0f ms long\n", ms(asked) - ms(began), ms(stopped) - ms(began), 1000.0 * (double)asset.duration.value / asset.duration.timescale);
+        check(n > 0 && shown && first >= ms(asked) - 100.0, turn == 1 ? "nothing in the first video is from before the timer showed it was recording" : "nor in the second");
+        run(1.1);
+    }
+    method_setImplementation(starts, real);
+    [timer invalidate];
+    [w.contentView.subviews.lastObject removeFromSuperview];
+    [NSFileManager.defaultManager removeItemAtPath:record_home() error:nil];
 }
 
 static void access_checks(void) {
@@ -625,6 +716,7 @@ int main(int argc, char **argv) {
 #ifdef CHECK_FULL
         return full_length(w, o, size);
 #endif
+        start_times(w, o, size);
         [check_board() clearContents];
         [check_board() setString:@"before" forType:NSPasteboardTypeString];
 

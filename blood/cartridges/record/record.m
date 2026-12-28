@@ -643,6 +643,10 @@ static void record_make_glow(NSScreen *screen) {
 static void record_find(CGDirectDisplayID display, record_box_t area, CGFloat scale, int tries);
 
 static void record_run(SCShareableContent *content, CGDirectDisplayID display, record_box_t area, CGFloat scale, int tries) {
+    if (g_record_hurry) {
+        record_end(@"Nothing was recorded. The clipboard is unchanged", 3.0);
+        return;
+    }
     SCDisplay *from = nil;
     for (SCDisplay *each in content.displays) {
         from = each.displayID == display ? each : from;
@@ -687,6 +691,9 @@ static void record_run(SCShareableContent *content, CGDirectDisplayID display, r
     RecordWatcher *watcher = g_record_watcher;
     SCStream *stream = g_record_stream;
     BOOL added = [stream addRecordingOutput:g_record_output error:nil];
+    g_record_time.label.stringValue = @"0:00";
+    [g_record_time.window displayIfNeeded];
+    [CATransaction flush];
     [stream startCaptureWithCompletionHandler:^(NSError *error) {
         if (error != nil || !added) {
             record_closed(watcher);
