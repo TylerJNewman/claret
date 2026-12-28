@@ -1,12 +1,23 @@
 namespace cartridge.quit
 
+priv const OPEN: str = "12\t0\t0\t\t/Applications/Google Chrome.app\tGoogle Chrome\t0\t30\t2\t0\t3.2 GB of memory\n11\t1\t0\t\t/Applications/Safari.app\tSafari\t0\t0\t0\t0\t900 MB of memory\n10\t0\t0\t\t/Applications/Notes.app\tNotes\t0\t0\t0\t0\t420 MB of memory\n13\t0\t0\t10:34 AM\t/Applications/Thorium.app\tThorium\t0\t0\t0\t0\t100 MB of memory\n14\t0\t0\t11:30 AM\t/Applications/Thorium.app\tThorium\t0\t0\t0\t0\t100 MB of memory\n9\t0\t1\t\t/Applications/Raycast.app\tRaycast\t0\t1\t0\t0\t90 MB of memory"
+
+priv fn quit_asked(q: str, look: str, open: str) -> cartridge.Answer {
+    let question = cartridge.typed(q, "${look}\n${open}")
+    question.now = 1010u64
+    answer(question)
+}
+
 priv fn quit_rows_for(q: str) -> (Vec<cartridge.Row>, Vec<cartridge.Row>) {
-    let question = cartridge.typed(q, "9\t0\t1\t\t/Applications/Raycast.app\tRaycast\n10\t0\t0\t\t/Applications/Notes.app\tNotes\n11\t1\t0\t\t/Applications/Safari.app\tSafari\n12\t0\t0\t\t/Applications/Google Chrome.app\tGoogle Chrome\n13\t0\t0\t10:34 AM\t/Applications/Thorium.app\tThorium\n14\t0\t0\t11:30 AM\t/Applications/Thorium.app\tThorium")
-    let got = answer(question)
+    let got = quit_asked(q, "1000\t10\t20\t50", OPEN)
     (got.first, got.last)
 }
 
-test "quit lists the app that did not quit first, and still offers a plain quit" {
+priv fn app_line(name: str, background: u64, measured: str) -> str {
+    "7\t0\t${background}\t\t/Applications/${name}.app\t${name}\t${measured}"
+}
+
+test "quit lists the app that did not quit first, then the biggest, and still offers a plain quit" {
     let rows = quit_rows_for("quit")
     assert rows.0.len() == 6u64
     assert rows.0[0].name == "Quit Safari"
@@ -14,8 +25,63 @@ test "quit lists the app that did not quit first, and still offers a plain quit"
     assert rows.0[1].name == "Force Quit Safari"
     assert rows.0[1].detail == "Did not quit"
     assert rows.0[1].does is .Run("force 11 /Applications/Safari.app")
-    assert rows.0[2].name == "Quit Notes"
-    assert rows.0[2].does is .Run("quit 10 /Applications/Notes.app")
+    assert rows.0[2].name == "Quit Google Chrome"
+    assert rows.0[2].detail == "3.2 GB of memory"
+    assert rows.0[3].name == "Quit Notes"
+    assert rows.0[3].detail == "420 MB of memory"
+    assert rows.0[3].does is .Run("quit 10 /Applications/Notes.app")
+    for r in rows.0 { assert !r.alert }
+}
+
+test "quit waits for a fresh look before it lists anything, and asks once" {
+    for look in ["", "900\t10\t20\t50"] {
+        let got = quit_asked("quit", look, OPEN)
+        assert got.first.len() == 1u64
+        assert got.first[0].does is .Type("quit")
+        assert got.ask == "look 1010"
+    }
+    assert quit_asked("quit", "1000\t10\t20\t50", OPEN).ask == "away"
+    let named = quit_asked("quit notes", "", OPEN)
+    assert named.ask == "away" && named.first[0].name == "Quit Notes"
+}
+
+test "quit shows a plain list when the look took too long, and claims nothing about the Mac" {
+    let rows = quit_asked("quit", "1000\t1\t\t0", app_line("Notes", 0u64, "0\t0\t0\t0\t")).first
+    assert rows.len() == 1u64 && rows[0].name == "Quit Notes"
+    assert rows[0].detail.is_empty() && !rows[0].alert
+}
+
+test "an old look says nothing about an app that is quit by name" {
+    let stuck = app_line("Notes", 0u64, "1\t0\t0\t0\t420 MB of memory")
+    let now = quit_asked("quit notes", "1000\t10\t20\t50", stuck).first
+    assert now.len() == 2u64 && now[0].detail == "Not responding" && now[0].alert
+    let later = quit_asked("quit notes", "900\t10\t20\t50", stuck).first
+    assert later.len() == 1u64 && later[0].detail.is_empty() && !later[0].alert
+    assert quit_asked("quit saf", "900\t10\t20\t50", OPEN).first[1].detail == "Did not quit"
+}
+
+test "quit puts a frozen app first, then a heavy one, a big one when memory is short, and a busy one" {
+    let open = std.text.join([app_line("Small", 0u64, "0\t0\t0\t0\t10 MB of memory"), app_line("Busy", 1u64, "0\t95\t0\t0\t10 MB of memory"), app_line("Big", 0u64, "0\t0\t0\t1\t3.9 GB of memory"), app_line("Heavy", 0u64, "0\t260\t0\t0\t10 MB of memory"), app_line("Reader", 0u64, "0\t5\t170\t0\t9 MB of memory"), app_line("Stuck", 0u64, "1\t0\t0\t0\t10 MB of memory")], "\n")
+    let rows = quit_asked("quit", "1000\t10\t95\t900", open).first
+    let said = Vec.new<str>()
+    for r in rows { said.push("${r.name}: ${r.detail}: ${r.alert}") }
+    assert std.text.join(said, "\n") == "Quit Stuck: Not responding: true\nForce Quit Stuck: Loses unsaved work: false\nQuit Heavy: Slowing your Mac down: true\nQuit Reader: Slowing your Mac down: true\nQuit Big: Using too much memory: true\nQuit Busy: In background  ·  Working hard: false\nQuit Small: 10 MB of memory: false"
+}
+
+test "quit says when nothing is wrong, or when the Mac is busy and no app is to blame" {
+    let open = "${app_line("Notes", 0u64, "0\t10\t0\t0\t50 MB of memory")}\n${app_line("Lock", 1u64, "0\t100\t0\t0\t50 MB of memory")}"
+    for look in ["1000\t10\t90\t50", "1000\t10\t30\t900"] {
+        let rows = quit_asked("quit", look, open).first
+        assert rows[0].name == "Your whole Mac is busy" && rows[0].alert
+        assert rows[0].does is .Open(_)
+        assert rows[1].name == "Quit Lock"
+        assert rows[2].name == "Quit Notes"
+        assert quit_asked("quit notes", look, open).first[0].name == "Quit Notes"
+    }
+    let fine = quit_asked("quit", "1000\t10\t30\t50", open).first
+    assert fine[0].name == "Your Mac is running fine" && !fine[0].alert
+    let blamed = quit_asked("quit", "1000\t10\t90\t50", app_line("Heavy", 0u64, "0\t900\t0\t0\t50 MB of memory")).first
+    assert blamed.len() == 1u64
 }
 
 test "quit narrows by any word of the name and forces only when asked" {
@@ -36,19 +102,19 @@ test "quit stays out of other searches unless an app did not quit" {
     assert quit_rows_for("").1.len() == 1u64
 }
 
-test "quit shows a background app only when it is named" {
+test "quit shows a background app only when it is named or in trouble" {
     for r in quit_rows_for("quit").0 { assert r.name != "Quit Raycast" }
     let rows = quit_rows_for("quit ray").0
     assert rows.len() == 1u64
     assert rows[0].name == "Quit Raycast"
-    assert rows[0].detail == "In background"
+    assert rows[0].detail == "In background  ·  90 MB of memory"
     assert quit_rows_for("force quit ray").0[0].detail == "In background  ·  Loses unsaved work"
 }
 
 test "quit tells two copies of one app apart" {
     let rows = quit_rows_for("quit thor").0
     assert rows.len() == 2u64
-    assert rows[0].detail == "Opened 10:34 AM"
-    assert rows[1].detail == "Opened 11:30 AM"
+    assert rows[0].detail == "Opened 10:34 AM  ·  100 MB of memory"
+    assert rows[1].detail == "Opened 11:30 AM  ·  100 MB of memory"
     assert rows[1].does is .Run("quit 14 /Applications/Thorium.app")
 }

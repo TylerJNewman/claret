@@ -131,6 +131,7 @@ pub fn cap_tabbable() -> u32 { 16u32 }
 
 pub fn cap_running() -> u32 { 32u32 }
 pub fn cap_shows_hotkey() -> u32 { 64u32 }
+pub fn cap_alert() -> u32 { 32768u32 }
 pub fn cap_file() -> u32 { 128u32 }
 pub fn cap_draggable() -> u32 { 8192u32 }
 pub fn cap_other_stays() -> u32 { 16384u32 }
@@ -470,6 +471,10 @@ pub fn other_caps_of(other: str) -> u32 {
     else { cap_revealable() | cap_other_stays() }
 }
 
+pub fn extra_caps_of(r: UiRow) -> u32 {
+    other_caps_of(r.other) | (if r.alert { cap_alert() } else { 0u32 })
+}
+
 pub fn row_caps_of(kind: u8, target: str) -> u32 {
     let caps: u32 = 0u32
     if kind == 1u8 && target.starts_with("act:") {
@@ -571,6 +576,7 @@ pub fn clone_ui_row(r: UiRow) -> UiRow {
         icon: r.icon.clone(),
         keys: r.keys.clone(),
         other: r.other.clone(),
+        alert: r.alert,
     }
 }
 

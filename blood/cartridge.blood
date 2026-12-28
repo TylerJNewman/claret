@@ -37,6 +37,7 @@ pub struct Row {
     keys: str,
     does: Does,
     other: Option<Does> = .None,
+    alert: bool = false,
 }
 
 pub enum Does {

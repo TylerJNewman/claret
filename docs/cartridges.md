@@ -116,7 +116,7 @@ pub fn answer(question: cartridge.Question) -> cartridge.Answer
 
 | Field | What it holds |
 | --- | --- |
-| `query` | What was typed, as typed |
+| `query` | What was typed, as typed. It is `""` while a file search, a path or help is showing, and your rows are not shown there |
 | `now` | The time, in seconds since 1970 |
 | `news` | The last text your native code sent, or `""` |
 | `file` | The file or folder the person is choosing an action for, or `""` |
@@ -134,7 +134,7 @@ pub fn answer(question: cartridge.Question) -> cartridge.Answer
 | `title` | The heading while `picking` or `confirming` |
 | `ask` | A request for your native code. It is sent once each time it changes, and `answer` is called again when the news arrives. Leaving it empty does not reset it. To ask again for the same thing, add the time: `"look ${question.now}"` |
 
-**`Row`** has a `name`, a grey `detail`, an `icon`, a `keys` line that says what `Return` does, and what it `does`. The icon is an [SF Symbol](https://developer.apple.com/sf-symbols/) name, or the path of an app or file to show its icon.
+**`Row`** has a `name`, a grey `detail`, an `icon`, a `keys` line that says what `Return` does, and what it `does`. Set `alert: true` to show the detail in color, for something the person should act on. The icon is an [SF Symbol](https://developer.apple.com/sf-symbols/) name, or the path of an app or file to show its icon.
 
 | `does` | On `Return` |
 | --- | --- |
@@ -202,7 +202,7 @@ The turn number drops an answer that arrives after `off` or after a newer reques
 | Call | What it does |
 | --- | --- |
 | `bc_cartridge_news(name, text)` | Sets `question.news`, up to 512 KB, and refreshes the list. The usual form is one item per line with tabs between fields |
-| `bc_cartridge_answer(name, text)` | The same, and moves the selection back to the top row. Use it when the person is waiting for the result |
+| `bc_cartridge_answer(name, text)` | The same, and moves the selection back to the top row. If that row changes, `Return` waits 0.4 seconds, so nobody picks a row they have not seen. Use it when the person is waiting for the result |
 | `bc_page_put(text)` | Shows the text on the page a `Page` row opened. `stop` is called when the page closes |
 | `g_page_busy = YES` | Says more text is coming, so `Return` waits. Set it to `NO` before the last `bc_page_put` |
 | `bc_begin()` then `bc_fail(turn, message)` | Says what went wrong, unless the person has moved on to something else |

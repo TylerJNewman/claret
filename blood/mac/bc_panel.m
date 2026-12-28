@@ -135,6 +135,7 @@ static NSMutableArray<NSString *> *g_result_keys = nil;
 static NSScrollView *g_page = nil;
 static NSString *g_page_keys = nil;
 static NSArray *g_kept_row = nil;
+static BOOL g_top_is_new = NO;
 static BOOL g_cartridge_flag = NO;
 static NSArray *g_pressed_row = nil;
 static NSPoint g_pressed_at;
@@ -327,8 +328,14 @@ static NSArray *bc_row_identity(uint32_t i) {
 
 static void bc_reselect_kept_row(void) {
     NSArray *kept = g_kept_row;
+    BOOL answered = g_top_is_new;
     g_kept_row = nil;
+    g_top_is_new = NO;
     if (kept == nil || ((uint32_t)g_selected < g_result_count && [bc_row_identity((uint32_t)g_selected) isEqual:kept])) {
+        return;
+    }
+    if (answered) {
+        g_careful_until = CACurrentMediaTime() + 0.4;
         return;
     }
     g_selected = -1;
@@ -345,7 +352,7 @@ void bc_cartridge_event(void) {
 }
 
 static BOOL bc_too_soon(void) {
-    return g_page_busy || ((g_mode_flags & BC_MODE_CAREFUL) != 0u && CACurrentMediaTime() < g_careful_until);
+    return g_page_busy || CACurrentMediaTime() < g_careful_until;
 }
 
 static void bc_hold_for_reading(void) {
@@ -638,41 +645,41 @@ static NSImage *bc_look_image(uint32_t look, CGFloat size, NSColor *color) {
 }
 
 static NSString *bc_symbol_for_icon_id(uint32_t icon_id) {
-    static NSString *const SYMS[32] = {
-        @"macwindow",
-        @"slider.horizontal.3",
-        @"arrow.clockwise",
-        @"globe",
-        @"folder",
-        @"terminal",
-        @"folder.badge.magnifyingglass",
-        @"rectangle.lefthalf.filled",
-        @"rectangle.righthalf.filled",
-        @"rectangle.tophalf.filled",
-        @"rectangle.bottomhalf.filled",
-        @"arrow.up.left.and.arrow.down.right",
-        @"rectangle.center.inset.filled",
-        @"display.2",
-        @"xmark.rectangle",
-        @"bolt.slash.circle",
-        @"arrow.up.forward.app",
-        @"folder",
-        @"eye",
-        @"doc.on.doc",
-        @"chevron.right",
-        @"keyboard",
-        @"questionmark.circle",
-        @"magnifyingglass",
-        @"arrow.left.arrow.right",
-        @"ellipsis.circle",
-        @"doc.text.magnifyingglass",
-        @"text.quote",
-        @"moon.zzz",
-        @"display",
-        @"circle.lefthalf.filled",
-        @"paintpalette",
+    static const char SYMS[32][36] = {
+        "macwindow",
+        "slider.horizontal.3",
+        "arrow.clockwise",
+        "globe",
+        "folder",
+        "terminal",
+        "folder.badge.magnifyingglass",
+        "rectangle.lefthalf.filled",
+        "rectangle.righthalf.filled",
+        "rectangle.tophalf.filled",
+        "rectangle.bottomhalf.filled",
+        "arrow.up.left.and.arrow.down.right",
+        "rectangle.center.inset.filled",
+        "display.2",
+        "xmark.rectangle",
+        "bolt.slash.circle",
+        "arrow.up.forward.app",
+        "folder",
+        "eye",
+        "doc.on.doc",
+        "chevron.right",
+        "keyboard",
+        "questionmark.circle",
+        "magnifyingglass",
+        "arrow.left.arrow.right",
+        "ellipsis.circle",
+        "doc.text.magnifyingglass",
+        "text.quote",
+        "moon.zzz",
+        "display",
+        "circle.lefthalf.filled",
+        "paintpalette",
     };
-    return SYMS[icon_id < 32u ? icon_id : 0u];
+    return @(SYMS[icon_id < 32u ? icon_id : 0u]);
 }
 
 static NSString *bc_display_parent_path(NSString *target) {
@@ -1052,6 +1059,9 @@ static void bc_trigger_actions(uint32_t idx) {
         self.accentBar.hidden = YES;
         self.titleLabel.textColor = bc_rgba(g_theme.txt_sec_r, g_theme.txt_sec_g, g_theme.txt_sec_b, g_theme.txt_sec_a);
         self.pathLabel.textColor = bc_rgba(g_theme.txt_mut_r, g_theme.txt_mut_g, g_theme.txt_mut_b, g_theme.txt_mut_a);
+    }
+    if (self.rowIndex < g_result_count && (g_result_caps[self.rowIndex] & BC_CAP_ALERT) != 0u) {
+        self.pathLabel.textColor = selected ? self.titleLabel.textColor : bc_rgba(g_theme.acc_r, g_theme.acc_g, g_theme.acc_b, 1.0);
     }
     CGFloat textX = BC_TEXT_X - BC_LIST_PAD, right = rowW - (BC_EDGE - BC_LIST_PAD) + BC_LABEL_INSET;
     if (selected || keyed) {
@@ -2765,7 +2775,9 @@ int32_t bc_ui_wait_event(
             g_cartridge_answer = NO;
             if (answered) {
                 g_selected = 0;
-            } else if (bc_has_selection()) {
+                g_top_is_new = YES;
+            }
+            if (bc_has_selection()) {
                 g_kept_row = bc_row_identity((uint32_t)g_selected);
             }
         } else if (bc_can_deliver_bg_ready() && g_recent_ready_flag) {
