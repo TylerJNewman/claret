@@ -6,6 +6,16 @@ Claret (called BloodCast until v0.7.0) is a fast macOS launcher and Spotlight-fr
   <img src="docs/demo.gif" alt="Animated illustration of Claret: vsc finds Visual Studio Code, spotfy finds Spotify, left lists window commands, invoice lists files newest first" width="800" />
 </p>
 
+## See it work
+
+**Give Claret a new look** (40 seconds)
+
+https://github.com/user-attachments/assets/0d4571c3-e140-4721-9d10-7d42c34b8bca
+
+**Close a frozen app** (59 seconds)
+
+https://github.com/user-attachments/assets/98524576-e66b-410a-b7f4-dc8b83640998
+
 ## What it does
 
 - Scans macOS app folders directly without Spotlight and ranks results by fuzzy score, prefix/acronym match, diacritic and macOS NFD folding (while preserving raw NFD bytes), zero-cost Damerau-1 typo fallback, file search by whole words, short forms, months, kinds (`beach photo`) and folder names with the newest version first, noise-file downranking, local frecency (`~/.local/state/claret/frecency.tsv`), and query-conditioned selection memory (`~/.local/state/claret/query_history.tsv`).
