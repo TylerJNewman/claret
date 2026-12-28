@@ -1,0 +1,71 @@
+name: On-screen test
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - install-app.sh
+      - packaging/**
+      - blood/mac/**
+      - blood/cartridge.blood
+      - blood/cartridges/mark/**
+      - blood/cartridges/record/**
+      - eval/on_screen.sh
+      - eval/throwaway_certificate.sh
+      - eval/cartridges/*installed*
+      - .github/workflows/on-screen.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  use-claret:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      BLOOD_VER: "0.0.22"
+      BLOOD_SHA256: "c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.blood/toolchains/v0.0.22
+            blood/.blood/pkgs
+          key: blood-v0.0.22-macos-arm64-${{ hashFiles('blood/package.lock') }}
+
+      - name: Install Blood
+        run: |
+          set -euo pipefail
+          TC_DIR="$HOME/.blood/toolchains/v${BLOOD_VER}"
+          if [[ ! -x "$TC_DIR/blood" ]]; then
+            curl -fsSL --retry 3 "https://github.com/anomalyco/blood/releases/download/v${BLOOD_VER}/blood-${BLOOD_VER}-macos-arm64.tar.gz" -o "$RUNNER_TEMP/blood.tar.gz"
+            echo "${BLOOD_SHA256}  $RUNNER_TEMP/blood.tar.gz" | shasum -a 256 -c -
+            mkdir -p "$TC_DIR"
+            tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$TC_DIR"
+          fi
+          mkdir -p "$HOME/.blood/bin"
+          ln -sfn "$TC_DIR/blood" "$HOME/.blood/bin/blood"
+
+      - name: Build Claret
+        run: INSTALL_DIR="$RUNNER_TEMP/new" ./install-app.sh --no-launch-agent --no-open
+
+      - name: Draw, update and record
+        run: bash eval/on_screen.sh "$RUNNER_TEMP/new/Claret.app" "$(sed -n 's/^  version "\(.*\)"/\1/p' Casks/claret.rb)" "$RUNNER_TEMP/evidence"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: on-screen-${{ matrix.os }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 14

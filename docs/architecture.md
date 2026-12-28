@@ -64,6 +64,10 @@ macOS ties each permission to the app's signature. An ad hoc signature changes w
 - Keys, passwords and profiles stay in the keychain, never in this repository.
 - `eval/signing_check.sh` proves, with throwaway certificates on GitHub's Macs, that an update signed with the same certificate still matches the old build's requirement and that any other build doesn't.
 
+## On-screen test
+
+`.github/workflows/on-screen.yml` uses the real app on GitHub's virtual Macs, on macOS 15 and 26, so nobody's screen is needed. It runs when a pull request changes drawing, recording, native code, signing or the version, or when someone starts it. `eval/on_screen.sh` draws with the published version, checks that an ad hoc update loses screen access and that an update signed with the same certificate keeps it, then draws and records with the new build. It gives screen access by writing to the virtual Mac's permission list, so macOS's own question isn't tested.
+
 ## Verification gate
 
 Run locally and verify green in `.github/workflows/ci.yml`:
