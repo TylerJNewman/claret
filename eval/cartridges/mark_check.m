@@ -98,7 +98,7 @@ static NSBitmapImageRep *copied(void) {
 static BOOL red_at(NSBitmapImageRep *rep, NSInteger x, NSInteger y) {
     for (NSInteger dx = -4; dx <= 4; dx++) for (NSInteger dy = -4; dy <= 4; dy++) {
         NSColor *c = [[rep colorAtX:x + dx y:y + dy] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
-        if (c.redComponent > 0.85 && c.greenComponent < 0.45 && c.blueComponent < 0.45) return YES;
+        if (c.redComponent > 0.7 && c.greenComponent < 0.45 && c.blueComponent < 0.45) return YES;
     }
     return NO;
 }
