@@ -13,5 +13,6 @@ void bc_cartridge_add(bc_cartridge_t cartridge);
 void bc_cartridge_news(const char *name, NSString *news);
 void bc_page_put(NSString *text);
 void bc_cartridge_event(void);
+void bc_cartridge_answer(const char *name, NSString *news);
 
 #endif

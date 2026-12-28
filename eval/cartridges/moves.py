@@ -392,6 +392,69 @@ def speed(c):
     return {"speed: Send to, slowest 5% of keystrokes, ms": p95(pick), "speed: normal search, same words, ms": p95(plain), "speed: Send to stays under 25 ms": p95(pick) <= 25}
 
 
+def found_inside(c, home, shot):
+    res = {}
+    docs = home / "Documents"
+    plan, rent = docs / "Trips/Lisbon Plan.txt", docs / "Invoices/Studio Rent.txt"
+    plan.write_text("one")
+    told = []
+
+    def answer(words):
+        told.append(words)
+        c._send("answer", {"name": "documents", "text": f"ok\t{words}\t2\t{len(told)}\t99\t0\n{plan}\t… due net 30 from receipt\n{rent}\tpaid net 30"})
+
+    def look(words="net"):
+        c.fresh()
+        c.do("type", text=f"inside {words}")
+        answer(words)
+        return c.do(wait=0.2)
+
+    s = look()
+    res["inside: found documents show the words that matched"] = names(s) == ["Lisbon Plan.txt", "Studio Rent.txt"] and any("due net 30" in t for t in s["text"])
+    c.key("down")
+    answer("net")
+    s = c.do(wait=0.2)
+    res["inside: a new answer selects the first document"] = s["selected"] == 0
+    before = s["text"]
+    s = c.do("flags", mods=CMD, wait=0.5)
+    shot("inside-keys")
+    res["inside: holding Command numbers the documents"] = shown_keys(s) == ["⌘1", "⌘2"]
+    s = c.do("flags", mods=0)
+    res["inside: letting go brings the words back"] = s["text"] == before
+    c.do("key_window", on=True)
+    mouse(c, "down", 1, 80, 20)
+    s = mouse(c, "move", 1, 95, 25)
+    res["inside: a found document drags out"] = s["did"] == [f"drag:3 {rent}"]
+    c._send("drop", {"as": 0})
+    look()
+    s = c.key("k", CMD)
+    shot("inside-actions")
+    to = names(s).index("Send to…") if "Send to…" in names(s) else 0
+    res["inside: the Command K list ends with Send to"] = to == len(names(s)) - 1
+    for _ in range(to):
+        c.key("down")
+    answer("net")
+    s = c.do(wait=0.2)
+    res["inside: a late answer leaves the Command K list alone"] = s["selected"] == to and names(s)[-1] == "Send to…"
+    c.key("return")
+    s = c.do("type", text="d")
+    want = names(s)
+    c.key("down")
+    answer("net")
+    s = c.do(wait=0.2)
+    shot("inside-send")
+    res["inside: a late answer leaves the chosen folder alone"] = s["selected"] == 1 and names(s) == want
+    s = c.do("type", text="inv")
+    ready = names(s)[0] == "Move to Invoices"
+    c.key("return")
+    s = c.do(wait=0.8)
+    moved = docs / "Invoices/Lisbon Plan.txt"
+    res["inside: Send to moves the found document"] = ready and moved.exists() and not plan.exists()
+    undo(c)
+    res["inside: undo puts it back"] = plan.exists() and not moved.exists()
+    return res
+
+
 def attach(tmp, name, fs, size="20m", at=None, ro=False):
     img = tmp / f"{name}.dmg"
     if not img.exists():
@@ -471,7 +534,7 @@ def disks(c, home):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("part", choices=["drag", "keys", "send", "disks", "heartbeat", "speed"])
+    ap.add_argument("part", choices=["drag", "keys", "send", "disks", "heartbeat", "speed", "inside"])
     ap.add_argument("--shots", type=Path)
     ap.add_argument("--config", default="")
     a = ap.parse_args()
@@ -488,14 +551,14 @@ def main():
             (home / "Stickone/Box").mkdir()
             (home / "Stickone/Box/Harbor Map.txt").write_text("map" * 1000)
             (home / "Stickone/Box/Long Film.txt").write_bytes(os.urandom(9_000_000))
-        c = Claret(tmp / "probe.dylib", home, f"hotkey\tnone\ncartridges\tsend,quit\n{a.config}".replace("\\t", "\t").replace("\\n", "\n"))
+        c = Claret(tmp / "probe.dylib", home, f"hotkey\tnone\ncartridges\tsend,quit{',documents' if a.part == 'inside' else ''}\n{a.config}".replace("\\t", "\t").replace("\\n", "\n"))
 
         def shot(name):
             if a.shots:
                 a.shots.mkdir(parents=True, exist_ok=True)
                 c.do("shot", path=str((a.shots / f"{name}.png").resolve()))
         try:
-            res = {"drag": lambda: dragging(c, home, shot), "keys": lambda: cmd_keys(c, shot), "send": lambda: sending(c, home, shot), "disks": lambda: disks(c, home), "heartbeat": lambda: heartbeat(c, tmp, a.shots), "speed": lambda: speed(c)}[a.part]()
+            res = {"drag": lambda: dragging(c, home, shot), "keys": lambda: cmd_keys(c, shot), "send": lambda: sending(c, home, shot), "disks": lambda: disks(c, home), "heartbeat": lambda: heartbeat(c, tmp, a.shots), "speed": lambda: speed(c), "inside": lambda: found_inside(c, home, shot)}[a.part]()
         finally:
             c.close()
     finally:
