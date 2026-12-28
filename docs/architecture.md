@@ -62,6 +62,7 @@ python3 eval/run_eval.py --passes 2 --iters 20 --include-test --arm blood-v4=blo
 python3 eval/run_eval_v2.py --variant check --passes 2 --no-report --flow-dir /tmp/bc-eval
 ruby -c Casks/claret.rb
 bash eval/cartridges/check_removable.sh
+bash eval/cartridges/ask_check.sh
 bash eval/cartridges/mark_check.sh
 bash eval/cartridges/record_check.sh
 bash eval/cartridges/record_check.sh --full

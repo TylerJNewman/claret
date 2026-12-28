@@ -88,6 +88,9 @@ jobs:
       - name: Check that every cartridge can be removed
         run: bash eval/cartridges/check_removable.sh
 
+      - name: Check asking Claude and Codex
+        run: bash eval/cartridges/ask_check.sh
+
       - name: Check marking up the screen
         run: bash eval/cartridges/mark_check.sh
 
