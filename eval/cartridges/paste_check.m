@@ -45,13 +45,7 @@ static NSPasteboard *check_board(void) {
 }
 pid_t g_prev_pid = 7;
 static NSString *g_said = nil;
-void bc_announce(NSWindow *from, NSString *words) { (void)from; g_said = words; }
-bc_card_t bc_card(CGFloat width, CGFloat height) {
-    NSPanel *window = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, width, height) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
-    window.releasedWhenClosed = NO;
-    window.alphaValue = 0.0;
-    return (bc_card_t){ .window = window, .label = [NSTextField labelWithString:@""] };
-}
+void bc_say(NSString *words) { g_said = words; }
 
 static int g_failed = 0;
 static void check(id focused, id main, dispatch_block_t change, BOOL pastes, BOOL says, const char *what) {

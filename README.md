@@ -136,6 +136,8 @@ cmd	Notes	open	~/Documents/Notes
 cmd	Sleep Display	shell	pmset displaysleepnow
 ```
 
+Claret doesn't show what a `shell` command prints, only that it failed, so test it in a terminal first.
+
 ## Cartridges
 
 Cartridges are extras you can add. They are all off until you turn them on: type `cartridges`, press `Return`, and pick from the list. To make your own, see [Make a cartridge](docs/cartridges.md).

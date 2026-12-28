@@ -290,45 +290,6 @@ int32_t bc_ui_open_url(const uint8_t *target_ptr, size_t target_len) {
     return 0;
 }
 
-int32_t bc_ui_run_shell_cmd(const uint8_t *cmd_ptr, size_t cmd_len) {
-    if (cmd_ptr == NULL || cmd_len == 0) {
-        return -1;
-    }
-    @autoreleasepool {
-        NSString *script = [[NSString alloc] initWithBytes:cmd_ptr length:cmd_len encoding:NSUTF8StringEncoding];
-        if (script == nil || script.length == 0) {
-            return -2;
-        }
-        uint64_t gen = ++g_launch_gen;
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-            @autoreleasepool {
-                NSTask *task = [[NSTask alloc] init];
-                task.executableURL = [NSURL fileURLWithPath:@"/bin/sh"];
-                task.arguments = @[@"-c", script];
-                NSFileHandle *devNull = [NSFileHandle fileHandleWithNullDevice];
-                task.standardInput = devNull;
-                task.standardOutput = devNull;
-                task.standardError = devNull;
-                NSError *err = nil;
-                NSDate *began = [NSDate date];
-                BOOL needs_permission = [script containsString:@"System Events"];
-                NSString *asks = needs_permission
-                    ? @"To do that, allow Claret under Privacy & Security, Automation."
-                    : @"That command did not work.";
-                if (![task launchAndReturnError:&err]) {
-                    bc_fail(gen, asks);
-                    return;
-                }
-                [task waitUntilExit];
-                if (task.terminationStatus != 0 && (needs_permission || -began.timeIntervalSinceNow < 5.0)) {
-                    bc_fail(gen, asks);
-                }
-            }
-        });
-    }
-    return 0;
-}
-
 int32_t bc_ui_open_text_file(const uint8_t *path_ptr, size_t path_len) {
     if (path_ptr == NULL || path_len == 0) {
         return -1;
