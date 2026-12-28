@@ -24,7 +24,7 @@ static NSDictionary *ask_part(NSDictionary *event, NSString *key) {
 }
 
 static NSArray<NSString *> *ask_codex_arguments(void) {
-    return ask_list(@"exec|--ephemeral|--ignore-user-config|--skip-git-repo-check|--sandbox|read-only|-c|model_reasoning_effort=\"low\"|--json|-");
+    return ask_list(@"exec|--ephemeral|--ignore-user-config|--skip-git-repo-check|--sandbox|read-only|--disable|shell_tool|--disable|view_image|--disable|apps|--disable|plugins|--disable|hooks|-c|model_reasoning_effort=\"low\"|--json|-");
 }
 
 static NSString *ask_codex_words(NSDictionary *event) {
@@ -47,6 +47,7 @@ static const ask_tool_t ASK_TOOLS[] = {
 
 static NSTask *g_ask_task = nil;
 static uint64_t g_ask_run = 0;
+static BOOL g_ask_late = NO;
 
 static NSArray<NSString *> *ask_folders(void) {
     NSString *home = NSHomeDirectory();
@@ -96,14 +97,33 @@ static void ask_stop(void) {
     g_ask_task = nil;
 }
 
-static void ask_finish(uint64_t run, NSString *said, NSString *name) {
+static NSString *ask_ending(NSString *name, BOOL late, BOOL broke, BOOL said) {
+    if (late) {
+        return [NSString stringWithFormat:said ? @"This answer was cut off. %@ took longer than %lld minutes." : @"%@ took longer than %lld minutes, so Claret stopped it. Try a shorter question.", name, ASK_LIMIT_SECS / 60];
+    }
+    if (said) {
+        return broke ? [NSString stringWithFormat:@"This answer may be incomplete. %@ stopped early.", name] : nil;
+    }
+    return [NSString stringWithFormat:@"%@ did not answer. Open it in Terminal once to check that it is up to date and you are signed in, then try again.", name];
+}
+
+static void ask_finish(uint64_t run, NSString *said, NSString *name, BOOL broke) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (run != g_ask_run) {
             return;
         }
         g_ask_task = nil;
-        if (said.length == 0) {
-            bc_page_put([NSString stringWithFormat:@"%@ did not answer. Open it in Terminal once to check that it is up to date and you are signed in, then try again.", name]);
+        NSString *ending = ask_ending(name, g_ask_late, broke, said.length > 0);
+        if (ending != nil) {
+            bc_page_put(said.length > 0 ? [NSString stringWithFormat:@"%@\n\n%@", said, ending] : ending);
+        }
+    });
+}
+
+static void ask_not_started(uint64_t run, NSString *name) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (run == g_ask_run) {
+            bc_page_put([NSString stringWithFormat:@"%@ did not start. Open it in Terminal once to check that it works, then try again.", name]);
         }
     });
 }
@@ -116,7 +136,7 @@ static int32_t ask_run(const ask_tool_t *tool, NSString *question) {
     NSString *(*words)(NSDictionary *) = tool->words;
     NSURL *room = [[NSFileManager defaultManager].temporaryDirectory URLByAppendingPathComponent:[@"claret-ask-" stringByAppendingString:NSUUID.UUID.UUIDString]];
     if (path == nil || ![[NSFileManager defaultManager] createDirectoryAtURL:room withIntermediateDirectories:NO attributes:@{ NSFilePosixPermissions: @0700 } error:nil]) {
-        ask_finish(run, @"", name);
+        ask_not_started(run, name);
         return -1;
     }
     NSTask *task = [[NSTask alloc] init];
@@ -130,15 +150,17 @@ static int32_t ask_run(const ask_tool_t *tool, NSString *question) {
     task.standardError = [NSFileHandle fileHandleWithNullDevice];
     if (![task launchAndReturnError:nil]) {
         [[NSFileManager defaultManager] removeItemAtURL:room error:nil];
-        ask_finish(run, @"", name);
+        ask_not_started(run, name);
         return -1;
     }
     g_ask_task = task;
+    g_ask_late = NO;
     fcntl(in.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1);
     [in.fileHandleForWriting writeData:[[NSString stringWithFormat:@"%@\n\n%@", ASK_STYLE, question] dataUsingEncoding:NSUTF8StringEncoding] error:nil];
     [in.fileHandleForWriting closeAndReturnError:nil];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ASK_LIMIT_SECS * (int64_t)NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        if (run == g_ask_run) {
+        if (run == g_ask_run && g_ask_task.running) {
+            g_ask_late = YES;
             [g_ask_task terminate];
         }
     });
@@ -174,7 +196,7 @@ static int32_t ask_run(const ask_tool_t *tool, NSString *question) {
         }
         [task waitUntilExit];
         [[NSFileManager defaultManager] removeItemAtURL:room error:nil];
-        ask_finish(run, said, name);
+        ask_finish(run, said, name, task.terminationReason != NSTaskTerminationReasonExit || task.terminationStatus != 0);
     });
     return 0;
 }
