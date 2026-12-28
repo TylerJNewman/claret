@@ -51,11 +51,16 @@ def jobs(c, shots):
     res["clip: clear forgets everything"] = names(s) == ["Nothing copied yet"]
     c.fresh()
     c.do("type", text="cartridges")
-    c.key("return")
+    s = c.key("return")
+    chosen = lambda s: s["rows"][s["selected"]]["name"]
+    seen = [chosen(s)]
     for _ in range(len([p for p in (HERE.parents[1] / "blood/cartridges").iterdir() if p.is_dir()]) - 1):
         s = c.key("down")
+        seen.append(chosen(s))
     shot("cartridges")
-    res["list: the last cartridge can be reached"] = s["rows"][s["selected"]]["name"] == "Emoji"
+    res["list: the last cartridge can be reached"] = len(set(seen)) == len(seen) and "Emoji" in seen
+    for _ in seen[seen.index("Emoji") + 1:] if "Emoji" in seen else []:
+        c.key("up")
     c.key("return")
     c.fresh()
     res["list: Return turns off the one that is showing"] = names(c.do("type", text="emoji rocket")) == []
