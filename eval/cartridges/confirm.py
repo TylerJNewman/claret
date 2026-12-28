@@ -172,7 +172,8 @@ def filled(c, home, shots):
         if shots:
             c.do("shot", path=str((shots / f"fill-{what}.png").resolve()))
         if what == "most":
-            res["limit: the longest text is shown to its end, with the panel fully on the screen"] = s["whole"] == "🩸" * 600 and s["whole_fits"] and s["on_screen"]
+            res["limit: the longest text is shown to its end"] = s["whole"] == "🩸" * 600 and s["whole_fits"]
+            res["limit: and the panel is fully on the screen"] = s["on_screen"]
             res["limit: a long text leaves room for four rows"] = names(s) == [f"Way {i}" for i in range(4)]
         else:
             time.sleep(0.6)

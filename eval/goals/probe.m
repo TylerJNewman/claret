@@ -111,13 +111,13 @@ static NSDictionary *p_state(void) {
     NSMutableArray *said = [NSMutableArray array];
     CAShapeLayer *line = p_card.isVisible ? p_line(p_card.contentView.layer) : nil;
     if (line) p_text(p_card.contentView, said);
-    NSDictionary *card = line ? @{@"text": said, @"height": @(CGPathGetBoundingBox(line.path).size.height), @"moves": @(line.animationKeys.count > 0), @"clicks_pass": @(p_card.ignoresMouseEvents)} : @{};
+    NSDictionary *card = line ? @{@"text": said, @"height": @(CGPathGetBoundingBox(line.path).size.height), @"moves": @((BOOL)(line.animationKeys.count > 0)), @"clicks_pass": @(p_card.ignoresMouseEvents)} : @{};
     NSArray *log = [p_log copy];
     [p_log removeAllObjects];
     return @{@"card": card, @"hint": p_hint(), @"visible": @(g_panel.isVisible), @"query": g_search_field.stringValue ?: @"", @"selected": @(g_selected), @"rows": rows,
-             @"text": text, @"pasteboard": [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString] ?: @"", @"ax": ax, @"did": log, @"hotkey": g_hotkey_label ?: @"", @"stopping": @(atomic_load(&g_should_stop) != 0),
-             @"whole": g_whole.hidden ? @"" : g_whole.stringValue, @"whole_fits": @([g_whole.cell cellSizeForBounds:NSMakeRect(0, 0, g_whole.frame.size.width, CGFLOAT_MAX)].height <= g_whole.frame.size.height && NSContainsRect(g_whole.superview.bounds, g_whole.frame) && NSMinY(g_whole.frame) >= NSMaxY(g_row_views[0].frame)),
-             @"on_screen": @(g_panel.screen != nil && NSContainsRect(g_panel.screen.visibleFrame, g_panel.frame)), @"open_ms": @(p_open_ms), @"type_ms": @(p_type_ms)};
+             @"text": text, @"pasteboard": [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString] ?: @"", @"ax": ax, @"did": log, @"hotkey": g_hotkey_label ?: @"", @"stopping": @((BOOL)(atomic_load(&g_should_stop) != 0)),
+             @"whole": g_whole.hidden ? @"" : g_whole.stringValue, @"whole_fits": @((BOOL)([g_whole.cell cellSizeForBounds:NSMakeRect(0, 0, g_whole.frame.size.width, CGFLOAT_MAX)].height <= g_whole.frame.size.height && NSContainsRect(g_whole.superview.bounds, g_whole.frame) && NSMinY(g_whole.frame) >= NSMaxY(g_row_views[0].frame))),
+             @"on_screen": @((BOOL)(g_panel.screen != nil && NSContainsRect(g_panel.screen.visibleFrame, g_panel.frame))), @"open_ms": @(p_open_ms), @"type_ms": @(p_type_ms)};
 }
 static BOOL p_repeat = NO;
 static void p_key(unsigned short code, NSEventModifierFlags f, NSString *ch) {
