@@ -157,7 +157,9 @@ def jobs(c, tmp, shots, ask):
         c.fresh()
         s = c.do("type", text="ask what is the capital of Australia")
         shot("ask")
-        res["ask: installed tools are offered"] = names(s)[0].startswith("Ask ") and names(s)[-1] == "Search Google"
+        res["ask: installed tools are offered"] = "Search Google" in names(s) and any(n.startswith("Ask ") for n in names(s))
+        for _ in range(next(i for i, n in enumerate(names(s)) if n.startswith("Ask "))):
+            c.key("down")
         s = c.key("return")
         shot("ask-working")
         began = time.time()
@@ -207,6 +209,66 @@ def off_job(dylib, tmp):
         c.close()
 
 
+FAKE_CLAUDE = """#!/bin/sh
+printf '%s\\n' "$@" > "$HOME/claude-args"
+cat > "$HOME/claude-asked"
+echo '{"type":"system","subtype":"init"}'
+echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Two and two "}}}'
+echo '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"make four."}}}'
+"""
+
+
+def claude_job(dylib, tmp):
+    home = tmp / "claude"
+    make_home(home, [["Documents/Notes.txt", 1], ["Documents/Why is budget big?.txt", 1], ["Documents/Why is budget small?.txt", 2]])
+    tool, asked = home / ".local/bin/claude", home / "claude-asked"
+    elsewhere = any(os.access(f"{d}/claude", os.X_OK) for d in ["/opt/homebrew/bin", "/usr/local/bin"])
+    c = Claret(dylib, home, "hotkey\tnone\ncartridges\task\n", {"CFFIXED_USER_HOME": str(home)})
+    res = {}
+
+    def ask():
+        c.fresh()
+        return c.do("type", text="ask what is two and two")
+
+    try:
+        res["claude: it is not offered when it is not installed"] = elsewhere or "Ask Claude" not in names(ask())
+        tool.parent.mkdir(parents=True)
+        tool.write_text(FAKE_CLAUDE)
+        tool.chmod(0o755)
+        s = ask()
+        res["claude: it is offered last"] = names(s)[-1] == "Ask Claude" and names(s)[0] != "Ask Claude"
+        if names(s)[0] == "Search Google":
+            c.key("return")
+        c.fresh()
+        s = c.do("type", text="is this private?", wait=0.5)
+        res["claude: nothing is sent until it is picked"] = not asked.exists() and names(s)[-1] == "Ask Claude"
+        c.fresh()
+        s = c.do("type", text="why is budget?")
+        google = [r["name"] for r in s["rows"]].index("Search Google")
+        for _ in range(google):
+            c.key("down")
+        (home / "Documents/Why is budget small?.txt").unlink()
+        s = c.do("walk", wait=2)
+        res["claude: the highlight stays on its row when files change"] = google > 1 and s["rows"][s["selected"]]["name"] == "Search Google" and s["selected"] == google - 1
+        s = ask()
+        for _ in range(len(s["rows"]) - 1):
+            c.key("down")
+        c.key("return")
+        s = c.do(wait=1.5)
+        res["claude: the answer shows in Claret"] = any("Two and two make four." in t for t in s["text"])
+        res["claude: it gets the question, and no tools"] = asked.exists() and asked.read_text().endswith("what is two and two") and "--tools\n\n" in (home / "claude-args").read_text()
+        tool.write_text("#!/bin/sh\nexit 1\n")
+        s = ask()
+        for _ in range(len(s["rows"]) - 1):
+            c.key("down")
+        c.key("return")
+        s = c.do(wait=1.5)
+        res["claude: a command that fails says what to do"] = any("you are signed in" in t for t in s["text"])
+        return res
+    finally:
+        c.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--held", action="store_true")
@@ -231,6 +293,7 @@ def main():
             finally:
                 c.close()
             res |= off_job(tmp / "probe.dylib", tmp)
+            res |= claude_job(tmp / "probe.dylib", tmp)
             print(json.dumps(res, indent=1, ensure_ascii=False))
             return
         make_home(tmp / "home", [["Documents/2026-12-26 Notes.txt", 1], ["Documents/Report 12-26.txt", 2]])

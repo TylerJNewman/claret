@@ -28,7 +28,16 @@ static NSString *ask_codex_words(NSDictionary *event) {
     return [ask_text(item[@"type"]) isEqualToString:@"agent_message"] ? ask_text(item[@"text"]) : nil;
 }
 
+static NSArray<NSString *> *ask_claude_arguments(void) {
+    return @[ @"-p", @"--safe-mode", @"--tools", @"", @"--strict-mcp-config", @"--no-session-persistence", @"--output-format", @"stream-json", @"--include-partial-messages", @"--verbose", @"--model", @"sonnet" ];
+}
+
+static NSString *ask_claude_words(NSDictionary *event) {
+    return ask_text(ask_part(ask_part(event, @"event"), @"delta")[@"text"]);
+}
+
 static const ask_tool_t ASK_TOOLS[] = {
+    { @"claude", @"Claude", ask_claude_arguments, ask_claude_words },
     { @"codex", @"Codex", ask_codex_arguments, ask_codex_words },
 };
 
@@ -69,7 +78,7 @@ static int32_t ask_look(void) {
 static NSDictionary<NSString *, NSString *> *ask_environment(void) {
     NSDictionary<NSString *, NSString *> *mine = [NSProcessInfo processInfo].environment;
     NSMutableDictionary<NSString *, NSString *> *env = [NSMutableDictionary dictionary];
-    for (NSString *key in @[ @"USER", @"LOGNAME", @"TMPDIR", @"LANG", @"CODEX_HOME" ]) {
+    for (NSString *key in @[ @"USER", @"LOGNAME", @"TMPDIR", @"LANG", @"CODEX_HOME", @"CLAUDE_CONFIG_DIR" ]) {
         env[key] = mine[key];
     }
     env[@"HOME"] = NSHomeDirectory();
@@ -90,7 +99,7 @@ static void ask_finish(uint64_t run, NSString *said, NSString *name) {
         }
         g_ask_task = nil;
         if (said.length == 0) {
-            bc_page_put([NSString stringWithFormat:@"%@ did not answer. Open it in Terminal once to check that you are signed in, then try again.", name]);
+            bc_page_put([NSString stringWithFormat:@"%@ did not answer. Open it in Terminal once to check that it is up to date and you are signed in, then try again.", name]);
         }
     });
 }

@@ -36,14 +36,19 @@ priv fn github_row(words: str) -> CartridgeRow {
 
 priv fn ask_rows(news: str, question: str) -> Vec<CartridgeRow> {
     let out = Vec.new<CartridgeRow>()
+    add_ask_rows(news, question, false, mut out)
+    out.push(google_row(question))
+    add_ask_rows(news, question, true, mut out)
+    out
+}
+
+priv fn add_ask_rows(news: str, question: str, claude: bool, mut out: Vec<CartridgeRow>) {
     for line in news.lines() {
         let tool = line.split("\t")
-        if tool.len() == 2u64 {
+        if tool.len() == 2u64 && (tool[0] == "claude") == claude {
             out.push(CartridgeRow { name: "Ask ${tool[1]}", detail: question.clone(), icon: "sparkles", keys: "Return to ask", target: "page:ask:${tool[0]} ${question}" })
         }
     }
-    out.push(google_row(question))
-    out
 }
 
 pub fn ask_cartridge(mut deck: Deck) {
