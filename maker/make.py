@@ -93,7 +93,7 @@ def write(plan, code):
 
 
 def make(request, limits):
-    print("Working out what it should do…", flush=True)
+    print("This usually takes 3 to 7 minutes. Working out what it should do…", flush=True)
     plan = ask(PLAN, request, PLAN_SHAPE)
     if not plan["possible"]:
         sys.exit("This can't be made yet: " + plan["why"])

@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+folder=$(pwd -P)
+found=$(python3 -I -S -c 'import os, sys; print(os.path.realpath(sys.executable)); print(os.path.realpath(sys.base_prefix))')
+python=$(printf '%s\n' "$found" | sed -n 1p)
+framework=$(printf '%s\n' "$found" | sed -n 2p)
+exec /usr/bin/env -i LANG=en_US.UTF-8 PYTHONDONTWRITEBYTECODE=1 \
+  /usr/bin/sandbox-exec -D PYTHON="$(dirname "$python")" -D FRAMEWORK="$framework" -D FOLDER="$folder" -f "$folder/limits.sb" \
+  "$python" -I "$folder/main.py"

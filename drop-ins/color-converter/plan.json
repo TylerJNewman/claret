@@ -1,0 +1,91 @@
+{
+ "possible": true,
+ "why": "Converting between hex, RGB and HSL is plain arithmetic on what you type.",
+ "name": "Color Converter",
+ "about": "Type #ff6600, rgb(255, 102, 0) or hsl(24, 100%, 50%)",
+ "folder": "color-converter",
+ "examples": [
+  {
+   "type": "#ff6600",
+   "now": "2026-07-15T12:00:00Z",
+   "shows": [
+    "255",
+    "102"
+   ],
+   "return": "copy"
+  },
+  {
+   "type": "rgb(51, 102, 153)",
+   "now": "2026-07-15T12:00:00Z",
+   "shows": [
+    "#336699"
+   ],
+   "return": "copy"
+  },
+  {
+   "type": "hsl(210, 50%, 40%)",
+   "now": "2026-07-15T12:00:00Z",
+   "shows": [
+    "#336699"
+   ],
+   "return": "copy"
+  },
+  {
+   "type": "#336699 to hsl",
+   "now": "2026-07-15T12:00:00Z",
+   "shows": [
+    "210",
+    "50%",
+    "40%"
+   ],
+   "return": "copy"
+  },
+  {
+   "type": "rgb 0 128 0",
+   "now": "2026-07-15T12:00:00Z",
+   "shows": [
+    "#008000"
+   ],
+   "return": "copy"
+  },
+  {
+   "type": "336699 to rgb",
+   "now": "2026-07-15T12:00:00Z",
+   "shows": [
+    "51",
+    "102",
+    "153"
+   ],
+   "return": "copy"
+  },
+  {
+   "type": "#369",
+   "now": "2026-07-15T12:00:00Z",
+   "shows": [
+    "51",
+    "102",
+    "153"
+   ],
+   "return": "copy"
+  },
+  {
+   "type": "hsl(0, 0%, 50%)",
+   "now": "2026-07-15T12:00:00Z",
+   "shows": [
+    "#808080"
+   ],
+   "return": "copy"
+  }
+ ],
+ "quiet": [
+  "facade",
+  "decade",
+  "336699",
+  "#general",
+  "#ff660",
+  "rgb(300, 0, 0)",
+  "Digital Color Meter",
+  "hsl notes.txt"
+ ],
+ "request": "turn a hex color like #ff6600 into rgb and hsl, and back"
+}
