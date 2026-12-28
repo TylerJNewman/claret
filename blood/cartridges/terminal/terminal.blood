@@ -148,7 +148,7 @@ priv fn news_of(news: str, kind: str) -> Vec<Vec<str>> {
 }
 
 priv fn away_row(name: str, app: Vec<str>, icon: str, host: str, command: str) -> CartridgeRow {
-    CartridgeRow { name: name.clone(), detail: if host.is_empty() { "In a new window" } else { "Opens in ${app[1]}" }, icon: icon.clone(), keys: "Return to open it there", target: "run:terminal:${app[1]}\t${host}\t${command}" }
+    CartridgeRow { name: name.clone(), detail: if host.is_empty() { "Runs in a new window" } else { "On another computer, in ${app[1]}" }, icon: icon.clone(), keys: "Return to open it there", target: "run:terminal:${app[1]}\t${host}\t${command}" }
 }
 
 priv fn command_rows(command: str, news: str, every: bool) -> Vec<CartridgeRow> {
@@ -176,12 +176,13 @@ priv fn command_rows(command: str, news: str, every: bool) -> Vec<CartridgeRow> 
 }
 
 pub fn terminal_cartridge(mut deck: Deck) {
-    if !cartridge_is_on(mut deck, "terminal", "Terminal", "Type a command, or $ and any command") { return }
+    if !cartridge_is_on(mut deck, "terminal", "Terminal", "Type a command, or $ to see every way to run it") { return }
     let news = cartridge_news(deck, "terminal")
     if deck.picking {
-        deck.title = if command_can_destroy(deck.file) { "This can delete or change things for good" } else { "Run this command?" }
+        deck.title = if command_can_destroy(deck.file) { "This can delete or change things for good" } else { "Run this as a command?" }
         deck.careful = true
         deck.first = command_rows(deck.file, news, true)
+        if command_can_destroy(deck.file) { deck.first[0].icon = "exclamationmark.triangle" }
         return
     }
     let text = deck.query.trim().clone()
@@ -195,7 +196,7 @@ pub fn terminal_cartridge(mut deck: Deck) {
     let risky = command_can_destroy(command)
     let rows = Vec.new<CartridgeRow>()
     if risky || !(forced || runs_at_once(words)) {
-        rows.push(CartridgeRow { name: "Run ${command}", detail: "Asks you once more", icon: if risky { "exclamationmark.triangle" } else { "terminal" }, keys: "Return to check before it runs", target: "pick:terminal:${command}" })
+        rows.push(CartridgeRow { name: "Run ${command}", detail: "Asks before it runs", icon: if risky { "exclamationmark.triangle" } else { "terminal" }, keys: "Return to check before it runs", target: "pick:terminal:${command}" })
     } else {
         rows = command_rows(command, news, clear)
     }

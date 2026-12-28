@@ -100,7 +100,7 @@ test "only a well-known command, an option or a path runs with one Return" {
     let shown = Vec.new<UiRow>()
     let deck = terminal_deck("split bill", news)
     pick_rows(mut deck, "terminal", "split bill", "", Vec.new<UiRow>(), mut shown)
-    assert deck.title == "Run this command?"
+    assert deck.title == "Run this as a command?"
     assert deck.careful
 }
 
@@ -188,6 +188,7 @@ test "a command that can destroy things needs a second Return" {
     pick_rows(mut deck, "terminal", "rm x:y", "typed since", Vec.new<UiRow>(), mut shown)
     assert deck.title == "This can delete or change things for good"
     assert shown[0].target == "once:terminal:\t\trm x:y"
+    assert shown[0].icon == "exclamationmark.triangle"
     let ran = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, shown)
     assert ran[1] is LauncherEffect.StartPage { .. }
 }

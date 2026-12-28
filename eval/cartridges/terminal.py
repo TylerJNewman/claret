@@ -248,7 +248,7 @@ def whole(c, home, shot):
 
 
 def confirming(s):
-    return any(t in s["text"] for t in ("This can delete or change things for good", "Run this command?"))
+    return any(t in s["text"] for t in ("This can delete or change things for good", "Run this as a command?"))
 
 
 def words(c, home, shot):

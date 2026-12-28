@@ -2933,7 +2933,7 @@ void bc_ui_show_page(const uint8_t *text_ptr, size_t text_len, const uint8_t *ke
             g_page.documentView = made;
             [g_vev addSubview:g_page];
         }
-        g_page_keys = g_page_busy ? @"↑↓ to scroll  ·  Esc to stop" : [[NSString alloc] initWithBytes:keys_ptr length:keys_len encoding:NSUTF8StringEncoding] ?: @"";
+        g_page_keys = g_page_busy ? @"↑↓ to scroll  ·  Esc or click away to stop" : [[NSString alloc] initWithBytes:keys_ptr length:keys_len encoding:NSUTF8StringEncoding] ?: @"";
         NSString *text = [[NSString alloc] initWithBytes:text_ptr length:text_len encoding:NSUTF8StringEncoding] ?: @"";
         NSMutableParagraphStyle *roomy = [[NSMutableParagraphStyle alloc] init];
         roomy.lineSpacing = 3.0;

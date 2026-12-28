@@ -94,3 +94,14 @@ test "Esc leaves a page and brings back what was typed" {
     assert back[0] is LauncherEffect.SyncQuery { query: "ask why", select_all: false }
     assert back[2] is LauncherEffect.StopPage
 }
+
+test "the list of cartridges scrolls to every one" {
+    let st = make_launcher_state("/home/u", default_config(), 0u64, 100u64, 1000u64)
+    let none = Vec.new<UiRow>()
+    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+    let rows: Vec<UiRow> = [text_row("Cartridges", "choose cartridges")]
+    let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
+    let moved = step_launcher(mut st, LauncherEvent.ScrollTo { first: 1u64 }, none)
+    assert moved[0] is LauncherEffect.RenderDeck
+    assert st.scroll == 1u64
+}
