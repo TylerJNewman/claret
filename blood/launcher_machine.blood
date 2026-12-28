@@ -773,8 +773,14 @@ priv fn run_secondary(mut state: LauncherState, op: SecondaryOp, row: UiRow, now
     }
 }
 
-priv fn note_failed_search(state: LauncherState, rows: Vec<UiRow>, mut out: Vec<LauncherEffect>) {
-    if state.cfg.failed_searches && state.mode is PanelMode.Visible { query } {
+priv fn note_failed_search(state: LauncherState, ev: LauncherEvent, rows: Vec<UiRow>, mut out: Vec<LauncherEffect>) {
+    let gave_up = match ev {
+        LauncherEvent.QueryChanged { raw } => raw.len() <= 1u64,
+        LauncherEvent.Hidden { .. } => true,
+        LauncherEvent.ActivateRow { .. } => rows.is_empty(),
+        _ => false,
+    }
+    if gave_up && state.cfg.failed_searches && state.mode is PanelMode.Visible { query } {
         let answered = !rows.is_empty() && rows[0].id.is_empty()
         if query.len() >= min_inline_file_query() && !is_path_query(query) && !is_help_query(query) && !answered {
             out.push(LauncherEffect.SaveFailedSearch { query: query.clone(), top_id: if rows.is_empty() { "nothing" } else { rows[0].id.clone() } })
@@ -793,6 +799,7 @@ priv fn needs_open_panel(ev: LauncherEvent) -> bool {
 
 pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRow>) -> Vec<LauncherEffect> {
     let out = Vec.with_capacity<LauncherEffect>(8u64)
+    note_failed_search(state, ev, rows, mut out)
     let had_page = state.mode is PanelMode.Page { .. }
     if state.mode is PanelMode.Hidden { .. } && needs_open_panel(ev) {
         return move out
@@ -853,7 +860,6 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
         }
         LauncherEvent.Hidden { reason, now_ts } => {
             state.cur_ts = now_ts
-            note_failed_search(state, rows, mut out)
             let keep = reason is DismissReason.Blur || reason is DismissReason.HotkeyToggle
             if state.mode is PanelMode.Hidden { .. } {
                 if !keep {
@@ -868,9 +874,6 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             }
         }
         LauncherEvent.QueryChanged { raw } => {
-            if raw.len() <= 1u64 {
-                note_failed_search(state, rows, mut out)
-            }
             if state.mode is PanelMode.PickingFor { query, id, file, .. } {
                 out.push(LauncherEffect.RenderPick { id: id.clone(), file: file.clone(), query: raw.clone() })
                 state.mode = PanelMode.PickingFor { query: query.clone(), id: id.clone(), file: file.clone(), typed: raw.clone() }
@@ -996,7 +999,6 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                 let q = active_query_of(state.mode)
                 let words = std.text.from_utf8_lossy(trim_file_prefix(q))
                 if !words.is_empty() {
-                    note_failed_search(state, rows, mut out)
                     close_with(mut state, LauncherEffect.SearchFinder { query: words }, mut out)
                 }
             } else if row_index < rows.len() {
