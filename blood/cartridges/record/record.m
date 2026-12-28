@@ -830,7 +830,7 @@ static void record_begin(void) {
     }
     if (!CGPreflightScreenCaptureAccess()) {
         record_tell();
-        record_say(@"Claret can't see your screen yet. Type record to fix it", nil, 3.0);
+        record_say(@"Claret can't see your screen. Type record for the steps", nil, 3.0);
         return;
     }
     [[NSBundle bundleWithPath:@"/System/Library/Frameworks/ScreenCaptureKit.framework"] load];

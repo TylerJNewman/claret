@@ -2,7 +2,7 @@ namespace claret
 
 priv fn recording_row(state: str) -> CartridgeRow {
     if state == "no" {
-        return CartridgeRow { name: "Let Claret see the screen", detail: "Turn on Claret under Screen & System Audio Recording, then reopen it", icon: "lock", keys: "Return to open System Settings", target: "open:x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" }
+        return CartridgeRow { name: "Let Claret see the screen", detail: "Turn on Claret, then reopen it", icon: "lock", keys: "Return to open System Settings", target: "open:x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" }
     }
     if state == "on" {
         return CartridgeRow { name: "Stop Recording", detail: "Saves it and copies it for your agent", icon: "stop.circle", keys: "Return to stop", target: "run:record:stop" }
@@ -32,6 +32,7 @@ pub fn record_cartridge(mut deck: Deck) {
             return
         }
         deck.first.push(row)
+        if news[0] == "no" { deck.first.push(renew_screen_row()) }
         if news.len() == 2u64 {
             let parts = news[1].split("/")
             deck.first.push(CartridgeRow { name: "Latest Recording", detail: parts[parts.len() - 2u64].clone(), icon: "", keys: "", target: news[1].clone() })
