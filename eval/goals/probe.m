@@ -43,6 +43,10 @@ static void p_present(void) {
 }
 
 static BOOL p_still = NO;
+static NSEventModifierFlags p_held = 0;
+@implementation NSEvent (Probe)
++ (NSEventModifierFlags)modifierFlags { return p_held; }
+@end
 static NSPanel *p_card = nil;
 bc_card_t bc_card(CGFloat w, CGFloat h);
 bc_card_t bc_card(CGFloat w, CGFloat h) {
@@ -159,7 +163,7 @@ static void p_do(NSDictionary *c) {
     } else if ([op isEqual:@"flags"]) {
         [g_panel sendEvent:[NSEvent keyEventWithType:NSEventTypeFlagsChanged location:NSZeroPoint modifierFlags:[c[@"mods"] unsignedIntegerValue] timestamp:0
             windowNumber:g_panel.windowNumber context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:55]];
-    } else if ([op isEqual:@"opened_with_cmd"]) g_cmd_down = YES;
+    } else if ([op isEqual:@"held"]) p_held = [c[@"mods"] unsignedIntegerValue];
     else if ([op isEqual:@"news"]) bc_cartridge_news([c[@"name"] UTF8String], c[@"text"]);
     else if ([op isEqual:@"news_then_return"]) {
         bc_cartridge_news([c[@"name"] UTF8String], c[@"text"]);

@@ -1121,6 +1121,7 @@ static void bc_trigger_actions(uint32_t idx) {
     (void)session;
     (void)point;
     g_dragging = NO;
+    bc_cmd_changed([NSEvent modifierFlags]);
     if (operation != NSDragOperationNone) {
         bc_dismiss_panel_visual(BC_DISMISS_ACTIVATED, 1);
     } else if (!g_panel.isKeyWindow) {
@@ -1751,8 +1752,12 @@ static void bc_capture_key(NSEvent *event) {
     }
     if (mods == NSEventModifierFlagCommand && chars.length == 1) {
         unichar ch = [chars characterAtIndex:0];
-        if (ch >= '1' && ch <= '8') {
-            uint32_t idx = (uint32_t)(ch - '1');
+        static const unsigned short digits[] = { kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8 };
+        uint32_t idx = ch >= '1' && ch <= '8' ? (uint32_t)(ch - '1') : UINT32_MAX;
+        for (uint32_t i = 0; i < 8 && idx == UINT32_MAX && (ch < '0' || ch > '9'); i++) {
+            idx = event.keyCode == digits[i] ? i : idx;
+        }
+        if (idx != UINT32_MAX) {
             if (idx < g_result_count) {
                 g_selected = (int32_t)idx;
                 bc_refresh_selection_visuals();

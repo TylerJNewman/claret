@@ -373,7 +373,12 @@ priv fn find_places(
         tidy_app_rows(q, mut part)
         keep_kind(part, 0u8, 4u64, home, mut out)
         query_file_index(fi, recent_fi, boosts, "> ${q} folder", 24u64, mut m, mut part)
+        let apps = out.len()
         keep_kind(part, 3u8, max_result_rows(), home, mut out)
+        if out.len() == apps {
+            query_file_index(fi, recent_fi, boosts, "> ${q}", 24u64, mut m, mut part)
+            keep_kind(part, 3u8, max_result_rows(), home, mut out)
+        }
     }
     out
 }

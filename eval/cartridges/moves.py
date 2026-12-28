@@ -61,6 +61,13 @@ def dragging(c, home, shot):
     c._send("drop", {"as": 0})
     s = c.do()
     res["drag: a cancelled drag leaves the search as it was"] = s["visible"] and s["query"] == "lisbon plan"
+    c.do("flags", mods=CMD, wait=0.5)
+    mouse(c, "down", i, 80, 20)
+    mouse(c, "move", i, 95, 25)
+    s = c._send("drop", {"as": 0})
+    on = shown_keys(s)
+    c.do("held", mods=0)
+    res["drag: letting go of Command during a drag leaves no numbers behind"] = s["visible"] and on == []
     mouse(c, "down", i, 80, 20)
     mouse(c, "move", i, 95, 25)
     c.do("key_window", on=False)
@@ -104,8 +111,10 @@ def cmd_keys(c, shot):
     s = c.do(wait=0.5)
     res["keys: Command K does not flash them"] = shown_keys(s) == []
     c.do("flags", mods=0)
-    c.fresh()
-    c.do("opened_with_cmd")
+    c.do("toggle")
+    c.do("held", mods=CMD | SHIFT)
+    c.do("open")
+    c.do("held", mods=0)
     s = c.do("flags", mods=CMD | SHIFT, wait=0.5)
     s2 = c.do("flags", mods=CMD, wait=0.5)
     res["keys: Command still down from opening Claret shows nothing"] = shown_keys(s) == [] and shown_keys(s2) == []
@@ -122,13 +131,17 @@ def cmd_keys(c, shot):
     c.do("flags", mods=0)
     c.do("key_window", on=True)
     c.do("flags", mods=CMD, wait=0.5)
-    s = c.do("key_window", on=False, wait=0)
-    res["keys: losing the keyboard clears them"] = shown_keys(s) == []
+    s = c._send("key_window", {"on": False})
+    res["keys: losing the keyboard clears them"] = s["visible"] and shown_keys(s) == []
     c.fresh()
+    c.do("type", text="")
     s = c.do("flags", mods=CMD, wait=0.5)
     want = s["rows"][1]["target"]
     s = c.key("2", CMD)
     res["keys: the number shown opens that row"] = s["did"] == [f"open_app:{want}"]
+    want = c.fresh()["rows"][1]["target"]
+    s = c.do("key", code=19, mods=CMD, ch="é")
+    res["keys: it also works on a French keyboard"] = s["did"] == [f"open_app:{want}"]
     return res
 
 
@@ -175,6 +188,8 @@ def sending(c, home, shot):
     s = c.do("type", text="inv")
     shot("send")
     res["send: a few letters find the folder, and the row says it moves"] = names(s)[0] == "Move to Invoices"
+    s = c.do("type", text="dcmnts")
+    res["send: a short form finds a folder too"] = "Move to Documents" in names(s)
     s = c.key("esc")
     res["send: Esc goes back to the search"] = s["query"] == "lisbon plan"
     _, s = send(c, "lisbon plan", "Lisbon Plan.txt", "textedit", "Open in TextEdit")
@@ -223,7 +238,7 @@ def sending(c, home, shot):
     s = c.do("start", name="send", requests=[f"move\t{plan}\t{docs / 'Invoices'}", f"move\t{pack}\t{docs / 'Invoices'}"], wait=1)
     first = moved.exists() and pack.exists() and says(s, "still moving something else")
     s = undo(c)
-    res["send: a second move waits its turn, and the first can still be undone"] = first and plan.exists() and not moved.exists()
+    res["send: a second move at the same time is refused, and the first can still be undone"] = first and plan.exists() and not moved.exists()
     time.sleep(1)
     os.chmod(docs / "Invoices", 0o555)
     send(c, "lisbon plan", "Lisbon Plan.txt", "inv", "Move to Invoices")
@@ -326,7 +341,7 @@ def heartbeat(c, tmp, shots):
     done = set()
     beat = lambda seen: [k for _, _, k in seen if k and k["height"] > 0]
     flat = lambda seen: [k for _, _, k in seen if k and k["height"] == 0]
-    honest = lambda seen: all(not was for was, _, k in seen if k and k["height"] == 0)
+    honest = lambda seen: all(not still for _, still, k in seen if k and k["height"] == 0)
     s = watch("Fasttest", 3.5)
     res["heartbeat: an app that quits goes flat, says so, and the line leaves"] = honest(s) and len(flat(s)) > 5 and flat(s)[0]["text"] == ["Fasttest has quit"] and s[-1][2] == {}
     s = watch("Slowtest", 5, shoot="heartbeat")
