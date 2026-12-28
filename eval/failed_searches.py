@@ -77,6 +77,8 @@ def add(query, file, app):
         have = {f[0] for f in data["files"]}
         data["files"] += [f for f in {f[0]: f for f in shown_files + want}.values() if f[0] not in have]
         data["cases"].append({"id": f"real_{n}", "family": "real", "query": query, "want": [f[0].rstrip("/") for f in want]})
+    tops = {Path(f[0]).parts[0] for f in data["files"] if "/" in f[0]}
+    data["folders"] = sorted(tops - {"Library"})
     save(data)
     print(f"Added to {CASES}")
 

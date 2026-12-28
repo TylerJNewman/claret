@@ -19,7 +19,7 @@ def find_score(dylib, path, tmp, show):
     data = json.loads(Path(path).read_text())
     home = Path(tmp) / f"home-{Path(path).stem}"
     make_home(home, data["files"])
-    c = Claret(dylib, home, "hotkey\tnone\n")
+    c = Claret(dylib, home, "hotkey\tnone\n" + "".join(f"folder\t~/{f}\n" for f in data.get("folders", [])))
     fam, misses, shown = defaultdict(lambda: [0, 0]), [], 0
     try:
         for case in data["cases"]:
