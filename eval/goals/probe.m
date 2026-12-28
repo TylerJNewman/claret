@@ -8,7 +8,9 @@ static OSStatus probe_register_hotkey(UInt32 c, UInt32 m, EventHotKeyID i, Event
 }
 #import <AppKit/AppKit.h>
 #define NSHomeDirectory() (@(getenv("HOME")))
+#define bc_card bc_card_real
 #include "../../blood/mac/bc_panel.m"
+#undef bc_card
 #include "../../blood/mac/bc_cartridge.h"
 #undef bc_ui_api
 #include <sys/socket.h>
@@ -40,6 +42,23 @@ static void p_present(void) {
     dispatch_async(dispatch_get_main_queue(), ^{ bc_stop_outside_click_watch(); });
 }
 
+static BOOL p_still = NO;
+static NSPanel *p_card = nil;
+bc_card_t bc_card(CGFloat w, CGFloat h);
+bc_card_t bc_card(CGFloat w, CGFloat h) {
+    bc_card_t c = bc_card_real(w, h);
+    c.window.alphaValue = 0;
+    p_card = c.window;
+    return c;
+}
+@implementation NSWorkspace (Probe)
+- (BOOL)accessibilityDisplayShouldReduceMotion { return p_still; }
+@end
+static CAShapeLayer *p_line(CALayer *l) {
+    if ([l isKindOfClass:CAShapeLayer.class]) return (CAShapeLayer *)l;
+    for (CALayer *s in l.sublayers) { CAShapeLayer *f = p_line(s); if (f) return f; }
+    return nil;
+}
 static BOOL p_is_key = NO;
 static ClaretRowView *p_dragged = nil;
 @implementation ClaretRowView (Probe)
@@ -73,15 +92,19 @@ static void p_text(NSView *v, NSMutableArray *out) {
 }
 static NSDictionary *p_state(void) {
     NSMutableArray *text = [NSMutableArray array], *rows = [NSMutableArray array], *ax = [NSMutableArray array];
-    for (NSWindow *w in NSApp.windows) if (w.isVisible && w.contentView && w.frame.size.width > 200) p_text(w.contentView, text);
+    for (NSWindow *w in NSApp.windows) if (w != p_card && w.isVisible && w.contentView && w.frame.size.width > 200) p_text(w.contentView, text);
     for (uint32_t i = 0; i < g_result_count; i++) {
         [rows addObject:@{@"kind": @(g_result_kinds[i]), @"name": g_result_names[i], @"target": g_result_targets[i]}];
         ClaretRowView *r = g_row_views[i];
         [ax addObject:@{@"element": @(r.isAccessibilityElement), @"label": r.accessibilityLabel ?: @"", @"role": r.accessibilityRole ?: @""}];
     }
+    NSMutableArray *said = [NSMutableArray array];
+    CAShapeLayer *line = p_card.isVisible ? p_line(p_card.contentView.layer) : nil;
+    if (line) p_text(p_card.contentView, said);
+    NSDictionary *card = line ? @{@"text": said, @"height": @(CGPathGetBoundingBox(line.path).size.height), @"moves": @(line.animationKeys.count > 0), @"clicks_pass": @(p_card.ignoresMouseEvents)} : @{};
     NSArray *log = [p_log copy];
     [p_log removeAllObjects];
-    return @{@"visible": @(g_panel.isVisible), @"query": g_search_field.stringValue ?: @"", @"selected": @(g_selected), @"rows": rows,
+    return @{@"card": card, @"visible": @(g_panel.isVisible), @"query": g_search_field.stringValue ?: @"", @"selected": @(g_selected), @"rows": rows,
              @"text": text, @"ax": ax, @"did": log, @"hotkey": g_hotkey_label ?: @"", @"stopping": @(atomic_load(&g_should_stop) != 0),
              @"open_ms": @(p_open_ms), @"type_ms": @(p_type_ms)};
 }
@@ -95,8 +118,7 @@ static void p_mouse(ClaretRowView *r, NSEventType type, CGFloat x, CGFloat y, NS
     [g_panel sendEvent:[NSEvent mouseEventWithType:type location:[r convertPoint:NSMakePoint(x, y) toView:nil] modifierFlags:mods
         timestamp:0 windowNumber:g_panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]];
 }
-static void p_shot(NSString *path) {
-    NSView *v = g_panel.contentView;
+static void p_shot(NSString *path, NSView *v) {
     NSBitmapImageRep *b = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:(NSInteger)(v.bounds.size.width * 2) pixelsHigh:(NSInteger)(v.bounds.size.height * 2)
         bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
     b.size = v.bounds.size;
@@ -144,7 +166,9 @@ static void p_do(NSDictionary *c) {
         dispatch_async(dispatch_get_main_queue(), ^{ p_key(36, 0, @"\r"); });
     } else if ([op isEqual:@"ax_menu"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformShowMenu];
     else if ([op isEqual:@"ax_press"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformPress];
-    else if ([op isEqual:@"shot"]) p_shot(c[@"path"]);
+    else if ([op isEqual:@"shot"]) p_shot(c[@"path"], g_panel.contentView);
+    else if ([op isEqual:@"card_shot"]) p_shot(c[@"path"], p_card.contentView);
+    else if ([op isEqual:@"reduce_motion"]) p_still = [c[@"on"] boolValue];
 }
 static dispatch_source_t p_src;
 static void p_listen(void) {

@@ -66,6 +66,10 @@ class Claret:
         code, ch = KEYS[name]
         return self.do("key", code=code, mods=mods, ch=ch)
 
+    def key_now(self, name, mods=0):
+        code, ch = KEYS[name]
+        return self._send("key", {"code": code, "mods": mods, "ch": ch})
+
     def fresh(self):
         s = self.do()
         for _ in range(3):

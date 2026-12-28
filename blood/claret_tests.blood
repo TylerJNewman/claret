@@ -1417,3 +1417,33 @@ test "every order of late results and key presses keeps a closed panel closed an
         code += 1u64
     }
 }
+
+test "every order of events around picking an app or folder keeps the file, and a closed panel moves nothing" {
+    let rows = Vec.new<UiRow>()
+    rows.push(UiRow { kind: 4u8, name: "Send to…", target: "pick:send:/h/Plan.pdf", id: "", score: 1, entry_idx: 0u64, mtime: 0u64 })
+    rows.push(UiRow { kind: 4u8, name: "Move to Trips", target: "run:send:move\t/h/Plan.pdf\t/h/Trips", id: "", score: 1, entry_idx: 0u64, mtime: 0u64 })
+    let code: u64 = 0u64
+    while code < 14641u64 {
+        let st = make_launcher_state("", default_config(), 0u64, 100u64, 1000u64)
+        let rest = code
+        let at: u64 = 0u64
+        while at < 4u64 {
+            let which = rest % 11u64
+            rest = rest / 11u64
+            at += 1u64
+            let closed = st.mode is PanelMode.Hidden { .. }
+            let picking = st.mode is PanelMode.PickingFor { .. }
+            let effects = step_launcher(mut st, order_event(which), rows)
+            for e in effects {
+                if e is LauncherEffect.RenderPick { file, .. } {
+                    assert !closed
+                    assert file == "/h/Plan.pdf"
+                }
+                if closed { assert !(e is LauncherEffect.ExecuteAction { .. }) }
+            }
+            if picking && which == 3u64 { assert st.mode is PanelMode.PickingFor { file: "/h/Plan.pdf", .. } }
+            if closed && which != 0u64 { assert st.mode is PanelMode.Hidden { .. } }
+        }
+        code += 1u64
+    }
+}

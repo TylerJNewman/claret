@@ -1281,13 +1281,17 @@ static BOOL bc_scroll_to(int64_t first) {
     return YES;
 }
 
-static void bc_announce_selection(void) {
+void bc_announce(NSWindow *from, NSString *words) {
     if ([NSWorkspace sharedWorkspace].isVoiceOverEnabled) {
-        NSAccessibilityPostNotificationWithUserInfo(g_panel, NSAccessibilityAnnouncementRequestedNotification, @{
-            NSAccessibilityAnnouncementKey: g_row_views[(NSUInteger)g_selected].accessibilityLabel,
+        NSAccessibilityPostNotificationWithUserInfo(from, NSAccessibilityAnnouncementRequestedNotification, @{
+            NSAccessibilityAnnouncementKey: words,
             NSAccessibilityPriorityKey: @(NSAccessibilityPriorityHigh),
         });
     }
+}
+
+static void bc_announce_selection(void) {
+    bc_announce(g_panel, g_row_views[(NSUInteger)g_selected].accessibilityLabel);
 }
 
 static void bc_move_selection(int32_t by) {
@@ -1990,6 +1994,23 @@ static void bc_update_status_bar_visuals(void) {
     }
 }
 
+static void bc_float(NSPanel *panel) {
+    panel.level = NSPopUpMenuWindowLevel;
+    panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorTransient;
+    panel.backgroundColor = NSColor.clearColor;
+    panel.opaque = NO;
+    panel.hasShadow = YES;
+    panel.hidesOnDeactivate = NO;
+    panel.animationBehavior = NSWindowAnimationBehaviorNone;
+}
+
+static NSArray *bc_backdrop_colors(void) {
+    return @[
+        (__bridge id)bc_rgba(g_theme.bg_top_r, g_theme.bg_top_g, g_theme.bg_top_b, g_theme.bg_top_a).CGColor,
+        (__bridge id)bc_rgba(g_theme.bg_bot_r, g_theme.bg_bot_g, g_theme.bg_bot_b, g_theme.bg_bot_a).CGColor,
+    ];
+}
+
 static void bc_apply_theme_to_views(void) {
     if (g_panel == nil) return;
     bc_ensure_theme();
@@ -2001,10 +2022,7 @@ static void bc_apply_theme_to_views(void) {
     if (g_bg_gradient != nil) {
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
-        g_bg_gradient.colors = @[
-            (__bridge id)bc_rgba(g_theme.bg_top_r, g_theme.bg_top_g, g_theme.bg_top_b, g_theme.bg_top_a).CGColor,
-            (__bridge id)bc_rgba(g_theme.bg_bot_r, g_theme.bg_bot_g, g_theme.bg_bot_b, g_theme.bg_bot_a).CGColor,
-        ];
+        g_bg_gradient.colors = bc_backdrop_colors();
         if (g_top_sheen != nil) {
             g_top_sheen.colors = @[
                 (__bridge id)bc_rgba(g_theme.sheen_r, g_theme.sheen_g, g_theme.sheen_b, 0.0).CGColor,
@@ -2160,6 +2178,49 @@ static void bc_register_configured_hotkey(int force) {
     bc_update_status_bar_visuals();
 }
 
+bc_card_t bc_card(CGFloat width, CGFloat height) {
+    bc_ensure_theme();
+    NSRect box = NSMakeRect(0, 0, width, height), over = g_panel.frame;
+    NSPanel *window = [[NSPanel alloc] initWithContentRect:NSMakeRect(floor(NSMidX(over) - width * 0.5), NSMaxY(over) - height, width, height)
+                                                 styleMask:(NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel)
+                                                   backing:NSBackingStoreBuffered
+                                                     defer:NO];
+    window.releasedWhenClosed = NO;
+    window.ignoresMouseEvents = YES;
+    window.appearance = g_panel.appearance;
+    bc_float(window);
+    NSVisualEffectView *back = [[NSVisualEffectView alloc] initWithFrame:box];
+    back.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    back.state = NSVisualEffectStateActive;
+    back.material = g_vev.material;
+    back.wantsLayer = YES;
+    back.layer.cornerRadius = 10.0;
+    back.layer.masksToBounds = YES;
+    back.layer.borderWidth = 1.0;
+    back.layer.borderColor = g_vev.layer.borderColor;
+    NSView *tint = [[NSView alloc] initWithFrame:box];
+    tint.wantsLayer = YES;
+    CAGradientLayer *shade = [CAGradientLayer layer];
+    shade.frame = box;
+    shade.startPoint = CGPointMake(0.5, 1.0);
+    shade.endPoint = CGPointMake(0.5, 0.0);
+    shade.colors = bc_backdrop_colors();
+    [tint.layer addSublayer:shade];
+    [back addSubview:tint];
+    NSTextField *label = [NSTextField labelWithString:@""];
+    label.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightMedium];
+    label.textColor = bc_rgba(g_theme.txt_pri_r, g_theme.txt_pri_g, g_theme.txt_pri_b, g_theme.txt_pri_a);
+    label.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    [back addSubview:label];
+    window.contentView = back;
+    return (bc_card_t){
+        .window = window,
+        .label = label,
+        .accent = bc_rgba(g_theme.acc_r, g_theme.acc_g, g_theme.acc_b, 1.0),
+        .quiet = bc_rgba(g_theme.txt_mut_r, g_theme.txt_mut_g, g_theme.txt_mut_b, g_theme.txt_mut_a),
+    };
+}
+
 static void bc_build_panel(void) {
     bc_ensure_theme();
     CGFloat initH = BC_HEADER_H + BC_FOOTER_H + BC_LIST_PAD * 2 + BC_ROW_H * BC_MAX_RESULTS;
@@ -2167,14 +2228,8 @@ static void bc_build_panel(void) {
                                                 styleMask:(NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel)
                                                   backing:NSBackingStoreBuffered
                                                     defer:NO];
-    g_panel.level = NSPopUpMenuWindowLevel;
-    g_panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorTransient;
-    g_panel.backgroundColor = NSColor.clearColor;
-    g_panel.opaque = NO;
-    g_panel.hasShadow = YES;
-    g_panel.hidesOnDeactivate = NO;
+    bc_float(g_panel);
     g_panel.movableByWindowBackground = YES;
-    g_panel.animationBehavior = NSWindowAnimationBehaviorNone;
     g_panel.delegate = g_delegate;
 
     NSVisualEffectView *vev = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, g_panel_w, initH)];

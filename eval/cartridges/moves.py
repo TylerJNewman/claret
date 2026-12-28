@@ -5,6 +5,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent / "goals"))
 from claret_probe import CMD, SHIFT, Claret, build_probe, make_home
+from run import STUCK, test_app
 
 FILES = [["Documents/Trips/Lisbon Plan.txt", 1], ["Documents/Trips/Lisbon Photos/Tram.txt", 3], ["Documents/Invoices/Studio Rent.txt", 2], ["Desktop/Packing List.txt", 1], ["Downloads/Old.txt", 9]]
 
@@ -234,6 +235,105 @@ def sending(c, home, shot):
     return res
 
 
+QUITTER = """
+#import <AppKit/AppKit.h>
+@interface D : NSObject <NSApplicationDelegate>
+@end
+@implementation D
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)a { return REPLY; }
+- (void)applicationWillTerminate:(NSNotification *)n { usleep(LINGER); }
+@end
+int main(void) {
+    [NSApplication sharedApplication];
+    static D *d;
+    NSApp.delegate = d = [D new];
+    NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ exit(0); });
+    [NSApp run];
+}
+"""
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def cpu_secs(pid):
+    t = subprocess.check_output(["ps", "-o", "cputime=", "-p", str(pid)], text=True).strip().split(":")
+    return sum(float(x) * m for x, m in zip(t[::-1], (1, 60, 3600)))
+
+
+def heartbeat(c, tmp, shots):
+    res = {}
+    apps = {"Fasttest": ("NSTerminateNow", 0), "Slowtest": ("NSTerminateNow", 1_500_000), "Staytest": ("NSTerminateCancel", 0), "Calmtest": ("NSTerminateNow", 700_000), "Backtest": ("NSTerminateNow", 1_500_000)}
+    built = {n: test_app(tmp, n, QUITTER.replace("REPLY", r).replace("LINGER", str(us))) for n, (r, us) in apps.items()}
+    built["Frozentest"] = test_app(tmp, "Frozentest", STUCK)
+    for app in built.values():
+        subprocess.run(["open", "-g", str(app)], check=True)
+    time.sleep(3)
+    pids = {n: int(subprocess.check_output(["pgrep", "-x", n], text=True).split()[0]) for n in built}
+
+    def shot(name):
+        if shots:
+            shots.mkdir(parents=True, exist_ok=True)
+            c._send("card_shot", {"path": str((shots / f"{name}.png").resolve())})
+
+    def watch(name, secs, force=False, shoot=None):
+        c.fresh()
+        c.do("type", text=f"{'force ' if force else ''}quit {name.lower()}", wait=0.3)
+        c.key_now("return")
+        seen, end = [], time.time() + secs
+        while time.time() < end:
+            before = alive(pids[name])
+            card = c._send("state", {})["card"]
+            seen.append((before, alive(pids[name]), card))
+            if shoot and card and len(seen) == 3:
+                shot(f"{shoot}-beating")
+            if shoot and card and card["height"] == 0 and f"{shoot}-flat" not in done:
+                done.add(f"{shoot}-flat")
+                time.sleep(0.4)
+                shot(f"{shoot}-flat")
+            time.sleep(0.04)
+        return seen
+
+    done = set()
+    beat = lambda seen: [k for _, _, k in seen if k and k["height"] > 0]
+    flat = lambda seen: [k for _, _, k in seen if k and k["height"] == 0]
+    honest = lambda seen: all(not was for was, _, k in seen if k and k["height"] == 0)
+    s = watch("Fasttest", 3.5)
+    res["heartbeat: an app that quits goes flat, says so, and the line leaves"] = honest(s) and len(flat(s)) > 5 and flat(s)[0]["text"] == ["Fasttest has quit"] and s[-1][2] == {}
+    s = watch("Slowtest", 5, shoot="heartbeat")
+    during = [k for was, still, k in s if was and still]
+    res["heartbeat: it beats for as long as the app is really running"] = honest(s) and len(during) > 10 and all(k and k["height"] > 0 and k["moves"] and k["clicks_pass"] and k["text"] == ["Quitting Slowtest"] for k in during) and len(flat(s)) > 5
+    s = watch("Staytest", 6)
+    res["heartbeat: an app that refuses to quit never goes flat"] = alive(pids["Staytest"]) and flat(s) == [] and beat(s)[-1]["text"] == ["Staytest is still open"] and s[-1][2] == {}
+    s = watch("Frozentest", 3, force=True)
+    res["heartbeat: a force quit goes flat once the app is gone"] = honest(s) and len(flat(s)) > 5
+    c.do("reduce_motion", on=True)
+    s = watch("Calmtest", 4)
+    res["heartbeat: Reduce Motion keeps the line still, and it still goes flat"] = honest(s) and beat(s) != [] and flat(s) != [] and not any(k["moves"] for k in beat(s) + flat(s))
+    c.do("reduce_motion", on=False)
+    s = watch("Backtest", 0.5)
+    was = s[-1][2] != {}
+    after = c.do("open")["card"]
+    res["heartbeat: opening Claret again clears it"] = was and after == {}
+    c.do("toggle")
+    time.sleep(2)
+    a = cpu_secs(c.p.pid)
+    time.sleep(8)
+    used = round((cpu_secs(c.p.pid) - a) / 8 * 100, 2)
+    res["heartbeat: processor use afterwards, percent"] = used
+    res["heartbeat: nothing keeps running afterwards"] = used <= 0.5 and c.do()["card"] == {}
+    for n, pid in pids.items():
+        if alive(pid) and str(tmp) in subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout:
+            os.kill(pid, 9)
+    return res
+
+
 def speed(c):
     find(c, "lisbon plan", "Lisbon Plan.txt")
     s = c.key("k", CMD)
@@ -299,7 +399,7 @@ def disks(c, home):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("part", choices=["drag", "keys", "send", "disks", "speed"])
+    ap.add_argument("part", choices=["drag", "keys", "send", "disks", "heartbeat", "speed"])
     ap.add_argument("--shots", type=Path)
     ap.add_argument("--config", default="")
     a = ap.parse_args()
@@ -316,14 +416,14 @@ def main():
             (home / "Stickone/Box").mkdir()
             (home / "Stickone/Box/Harbor Map.txt").write_text("map" * 1000)
             (home / "Stickone/Box/Long Film.txt").write_bytes(os.urandom(9_000_000))
-        c = Claret(tmp / "probe.dylib", home, f"hotkey\tnone\ncartridges\tsend\n{a.config}".replace("\\t", "\t").replace("\\n", "\n"))
+        c = Claret(tmp / "probe.dylib", home, f"hotkey\tnone\ncartridges\tsend,quit\n{a.config}".replace("\\t", "\t").replace("\\n", "\n"))
 
         def shot(name):
             if a.shots:
                 a.shots.mkdir(parents=True, exist_ok=True)
                 c.do("shot", path=str((a.shots / f"{name}.png").resolve()))
         try:
-            res = {"drag": lambda: dragging(c, home, shot), "keys": lambda: cmd_keys(c, shot), "send": lambda: sending(c, home, shot), "disks": lambda: disks(c, home), "speed": lambda: speed(c)}[a.part]()
+            res = {"drag": lambda: dragging(c, home, shot), "keys": lambda: cmd_keys(c, shot), "send": lambda: sending(c, home, shot), "disks": lambda: disks(c, home), "heartbeat": lambda: heartbeat(c, tmp, a.shots), "speed": lambda: speed(c)}[a.part]()
         finally:
             c.close()
     finally:
