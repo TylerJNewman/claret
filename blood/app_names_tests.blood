@@ -74,3 +74,25 @@ test "the file name of an app still finds it when macOS shows another name" {
     assert names[0] == "Things"
     assert has_name(names, "Things3")
 }
+
+test "the newest old names are the ones kept, and a damaged file is left alone" {
+    let past = Map.new<str, Vec<str>>()
+    for i in 0..20 {
+        let line = "/Applications/N${i}.app\tcom.example.often\tN${i}\tN${i}\tN${i}\n"
+        assert learn_app_names(parse_app_facts(line), mut past)
+        assert !learn_app_names(parse_app_facts(line), mut past)
+    }
+    let names = past.lookup("com.example.often") ?? Vec.new<str>()
+    assert names.len() == 16u64
+    assert names[0] == "N4"
+    assert names[15] == "N19"
+    provide { std.sys.MemFs } {
+        let path = default_app_names_path("/home/u")
+        std.sys.Fs.make_dir_all("/home/u/.local/state/claret")?
+        let bad = Vec.with_capacity<u8>(2u64)
+        bad.push(255u8)
+        bad.push(10u8)
+        std.sys.Fs.write(path, bad)?
+        assert load_past_app_names(path) is .None
+    }
+}

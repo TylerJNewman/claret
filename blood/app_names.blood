@@ -123,19 +123,24 @@ pub fn learn_app_names(apps: Vec<AppFacts>, mut past: Map<str, Vec<str>>) -> boo
     for app in apps {
         if ids.lookup(app.bundle_id) != .Some(1u64) { continue }
         let known = Vec.new<str>()
+        let news = false
         if past.lookup(app.bundle_id) is .Some(old) {
-            for name in old { known.push(name.clone()) }
-        } else if past.len() >= 2000u64 {
-            continue
+            for name in old {
+                if !has_name(app.names, name) { known.push(name.clone()) }
+            }
+            for name in app.names {
+                if !has_name(old, name) { news = true }
+            }
+        } else {
+            news = past.len() < 2000u64
         }
-        let before = known.len()
-        for name in app.names {
-            if known.len() < 16u64 { add_name(mut known, name) }
-        }
-        if known.len() > before {
-            past.insert(app.bundle_id.clone(), move known)
-            changed = true
-        }
+        if !news { continue }
+        for name in app.names { known.push(name.clone()) }
+        let kept = Vec.new<str>()
+        let from = if known.len() > 16u64 { known.len() - 16u64 } else { 0u64 }
+        for k in from..known.len() { kept.push(known[k].clone()) }
+        past.insert(app.bundle_id.clone(), move kept)
+        changed = true
     }
     changed
 }
@@ -149,7 +154,7 @@ pub fn load_past_app_names(path: str) -> Option<Map<str, Vec<str>>> needs { std.
             if kind is std.sys.IoKind.NotFound { return .Some(out) }
             return .None
         }
-        std.Malformed { .. } => return .Some(out),
+        std.Malformed { .. } => return .None,
     }
     for line in raw.lines() {
         let parts = line.split("\t")
