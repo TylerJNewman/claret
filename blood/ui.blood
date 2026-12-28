@@ -733,9 +733,8 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 }
                 LauncherEffect.ReloadConfig { force_walk } => {
                     let prev_walk_sig = state.walk_sig
-                    let new_cfg = reload_config(config_path, state.cfg.cartridges)
-                    let new_walk_sig = walk_config_signature(new_cfg)
-                    state.cfg = new_cfg
+                    if reload_config(config_path) is .Some(new_cfg) { state.cfg = new_cfg }
+                    let new_walk_sig = walk_config_signature(state.cfg)
                     state.walk_sig = new_walk_sig
                     for id in deck.on {
                         if !vec_contains_str(state.cfg.cartridges, id) { let _ = MacUI.cartridge_start(id, "off") }

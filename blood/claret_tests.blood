@@ -936,6 +936,9 @@ test "a new shortcut must be safe, reads well, and replaces only its own config 
         assert load_config(p).hotkey == "opt+cmd+k"
         assert save_config_line(p, "hotkey", "ctrl+space")
         assert load_config(p).hotkey == "ctrl+space"
+        assert reload_config(p) is .Some(_)
+        std.sys.Fs.write(p, std.bytes.of_str(""))?
+        assert reload_config(p) is .None
     }
 }
 

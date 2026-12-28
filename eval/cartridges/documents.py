@@ -89,9 +89,10 @@ def main():
                     shutil.copy2(f, docs / "Samples" / f.name)
         for i in range(a.many):
             docx(docs / f"Archive/Report {i:04}.docx", filler(i, 40), 400 + i)
+        docx(home / "Downloads/Left out.docx", ["This folder is not on the list."], 1)
         count = sum(1 for p in docs.rglob("*") if p.is_file())
 
-        c = Claret(tmp / "probe.dylib", home, "hotkey\tnone\ncartridges\tsend\n")
+        c = Claret(tmp / "probe.dylib", home, "hotkey\tnone\ndefault_folders\toff\nfolder\t~/Documents\ncartridges\tsend\n")
         try:
             c.fresh()
             c.do("type", text="inside net 30")
@@ -163,11 +164,16 @@ def main():
 
             config = home / ".config/claret/config.tsv"
             good = config.read_bytes()
+            kept = {p.name for p in store.iterdir()}
             for name, bad in [("unreadable", good + b"placeholder\t\xe9\n"), ("emptied", b""), ("missing", None)]:
                 config.write_bytes(bad) if bad is not None else config.unlink()
                 time.sleep(1)
                 c.fresh()
                 s = c.do("type", text="undo")
+                time.sleep(2)
+                c.fresh()
+                time.sleep(1)
+                res[f"{name} settings do not add folders that were left out"] = {p.name for p in store.iterdir()} == kept
                 res[f"{name} settings keep the documents and the undo"] = store.exists() and any(r["name"].startswith("Put Harbour") for r in s["rows"])
                 config.write_bytes(good)
                 time.sleep(0.5)

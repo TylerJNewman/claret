@@ -591,13 +591,9 @@ pub fn load_config(path: str) -> Config needs { std.sys.Fs } {
     parse_config(read_config(path))
 }
 
-pub fn reload_config(path: str, was_on: Vec<str>) -> Config needs { std.sys.Fs } {
+pub fn reload_config(path: str) -> Option<Config> needs { std.sys.Fs } {
     let raw = read_config(path)
-    let cfg = parse_config(raw)
-    if raw.trim().is_empty() {
-        for id in was_on { cfg.cartridges.push(id.clone()) }
-    }
-    cfg
+    if raw.trim().is_empty() { .None } else { .Some(parse_config(raw)) }
 }
 
 priv fn read_config(path: str) -> str needs { std.sys.Fs } {
