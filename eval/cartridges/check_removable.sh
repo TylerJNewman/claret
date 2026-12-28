@@ -44,6 +44,7 @@ refuses() {
 names=()
 pids=()
 start() {
+  while (( $(jobs -rp | wc -l) >= ${CHECK_JOBS:-4} )); do sleep 0.2; done
   local name="$1"
   shift
   "$@" >"$WORK_DIR/${#names[@]}.log" 2>&1 &

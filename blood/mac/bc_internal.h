@@ -27,6 +27,10 @@ extern pthread_mutex_t g_files_mu;
 extern dispatch_group_t g_files_group;
 
 void bc_cartridge_event(void);
+void bc_cartridge_put(NSString *id, NSString *news, BOOL answer);
+int32_t bc_dropin_start(NSString *id, NSString *request);
+void bc_dropin_page_stop(void);
+void bc_dropins_shutdown(void);
 void bc_wake_if_deferred_ready(void);
 void bc_hide_app_if_panel_hidden(void);
 BOOL bc_panel_open(void);

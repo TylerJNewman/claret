@@ -47,17 +47,21 @@ void bc_files_changed(void) {
     }
 }
 
+void bc_cartridge_put(NSString *id, NSString *news, BOOL answer) {
+    if (g_news == nil) {
+        g_news = [NSMutableDictionary dictionary];
+    }
+    if (![g_news[id] isEqualToString:news]) {
+        g_news[id] = news;
+        g_cartridge_answer = g_cartridge_answer || answer;
+        bc_cartridge_event();
+    }
+}
+
 static void bc_cartridge_tell(const char *name, NSString *news, BOOL answer) {
     NSString *id = @(name);
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (g_news == nil) {
-            g_news = [NSMutableDictionary dictionary];
-        }
-        if (![g_news[id] isEqualToString:news]) {
-            g_news[id] = news;
-            g_cartridge_answer = g_cartridge_answer || answer;
-            bc_cartridge_event();
-        }
+        bc_cartridge_put(id, news, answer);
     });
 }
 
@@ -96,6 +100,9 @@ void bc_page_put(NSString *text) {
 int32_t bc_ui_cartridge_start(const uint8_t *id_ptr, size_t id_len, const uint8_t *request_ptr, size_t request_len) {
     @autoreleasepool {
         NSString *id = bc_text(id_ptr, id_len);
+        if ([id hasPrefix:@"+"]) {
+            return bc_dropin_start(id, bc_text(request_ptr, request_len));
+        }
         for (uint32_t i = 0; i < g_cartridge_count; i++) {
             if ([id isEqualToString:@(g_cartridges[i].name)]) {
                 NSString *request = bc_text(request_ptr, request_len);
@@ -128,6 +135,7 @@ void bc_ui_page_stop(void) {
                 g_cartridges[i].stop();
             }
         }
+        bc_dropin_page_stop();
         g_page_text = @"";
         g_page_busy = NO;
     }

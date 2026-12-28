@@ -30,7 +30,7 @@ test "every cartridge starts off, and an unknown one is ignored" {
         assert rows.is_empty()
     }
     let listed = Vec.new<UiRow>()
-    deck_rows(deck, mut listed)
+    let _ = deck_rows(deck, mut listed)
     assert listed.len() == deck.cards.len()
     for r in listed { assert r.detail.ends_with("Off") }
 }

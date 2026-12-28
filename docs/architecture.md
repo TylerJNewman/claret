@@ -17,6 +17,7 @@ Each concern has one named place. Do not braid concerns across layers.
 | Launcher lifecycle | `blood/launcher_machine.blood` | None (pure) | `LauncherState`, `LauncherEvent`, `LauncherEffect`, 10s resume, inline file rows, previous-app row order, `ItemAction`, `ActionCaps`, command icon IDs |
 | Cartridge contract | `blood/cartridge.blood`, `blood/mac/bc_cartridge.h` | None (pure) | `Question`, `Answer`, `Row` and `Does`, and the native calls a cartridge may use |
 | Cartridge slot | `blood/cartridges.blood`, `plug.sh`, `bc_cartridges.m` | None (pure); Cocoa in `bc_cartridges.m` | `Deck`, which cartridges are on, where their rows go, whose request it is, the one page view, native start and stop |
+| Drop-ins | `blood/drop_ins.blood`, `blood/mac/bc_dropins.m` | Files in `~/.config/claret/cartridges/`, child processes | Which folders are there, what was allowed, starting and stopping each program, and turning its JSON into rows |
 | Cartridges | `blood/cartridges/<name>/` | Pure `.blood`; each `.m` owns its own Cocoa calls and permission | One job each. Off by default. A `Question` in, an `Answer` out |
 | Effectful UI shell | `blood/ui.blood`, `blood/main.blood` | `Fs`, `Clock`, `Stdio`, `MacUI` | Event decoding, effect interpretation, CLI entrypoint |
 | macOS platform adapter | `blood/mac/claret_abi.h`, `claret_bridge.c`, `bc_*.m` | Cocoa/POSIX/AX | Single `bc_ui_api_t` vtable, nonactivating `NSPanel`, OS actions, app name facts and running apps (`bc_apps.m`), background walker, atomic disk writes |
@@ -52,7 +53,11 @@ A cartridge is a folder in namespace `cartridge.<name>` with two pure functions,
 - Cartridges are asked in name order. An answer can't see or change another one's rows.
 - `Does` is a type, so a row can't be malformed, and `cartridges.blood` adds the cartridge's id to `Run`, `Page` and `Pick`. A row can only reach the cartridge that made it.
 - Claret's other private items can't be named from a cartridge's namespace. `plug.sh` refuses the public ones, other cartridges, and any header from `mac/` but `bc_cartridge.h`.
+- `blood/mac/link/clang` is only used to link `blood/claret`. It moves the table of crash locations into space that would be empty, which saves 16 KB.
 - Cartridge rows carry no id, so what they show is never saved in usage or search history.
+- A drop-in is a separate program with its own process group, a small environment and none of Claret's open files. It is started suspended with `responsibility_spawnattrs_setdisclaim`, and only runs once macOS says it is responsible for itself. That call is private, so it is looked up when needed, and drop-ins are refused without it.
+- All drop-in work happens on one queue, and each program's output is read on its own thread, so a slow or stuck one can't hold up the main thread.
+- `allowed_cartridges.plist` holds a SHA-256 of every file in an allowed folder. It is compared with a fresh copy in `~/.local/state/claret/running/`, which is what runs, and with the folder each time Claret or the Cartridges list opens.
 - `eval/cartridges/check_removable.sh` builds Claret without each cartridge and with the example from the spec, and checks that `plug.sh` refuses what it should.
 
 ## Signing
@@ -87,8 +92,10 @@ bash eval/cartridges/mark_check.sh
 bash eval/cartridges/record_check.sh
 bash eval/cartridges/record_check.sh --full
 bash eval/cartridges/clips_check.sh
+bash eval/cartridges/drop_in_check.sh
 python3 eval/cartridges/finds.py
 python3 eval/failed_searches_check.py
+python3 eval/cartridges/drop_ins.py
 python3 eval/cartridges/run.py
 python3 eval/cartridges/run.py --jobs
 for part in drag keys send disks heartbeat speed; do python3 eval/cartridges/moves.py $part; done
