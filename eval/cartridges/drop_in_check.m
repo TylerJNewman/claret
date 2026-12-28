@@ -5,12 +5,17 @@ static NSString *g_page = @"";
 static NSString *g_failed_with = nil;
 static int g_failed = 0;
 static uint64_t g_turn = 0, g_failed_turn = 0;
+static NSDate *g_failed_began = nil;
 _Atomic BOOL g_page_busy = NO;
 
 void bc_cartridge_put(NSString *id, NSString *news, BOOL answer) { (void)answer; g_put[id] = news; }
 void bc_page_put(NSString *text) { g_page = text; }
 uint64_t bc_begin(void) { return ++g_turn; }
 void bc_fail(uint64_t gen, NSString *message) { g_failed_turn = gen; g_failed_with = message; }
+void bc_failed(uint64_t gen, NSDate *began, NSString *soon, NSString *late) {
+    g_failed_began = began;
+    bc_fail(gen, [soon isEqualToString:late] ? soon : @"two different texts");
+}
 static void check(BOOL ok, const char *what) {
     printf("%s: %s\n", ok ? "ok" : "FAILED", what);
     g_failed += !ok;
@@ -142,8 +147,10 @@ static void check_script(void) {
     check(!until(0.5, ^{ return (BOOL)g_page_busy; }), "nor can one with no page open");
 
     g_failed_with = nil;
+    NSDate *before = [NSDate date];
     reply(@"{\"request\":\"job\",\"failed\":\"No\\nroom\"}\n{\"request\":\"job\",\"failed\":\"No\\nroom\"}", @"rjob");
-    check(until(2, ^{ return [g_failed_with isEqualToString:@"No room"]; }) && g_failed_turn == g_turn, "what failed is told, with the turn of its request");
+    check(until(2, ^{ return [g_failed_with isEqualToString:@"Script: No room"]; }) && g_failed_turn == g_turn, "what failed is told, with the name of the drop-in and the turn of its request");
+    check([g_failed_began compare:before] != NSOrderedAscending && -g_failed_began.timeIntervalSinceNow < 3, "and when the request began");
     g_failed_with = nil;
     type(@"rows again");
     check(!until(0.5, ^{ return (BOOL)(g_failed_with != nil); }) && g_drop_ran == nil, "only once");

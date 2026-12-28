@@ -47,7 +47,7 @@ Answer `typed` with rows, and with the same `query`, so that Claret can drop an 
 
 Answer `page` with `{"request": "…", "page": "the text"}`, with the same `request`. Send it again to replace the text. Add `"busy": true` while more is coming: `Return` then waits, and `Esc` still closes the page. The next answer without it ends that, and so does your program stopping.
 
-If a `run` request goes wrong, send `{"request": "…", "failed": "what went wrong"}`. Claret opens and shows it, once, unless the person has moved on to something else.
+If a `run` request goes wrong, send `{"request": "…", "failed": "what went wrong"}`. Claret shows it once, after your name from `card`. In the first 5 seconds Claret opens to show it. Later, or while Claret is open, it is a small message that disappears by itself and leaves what the person is typing alone. It is dropped if they have started something else since.
 
 Each row has a `name`, and can have a `detail` and an `icon`, which is an [SF Symbol](https://developer.apple.com/sf-symbols/) name. Add `"place": "last"` to put it below Claret's own results. It also has exactly one of these, which says what `Return` does:
 
@@ -90,7 +90,7 @@ Good to know:
 - A row is left out if its text is empty or longer than 20,000 characters, or 4,000 for `run` and `page`. All your rows for one answer can have 170,000 characters together.
 - A row is also left out if it has more than one action, if anything in its `other` or `ask` is wrong, or if a `run` or `page` request has a line break or a hidden character. It never falls back to doing something at the first `Return`.
 - The `text` of an `ask` has at most 600 characters, with no line breaks and no hidden characters. Some emoji are joined by a hidden character, so they count too. It is never cut. Two rows in one answer can't ask about the same text: the second is left out.
-- Keep what `failed` says short. It is cut at 200 characters, or 255 bytes if that comes first.
+- Keep what `failed` says short. It is cut at 200 characters, or 255 bytes with your name if that comes first. The small message has room for about 65 characters, and shortens longer text in the middle.
 - The folder can hold 500 files and 20 MB, and no links inside it. The folder itself can be a link to where you keep it. It has to be on this Mac, not on a network disk. `.git` and `.DS_Store` are left out of the check and of the copy that runs. Save your own data somewhere else, because changing a file in the folder switches the drop-in off.
 - You start in a copy of your folder that is made again each time, with only `HOME`, `TMPDIR`, `PATH`, `LANG` and two Python settings in the environment. What you write to the error output is thrown away, so test in a terminal: `echo '{"event":"typed","query":"count a b","now":0}' | ./run`
 - If you exit, Claret starts you again the next time it is opened, and first ends anything you left running.

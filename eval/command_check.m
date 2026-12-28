@@ -38,6 +38,14 @@ int main(void) {
         check(@"sleep 0.9", nil, nil, nil, "nor does one that works late");
         check(@"sleep 0.9; exit 3", ^{ g_launch_gen++; }, nil, nil, "nothing is said once the person did something else in Claret");
         check(@"sleep 0.9; exit 3", ^{ g_quits = YES; }, nil, nil, "nor while Claret is quitting");
+        g_open = NO;
+        g_failure = g_said = nil;
+        bc_failed(g_launch_gen, [NSDate date], @"soon", @"late");
+        g_launch_gen++;
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+        BOOL quiet = g_failure == nil && g_said == nil;
+        printf("%s: nor after something else was started\n", quiet ? "ok" : "FAILED");
+        g_failed += !quiet;
         check(@"exit 3 # System Events", nil, allow, nil, "a missing permission is named");
         check(@"sleep 0.9; exit 3 # System Events", nil, nil, allow, "also when it is noticed late");
     }

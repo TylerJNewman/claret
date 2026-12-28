@@ -35,6 +35,7 @@ static NSMutableDictionary<NSString *, BCDrop *> *g_drops = nil;
 static NSMutableDictionary<NSString *, NSString *> *g_allowed = nil;
 static NSString *g_drop_page = nil;
 static NSString *g_drop_ran = nil;
+static NSDate *g_drop_began = nil;
 static uint64_t g_drop_turn = 0;
 static NSString *const BC_DROP_STOPPED = @"That cartridge stopped. Open Claret again to restart it.";
 static NSString *g_warned = nil;
@@ -253,7 +254,7 @@ static NSString *bc_drop_key(NSString *name, id request) {
     return [NSString stringWithFormat:@"%@\n%@\n", name, request];
 }
 
-static void bc_drop_say(NSString *name, NSArray<NSDictionary *> *said) {
+static void bc_drop_say(NSString *name, NSString *title, NSArray<NSDictionary *> *said) {
     dispatch_sync(dispatch_get_main_queue(), ^{
         if (said == nil && [g_drop_page hasPrefix:[name stringByAppendingString:@"\n"]]) {
             g_page_busy = NO;
@@ -270,7 +271,8 @@ static void bc_drop_say(NSString *name, NSArray<NSDictionary *> *said) {
             NSString *failed = bc_clean(each[@"failed"], 200, NO);
             if (failed.length > 0 && [g_drop_ran isEqualToString:key]) {
                 g_drop_ran = nil;
-                bc_fail(g_drop_turn, failed);
+                failed = [NSString stringWithFormat:@"%@: %@", title, failed];
+                bc_failed(g_drop_turn, g_drop_began, failed, failed);
                 break;
             }
         }
@@ -294,7 +296,7 @@ static void bc_drop_say(NSString *name, NSArray<NSDictionary *> *said) {
 }
 
 static void bc_drop_listen(BCDrop *drop, pid_t pid, int output) {
-    NSString *name = drop->name;
+    NSString *name = drop->name, *title = drop->title;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSMutableData *left = [NSMutableData data];
         NSFileHandle *from = [[NSFileHandle alloc] initWithFileDescriptor:output closeOnDealloc:YES];
@@ -320,12 +322,12 @@ static void bc_drop_listen(BCDrop *drop, pid_t pid, int output) {
                 }
                 [left replaceBytesInRange:NSMakeRange(0, (NSUInteger)(start - (const uint8_t *)left.bytes)) withBytes:NULL length:0];
                 if (rows.count > 0) {
-                    bc_drop_say(name, rows);
+                    bc_drop_say(name, title, rows);
                     usleep(20000);
                 }
             }
         }
-        bc_drop_say(name, nil);
+        bc_drop_say(name, title, nil);
         dispatch_sync(g_drop_queue, ^{
             bc_drop_kill(drop);
             waitpid(pid, NULL, 0);
@@ -604,6 +606,7 @@ int32_t bc_dropin_start(NSString *id, NSString *request) {
     g_drop_page = page ? key : nil;
     g_drop_ran = page ? nil : key;
     g_drop_turn = turn;
+    g_drop_began = [NSDate date];
     dispatch_async(g_drop_queue, ^{
         if (!bc_drop_send(g_drops[name], @{ @"event": page ? @"page" : @"run", @"request": text })) {
             dispatch_async(dispatch_get_main_queue(), ^{

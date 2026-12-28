@@ -131,7 +131,7 @@ int main(void) {
             check([lines containsObject:want], want.UTF8String);
         }
         NSString *source = [NSString stringWithContentsOfFile:@(__FILE__ "/../../../blood/cartridges/emoji/emoji.blood").stringByStandardizingPath encoding:NSUTF8StringEncoding error:NULL];
-        NSRegularExpression *known = [NSRegularExpression regularExpressionWithPattern:@"^    \\(\"([^\"]+)\", \"" options:NSRegularExpressionAnchorsMatchLines error:NULL];
+        NSRegularExpression *known = [NSRegularExpression regularExpressionWithPattern:@"^([^ -~\\s]+) " options:NSRegularExpressionAnchorsMatchLines error:NULL];
         NSUInteger found = 0;
         for (NSTextCheckingResult *hit in [known matchesInString:source options:0 range:NSMakeRange(0, source.length)]) {
             NSString *glyph = [source substringWithRange:[hit rangeAtIndex:1]];
