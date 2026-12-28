@@ -12,7 +12,7 @@ def build_probe(out):
     mac = ROOT / "blood/mac"
     srcs = [str(p) for p in sorted(mac.glob("bc_*.m")) if p.name != "bc_panel.m"]
     srcs += [str(p) for p in sorted(ROOT.glob("blood/cartridges/*/*.m"))]
-    subprocess.run(["clang", "-shared", "-Oz", "-flto", "-std=c23", "-fobjc-arc", f"-I{ROOT}/blood", *fw,
+    subprocess.run(["clang", "-shared", "-Oz", "-flto", "-std=c23", "-fobjc-arc", "-DCGEventPost=probe_drop_event", f"-I{ROOT}/blood", *fw,
                     str(Path(__file__).with_name("probe.m")), *srcs, "-o", str(out)], check=True)
 
 

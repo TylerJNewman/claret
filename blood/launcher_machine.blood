@@ -937,6 +937,9 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             } else if state.mode is PanelMode.PickingLook {
                 state.scroll = first
                 out.push(LauncherEffect.RenderLooks)
+            } else if state.mode is PanelMode.PickingCartridges {
+                state.scroll = first
+                out.push(LauncherEffect.RenderDeck)
             }
         }
         LauncherEvent.Failed { message } => {
