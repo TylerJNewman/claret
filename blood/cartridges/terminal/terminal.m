@@ -62,8 +62,9 @@ static pid_t terminal_spawn(NSArray<NSString *> *arguments, NSString *path, BOOL
     }
     NSMutableArray<NSString *> *pairs = [NSMutableArray array];
     for (NSString *key in env) {
-        [pairs addObject:[NSString stringWithFormat:@"%@=%@", key, env[key]]];
-        envp[pairs.count - 1] = (char *)pairs.lastObject.UTF8String;
+        NSString *pair = [NSString stringWithFormat:@"%@=%@", key, env[key]];
+        envp[pairs.count] = (char *)pair.UTF8String;
+        [pairs addObject:pair];
     }
     posix_spawnattr_t attr;
     posix_spawn_file_actions_t files;
@@ -218,7 +219,7 @@ static terminal_end_t terminal_watch(pid_t pid, int fd, double secs, NSMutableDa
 }
 
 static NSString *terminal_ending(NSString *text, terminal_end_t end, int status) {
-    NSString *said = nil;
+    NSString *said = @"";
     if (end == TERMINAL_LATE) {
         said = @"Stopped after 5 minutes. Open it in a terminal to let it run longer.";
     } else if (WIFSIGNALED(status)) {
@@ -229,10 +230,9 @@ static NSString *terminal_ending(NSString *text, terminal_end_t end, int status)
         said = @"Done. It printed nothing.";
     }
     if (end == TERMINAL_BEHIND) {
-        NSString *stopped = @"What it left running in the background was stopped.";
-        said = said == nil ? stopped : [@[ said, stopped ] componentsJoinedByString:@" "];
+        said = [NSString stringWithFormat:@"%@%sWhat it left running in the background was stopped.", said, said.length > 0 ? " " : ""];
     }
-    return said == nil ? text : text.length == 0 ? said : [NSString stringWithFormat:@"%@\n\n%@", [text stringByTrimmingCharactersInSet:NSCharacterSet.newlineCharacterSet], said];
+    return said.length == 0 ? text : text.length == 0 ? said : [NSString stringWithFormat:@"%@\n\n%@", [text stringByTrimmingCharactersInSet:NSCharacterSet.newlineCharacterSet], said];
 }
 
 static void terminal_stop(void) {
@@ -264,16 +264,13 @@ static int32_t terminal_run(NSString *command) {
 }
 
 static NSString *terminal_ask_path(void) {
-    NSString *mark = NSUUID.UUID.UUIDString;
-    NSString *ask = [NSString stringWithFormat:@"echo %@; /usr/bin/printenv PATH && echo %@", mark, mark];
     int fd = -1, status = 0;
-    pid_t pid = terminal_spawn(@[ terminal_shell(), @"-lic", ask ], nil, NO, &fd);
+    pid_t pid = terminal_spawn(@[ terminal_shell(), @"-lic", @"echo claret-path; /usr/bin/printenv PATH && echo claret-path" ], nil, NO, &fd);
     NSMutableData *held = [NSMutableData data];
     if (pid < 0 || terminal_watch(pid, fd, TERMINAL_PATH_SECS, held, 0, &status) == TERMINAL_LATE || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
         return nil;
     }
-    NSString *line = [mark stringByAppendingString:@"\n"];
-    NSArray<NSString *> *parts = [[[NSString alloc] initWithData:held encoding:NSUTF8StringEncoding] ?: @"" componentsSeparatedByString:line];
+    NSArray<NSString *> *parts = [[[NSString alloc] initWithData:held encoding:NSUTF8StringEncoding] ?: @"" componentsSeparatedByString:@"claret-path\n"];
     NSString *found = parts.count == 3 ? [parts[1] stringByTrimmingCharactersInSet:NSCharacterSet.newlineCharacterSet] : @"";
     return [found hasPrefix:@"/"] && ![found containsString:@"\n"] ? found : nil;
 }
@@ -307,30 +304,27 @@ static void terminal_add_commands(NSMutableOrderedSet<NSString *> *names) {
     }
 }
 
-static NSAppleEventDescriptor *terminal_app(const terminal_app_t *app) {
-    return [NSAppleEventDescriptor descriptorWithBundleIdentifier:@(app->bundle)];
-}
-
-static NSAppleEventDescriptor *terminal_event(const terminal_app_t *app, AEEventClass kind, AEEventID id) {
-    return [NSAppleEventDescriptor appleEventWithEventClass:kind eventID:id targetDescriptor:terminal_app(app) returnID:kAutoGenerateReturnID transactionID:kAnyTransactionID];
-}
-
-static NSAppleEventDescriptor *terminal_specifier(OSType want, OSType form, NSAppleEventDescriptor *which, NSAppleEventDescriptor *from) {
-    NSAppleEventDescriptor *spec = [NSAppleEventDescriptor recordDescriptor];
-    [spec setDescriptor:[NSAppleEventDescriptor descriptorWithTypeCode:want] forKeyword:keyAEDesiredClass];
-    [spec setDescriptor:[NSAppleEventDescriptor descriptorWithEnumCode:form] forKeyword:keyAEKeyForm];
-    [spec setDescriptor:which forKeyword:keyAEKeyData];
-    [spec setDescriptor:from forKeyword:keyAEContainer];
-    return [spec coerceToDescriptorType:typeObjectSpecifier];
+static OSStatus terminal_send(size_t app, AEEventClass kind, AEEventID id, AESendMode mode, long secs, AEDesc *reply, const char *shape, ...) {
+    AppleEvent event = { typeNull, NULL };
+    const char *to = TERMINAL_APPS[app].bundle;
+    va_list data;
+    va_start(data, shape);
+    OSStatus bad = vAEBuildAppleEvent(kind, id, typeApplicationBundleID, to, (Size)strlen(to), kAutoGenerateReturnID, kAnyTransactionID, &event, NULL, shape, data);
+    va_end(data);
+    if (bad == noErr) {
+        bad = AESendMessage(&event, reply, mode, secs * 60);
+    }
+    AEDisposeDesc(&event);
+    return bad;
 }
 
 static NSAppleEventDescriptor *terminal_every_host(OSType property) {
-    OSType all = kAEAll;
-    NSAppleEventDescriptor *every = [NSAppleEventDescriptor descriptorWithDescriptorType:typeAbsoluteOrdinal bytes:&all length:sizeof all];
-    NSAppleEventDescriptor *hosts = terminal_specifier('RxHs', formAbsolutePosition, every, [NSAppleEventDescriptor nullDescriptor]);
-    NSAppleEventDescriptor *get = terminal_event(&TERMINAL_APPS[0], kAECoreSuite, kAEGetData);
-    [get setParamDescriptor:terminal_specifier(formPropertyID, formPropertyID, [NSAppleEventDescriptor descriptorWithTypeCode:property], hosts) forKeyword:keyDirectObject];
-    return [[get sendEventWithOptions:NSAppleEventSendWaitForReply | NSAppleEventSendNeverInteract timeout:2.0 error:nil] paramDescriptorForKeyword:keyDirectObject];
+    AEDesc reply = { typeNull, NULL }, list = { typeNull, NULL };
+    if (terminal_send(0, kAECoreSuite, kAEGetData, kAEWaitReply | kAENeverInteract, 2, &reply, "'----':obj{want:type(prop),form:enum(prop),seld:type(@),from:obj{want:type(RxHs),form:enum(indx),seld:abso('all '),from:null()}}", property) == noErr) {
+        AEGetParamDesc(&reply, keyDirectObject, typeWildCard, &list);
+    }
+    AEDisposeDesc(&reply);
+    return [[NSAppleEventDescriptor alloc] initWithAEDescNoCopy:&list];
 }
 
 static BOOL terminal_is_open(const terminal_app_t *app) {
@@ -340,7 +334,11 @@ static BOOL terminal_is_open(const terminal_app_t *app) {
 static NSString *terminal_find_hosts(BOOL ask) {
     const terminal_app_t *rex = &TERMINAL_APPS[0];
     NSMutableString *found = [NSMutableString string];
-    if (!terminal_is_open(rex) || AEDeterminePermissionToAutomateTarget(terminal_app(rex).aeDesc, typeWildCard, typeWildCard, ask) != noErr) {
+    AEDesc to = { typeNull, NULL };
+    AECreateDesc(typeApplicationBundleID, rex->bundle, (Size)strlen(rex->bundle), &to);
+    BOOL may = terminal_is_open(rex) && AEDeterminePermissionToAutomateTarget(&to, typeWildCard, typeWildCard, ask) == noErr;
+    AEDisposeDesc(&to);
+    if (!may) {
         return found;
     }
     NSAppleEventDescriptor *ids = terminal_every_host('ID  '), *names = terminal_every_host('pnam');
@@ -366,24 +364,18 @@ static void terminal_tell(void) {
 
 static void terminal_look(BOOL ask) {
     dispatch_async(g_terminal_queue, ^{
-        @autoreleasepool {
-            terminal_find_path();
-            NSMutableOrderedSet<NSString *> *names = [NSMutableOrderedSet orderedSet];
-            terminal_add_commands(names);
-            g_terminal_rest = [names.array componentsJoinedByString:@"\n"];
-            terminal_tell();
-        }
+        terminal_find_path();
+        NSMutableOrderedSet<NSString *> *names = [NSMutableOrderedSet orderedSet];
+        terminal_add_commands(names);
+        g_terminal_rest = [names.array componentsJoinedByString:@"\n"];
+        terminal_tell();
     });
     dispatch_async(g_terminal_hosts_queue, ^{
-        @autoreleasepool {
-            NSString *found = terminal_find_hosts(ask);
-            dispatch_async(g_terminal_queue, ^{
-                @autoreleasepool {
-                    g_terminal_hosts = found;
-                    terminal_tell();
-                }
-            });
-        }
+        NSString *found = terminal_find_hosts(ask);
+        dispatch_async(g_terminal_queue, ^{
+            g_terminal_hosts = found;
+            terminal_tell();
+        });
     });
 }
 
@@ -399,33 +391,17 @@ static int32_t terminal_off(void) {
     return 0;
 }
 
-static NSAppleEventDescriptor *terminal_order(size_t app, NSString *host, NSString *command) {
-    if (host.length > 0 && app != 0) {
-        return nil;
-    }
-    NSAppleEventDescriptor *what = [NSAppleEventDescriptor descriptorWithString:command];
-    NSAppleEventDescriptor *home = [NSAppleEventDescriptor descriptorWithString:NSHomeDirectory()];
+static OSStatus terminal_order(size_t app, NSString *host, NSString *command, AEDesc *reply) {
+    NSData *what = [app == 1 ? [command stringByAppendingString:@"\n"] : command dataUsingEncoding:NSUTF16LittleEndianStringEncoding];
+    NSData *where = [host.length > 0 ? host : NSHomeDirectory() dataUsingEncoding:NSUTF16LittleEndianStringEncoding];
+    Size a = (Size)what.length, b = (Size)where.length;
     if (app == 0) {
-        NSAppleEventDescriptor *order = terminal_event(&TERMINAL_APPS[app], 'RexS', 'NewS');
-        [order setParamDescriptor:what forKeyword:'RxRn'];
-        if (host.length > 0) {
-            [order setParamDescriptor:terminal_specifier('RxHs', formUniqueID, [NSAppleEventDescriptor descriptorWithString:host], [NSAppleEventDescriptor nullDescriptor]) forKeyword:'RxOn'];
-        } else {
-            [order setParamDescriptor:home forKeyword:'RxAt'];
-        }
-        return order;
+        return terminal_send(app, 'RexS', 'NewS', kAEWaitReply, 30, reply, host.length > 0 ? "RxRn:utxt(@),RxOn:obj{want:type(RxHs),form:enum('ID  '),seld:utxt(@),from:null()}" : "RxRn:utxt(@),RxAt:utxt(@)", a, what.bytes, b, where.bytes);
     }
     if (app == 1) {
-        NSAppleEventDescriptor *order = terminal_event(&TERMINAL_APPS[app], 'Ghst', 'NWin');
-        NSAppleEventDescriptor *shape = [NSAppleEventDescriptor recordDescriptor];
-        [shape setDescriptor:home forKeyword:'GScD'];
-        [shape setDescriptor:[NSAppleEventDescriptor descriptorWithString:[command stringByAppendingString:@"\n"]] forKeyword:'GScI'];
-        [order setParamDescriptor:shape forKeyword:'GNwS'];
-        return order;
+        return terminal_send(app, 'Ghst', 'NWin', kAEWaitReply, 30, reply, "GNwS:{GScD:utxt(@),GScI:utxt(@)}", b, where.bytes, a, what.bytes);
     }
-    NSAppleEventDescriptor *order = terminal_event(&TERMINAL_APPS[app], kAECoreSuite, kAEDoScript);
-    [order setParamDescriptor:what forKeyword:keyDirectObject];
-    return order;
+    return terminal_send(app, kAECoreSuite, kAEDoScript, kAEWaitReply, 30, reply, "'----':utxt(@)", a, what.bytes);
 }
 
 static int32_t terminal_open(size_t app, NSString *host, NSString *command) {
@@ -447,13 +423,16 @@ static int32_t terminal_open(size_t app, NSString *host, NSString *command) {
                 }];
                 dispatch_semaphore_wait(up, dispatch_time(DISPATCH_TIME_NOW, 20 * (int64_t)NSEC_PER_SEC));
             }
-            NSError *error = nil;
-            NSAppleEventDescriptor *reply = [terminal_order(app, host, command) sendEventWithOptions:NSAppleEventSendWaitForReply timeout:30.0 error:&error];
-            if (error != nil || [reply paramDescriptorForKeyword:keyErrorNumber].int32Value != 0) {
-                bc_fail(gen, error.code == errAEEventNotPermitted ? [NSString stringWithFormat:@"To open that in %@, allow Claret under Privacy & Security, Automation.", @(to->name)] : [NSString stringWithFormat:@"%@ did not open that command.", @(to->name)]);
+            AEDesc reply = { typeNull, NULL };
+            SInt32 refused = 0;
+            OSStatus bad = terminal_order(app, host, command, &reply);
+            AEGetParamPtr(&reply, keyErrorNumber, typeSInt32, NULL, &refused, sizeof refused, NULL);
+            AEDisposeDesc(&reply);
+            if (bad != noErr || refused != 0) {
+                bc_fail(gen, [NSString stringWithFormat:bad == errAEEventNotPermitted ? @"To open that in %1$s, allow Claret under Privacy & Security, Automation." : @"%1$s did not open that command.", to->name]);
                 return;
             }
-            [terminal_event(to, kAEMiscStandards, kAEActivate) sendEventWithOptions:NSAppleEventSendNoReply timeout:5.0 error:nil];
+            terminal_send(app, kAEMiscStandards, kAEActivate, kAENoReply, 5, &reply, "");
         }
     });
     return 0;
@@ -482,7 +461,7 @@ static int32_t terminal_start(NSString *request) {
 }
 
 __attribute__((constructor)) static void terminal_register(void) {
-    g_terminal_queue = dispatch_queue_create("claret.terminal", DISPATCH_QUEUE_SERIAL);
-    g_terminal_hosts_queue = dispatch_queue_create("claret.terminal.hosts", DISPATCH_QUEUE_SERIAL);
+    g_terminal_queue = dispatch_queue_create("claret.terminal", DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL);
+    g_terminal_hosts_queue = dispatch_queue_create("claret.terminal.hosts", DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL);
     bc_cartridge_add((bc_cartridge_t){ .name = "terminal", .start = terminal_start, .stop = terminal_stop });
 }
