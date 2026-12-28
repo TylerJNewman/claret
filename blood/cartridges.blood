@@ -5,6 +5,7 @@ priv fn plug_in_cartridges(mut deck: Deck) {
     ask_cartridge(mut deck)
     meeting_cartridge(mut deck)
     quit_cartridge(mut deck)
+    send_cartridge(mut deck)
 }
 
 pub struct CartridgeCard {
@@ -29,6 +30,11 @@ pub struct Deck {
     now: u64,
     first: Vec<CartridgeRow>,
     last: Vec<CartridgeRow>,
+    actions: Vec<CartridgeRow>,
+    file: str,
+    picking: bool,
+    title: str,
+    found: Vec<UiRow>,
 }
 
 pub fn make_deck(on: Vec<str>) -> Deck {
@@ -40,6 +46,11 @@ pub fn make_deck(on: Vec<str>) -> Deck {
         now: 0u64,
         first: Vec.new<CartridgeRow>(),
         last: Vec.new<CartridgeRow>(),
+        actions: Vec.new<CartridgeRow>(),
+        file: "",
+        picking: false,
+        title: "",
+        found: Vec.new<UiRow>(),
     }
     plug_in_cartridges(mut deck)
     set_deck_on(mut deck, on)
@@ -79,15 +90,65 @@ priv fn ui_row_of(r: CartridgeRow) -> UiRow {
     UiRow { kind: 4u8, name: r.name.clone(), target: r.target.clone(), id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: r.detail.clone(), icon: r.icon.clone(), keys: r.keys.clone() }
 }
 
+priv fn ask_deck(mut deck: Deck, query: str) {
+    deck.query = query.clone()
+    deck.first.clear()
+    deck.last.clear()
+    deck.actions.clear()
+    plug_in_cartridges(mut deck)
+}
+
+pub fn add_cartridge_actions(mut deck: Deck, row: UiRow, mut rows: Vec<UiRow>) {
+    if deck.on.is_empty() || (row.kind != 2u8 && row.kind != 3u8) {
+        return
+    }
+    deck.file = row.target.clone()
+    ask_deck(mut deck, "")
+    deck.file = ""
+    for r in deck.actions {
+        if rows.len() < max_result_rows() { rows.push(ui_row_of(r)) }
+    }
+}
+
+pub fn pick_rows(mut deck: Deck, id: str, file: str, query: str, move found: Vec<UiRow>, mut rows: Vec<UiRow>) {
+    let on = Vec.new<str>()
+    for o in deck.on { on.push(o.clone()) }
+    set_only_on(mut deck, id)
+    deck.file = file.clone()
+    deck.picking = true
+    deck.found = move found
+    ask_deck(mut deck, query)
+    deck.file = ""
+    deck.picking = false
+    deck.on = move on
+    rows.clear()
+    for r in deck.first {
+        if rows.len() < max_result_rows() { rows.push(ui_row_of(r)) }
+    }
+}
+
+priv fn set_only_on(mut deck: Deck, id: str) {
+    let on = vec_contains_str(deck.on, id)
+    deck.on.clear()
+    if on { deck.on.push(id.clone()) }
+}
+
+pub fn place_words(home: str, path: str) -> str {
+    let full = format_tab_path(home, path)
+    let parts = Vec.new<str>()
+    for part in full.split("/") {
+        if !part.is_empty() && part != "~" { parts.push(part.clone()) }
+    }
+    if !parts.is_empty() { parts.truncate(parts.len() - 1u64) }
+    if parts.is_empty() { if full.starts_with("~") { "Home" } else { "" } } else { std.text.join(parts, " › ") }
+}
+
 pub fn add_cartridge_rows(mut deck: Deck, query: str, now: u64, mut rows: Vec<UiRow>) {
     if deck.on.is_empty() {
         return
     }
-    deck.query = query.clone()
     deck.now = now
-    deck.first.clear()
-    deck.last.clear()
-    plug_in_cartridges(mut deck)
+    ask_deck(mut deck, query)
     if !deck.first.is_empty() || !deck.last.is_empty() {
         place_cartridge_rows(deck.first, deck.last, mut rows)
     }
@@ -166,16 +227,22 @@ pub fn cartridge_action_of(target: str) -> Option<ItemAction> {
     if target.starts_with("query:") {
         return .Some(ItemAction.SetQuery { query: target[6u64..target.len()].clone() })
     }
+    if target.starts_with("with:") {
+        let split = target.find_from("\t", 5u64) ?? 0u64
+        return if split == 0u64 { .None } else { .Some(ItemAction.OpenWithApp { app: target[5u64..split].clone(), path: target[split + 1u64..target.len()].clone() }) }
+    }
     let page = target.starts_with("page:")
-    if !page && !target.starts_with("run:") {
+    let pick = target.starts_with("pick:")
+    if !page && !pick && !target.starts_with("run:") {
         return .None
     }
-    let start = if page { 5u64 } else { 4u64 }
+    let start = if page || pick { 5u64 } else { 4u64 }
     let split = target.find_from(":", start) ?? 0u64
     if split == 0u64 {
         return .None
     }
     let id = target[start..split].clone()
     let request = target[split + 1u64..target.len()].clone()
+    if pick { return .Some(ItemAction.PickFor { id: id, file: request }) }
     .Some(if page { ItemAction.OpenPage { id: id, request: request } } else { ItemAction.RunCartridge { id: id, request: request } })
 }

@@ -331,6 +331,58 @@ priv fn render_ui_query(
     push_ui_rows(rows, recent_apps, previous_first, mode_flags)
 }
 
+priv fn keep_kind(from: Vec<UiRow>, kind: u8, limit: u64, home: str, mut out: Vec<UiRow>) {
+    let kept: u64 = 0u64
+    for r in from {
+        if r.kind == kind && kept < limit {
+            let c = clone_ui_row(r)
+            if kind == 3u8 { c.detail = place_words(home, r.target) }
+            out.push(move c)
+            kept += 1u64
+        }
+    }
+}
+
+priv fn find_places(
+    home: str,
+    index: Index,
+    fi: FileIndex,
+    recent_fi: FileIndex,
+    boosts: BoostLookup,
+    file: str,
+    q: str,
+    mut buf: Vec<u8>,
+    mut m: fuzzy.Matcher,
+    mut scratch: QueryScratch,
+    mut top: Vec<Hit>,
+) -> Vec<UiRow> needs { std.sys.Fs, MacUI } {
+    let out = Vec.new<UiRow>()
+    let part = Vec.new<UiRow>()
+    if q.trim().is_empty() {
+        let got = MacUI.apps_for_file_copy(file, mut buf.view_of_mut())
+        app_choice_rows(std.text.from_utf8_lossy(buf.view_of()[0u64..got]), mut part)
+        keep_kind(part, 0u8, 4u64, home, mut out)
+        let _ = query_path_dir(home, boosts, "~/", max_browse_rows(), mut m, mut part)
+        keep_kind(part, 3u8, max_result_rows(), home, mut out)
+    } else if is_path_query(q) {
+        let _ = query_path_dir(home, boosts, q, max_browse_rows(), mut m, mut part)
+        keep_kind(part, 3u8, max_browse_rows(), home, mut out)
+    } else {
+        query_index(index, q, 24u64, 4u8, mut m, mut scratch, mut top)
+        populate_rows_from_hits(index, top, mut part)
+        tidy_app_rows(q, mut part)
+        keep_kind(part, 0u8, 4u64, home, mut out)
+        query_file_index(fi, recent_fi, boosts, "> ${q} folder", 24u64, mut m, mut part)
+        let apps = out.len()
+        keep_kind(part, 3u8, max_result_rows(), home, mut out)
+        if out.len() == apps {
+            query_file_index(fi, recent_fi, boosts, "> ${q}", 24u64, mut m, mut part)
+            keep_kind(part, 3u8, max_result_rows(), home, mut out)
+        }
+    }
+    out
+}
+
 priv fn render_looks(current: str, scroll: u64, mut rows: Vec<UiRow>) needs { MacUI } {
     look_rows(mut rows)
     let total = rows.len()
@@ -569,6 +621,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     MacUI.set_title(row.name)
                     MacUI.set_note("", 0u32, 0u32)
                     action_rows(row, row_is_running(row, recent_apps), mut rows)
+                    add_cartridge_actions(mut deck, row, mut rows)
                     push_ui_rows(rows, recent_apps, false, mode_flag_actions())
                 }
                 LauncherEffect.RenderOpenWith { row } => {
@@ -651,6 +704,13 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 }
                 LauncherEffect.ShowPage { text } => {
                     MacUI.show_page(if text.is_empty() { "Working…" } else { text }, if text.is_empty() { "Esc to go back" } else { "↑↓ to scroll  ·  Return to copy  ·  Esc to go back" })
+                }
+                LauncherEffect.RenderPick { id, file, query } => {
+                    let found = find_places(home, index, file_index, recent_index, boosts, file, query, mut apps_buf, mut m, mut scratch, mut top)
+                    pick_rows(mut deck, id, file, query, move found, mut rows)
+                    MacUI.set_title(deck.title)
+                    MacUI.set_note("", 0u32, 0u32)
+                    push_ui_rows(rows, recent_apps, false, mode_flag_actions())
                 }
                 LauncherEffect.CopyPage { text } => {
                     let _ = MacUI.copy_text(text)
@@ -756,6 +816,8 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                         ItemAction.SetQuery { .. } => -1,
                         ItemAction.ChooseCartridges => -1,
                         ItemAction.OpenPage { .. } => -1,
+                        ItemAction.PickFor { .. } => -1,
+                        ItemAction.OpenWithApp { path, app } => MacUI.open_with(path, app),
                         ItemAction.CopyText { text } => MacUI.copy_text(text),
                         ItemAction.RunCartridge { id, request } => MacUI.cartridge_start(id, request),
                     }

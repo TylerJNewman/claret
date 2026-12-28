@@ -1,4 +1,4 @@
-#import "mac/bc_cartridge.h"
+#import "cartridges/quit/heartbeat.h"
 #include <sys/sysctl.h>
 
 static const double QUIT_WAIT_SECS = 3.0;
@@ -110,9 +110,11 @@ static void quit_ask(NSRunningApplication *app) {
 static int32_t quit_start(NSString *request) {
     if ([request isEqualToString:@"off"]) {
         quit_watch(NO);
+        heartbeat_stop();
         return 0;
     }
     if (request.length == 0 || [request isEqualToString:@"on"]) {
+        heartbeat_stop();
         quit_watch(YES);
         return quit_look();
     }
@@ -131,7 +133,9 @@ static int32_t quit_start(NSString *request) {
     if (!force) {
         quit_ask(app);
     }
+    heartbeat_start(app.processIdentifier, quit_name(app), QUIT_WAIT_SECS, !force);
     if (!(force ? [app forceTerminate] : [app terminate])) {
+        heartbeat_stop();
         bc_fail(gen, still);
     } else if (force) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{

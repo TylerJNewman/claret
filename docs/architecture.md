@@ -40,7 +40,7 @@ Each concern has one named place. Do not braid concerns across layers.
 
 ## Cartridges
 
-A cartridge is a folder with one pure function, `<name>_cartridge(mut deck)`, and one line in `plug_in_cartridges`. It reads `deck.query`, `deck.now` and its own `cartridge_news`, and adds rows to `deck.first` or `deck.last`. A row's target is `copy:`, `open:`, `query:`, `run:<name>:<request>` or `page:<name>:<request>`. A cartridge that needs macOS adds a `.m` file that registers itself, gets requests through `start`, and answers with `bc_cartridge_news` or `bc_page_put`. An empty request means the panel opened, and `on` and `off` mean it was just switched, so `on` is the only time to ask for a permission.
+A cartridge is a folder with one pure function, `<name>_cartridge(mut deck)`, and one line in `plug_in_cartridges`. It reads `deck.query`, `deck.now` and its own `cartridge_news`, and adds rows to `deck.first` or `deck.last`. A row's target is `copy:`, `open:`, `query:`, `run:<name>:<request>`, `page:<name>:<request>`, `with:<app>\t<file>` or `pick:<name>:<file>`. A cartridge that needs macOS adds a `.m` file that registers itself, gets requests through `start`, and answers with `bc_cartridge_news` or `bc_page_put`. To add to the actions of a file, a cartridge reads `deck.file` and adds rows to `deck.actions`. A `pick:` row lets the person choose an app or folder: `deck.picking` is true, `deck.query` is what they typed, `deck.found` holds the matching apps and folders, and only that cartridge is asked. An empty request means the panel opened, and `on` and `off` mean it was just switched, so `on` is the only time to ask for a permission.
 
 - A cartridge never names another cartridge, and Claret names a cartridge only in that one line.
 - Cartridge rows carry no id, so what they show is never saved in usage or search history.
@@ -60,4 +60,5 @@ ruby -c Casks/claret.rb
 bash eval/cartridges/check_removable.sh
 python3 eval/cartridges/run.py
 python3 eval/cartridges/run.py --jobs
+for part in drag keys send disks heartbeat speed; do python3 eval/cartridges/moves.py $part; done
 ```

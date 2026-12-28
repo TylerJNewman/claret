@@ -31,6 +31,13 @@ typedef struct {
     size_t cap;
 } bc_blob_t;
 
+typedef struct {
+    NSPanel *window;
+    NSTextField *label;
+    NSColor *accent;
+    NSColor *quiet;
+} bc_card_t;
+
 extern atomic_int g_should_stop;
 extern volatile int g_files_ready_flag;
 extern volatile int g_recent_ready_flag;
@@ -44,6 +51,8 @@ extern dispatch_group_t g_files_group;
 void bc_wake_if_deferred_ready(void);
 void bc_hide_app_if_panel_hidden(void);
 void bc_fail(uint64_t gen, NSString *message);
+bc_card_t bc_card(CGFloat width, CGFloat height);
+void bc_announce(NSWindow *from, NSString *words);
 void bc_guard_start(void);
 void bc_guard_stop(void);
 int bc_blob_reserve(bc_blob_t *b, size_t extra);
