@@ -46,9 +46,9 @@ static void check(BOOL ok, const char *what) {
 static void run(double secs) { [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:secs]]; }
 static void mouse(NSEventType type, CGFloat x, CGFloat y) {
     NSEvent *e = [NSEvent mouseEventWithType:type location:NSMakePoint(x, y) modifierFlags:0 timestamp:0 windowNumber:g_mark_panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
-    if (type == NSEventTypeLeftMouseDown) [g_mark_view mouseDown:e];
-    else if (type == NSEventTypeLeftMouseUp) [g_mark_view mouseUp:e];
-    else [g_mark_view mouseDragged:e];
+    if (type == NSEventTypeLeftMouseDown) [g_mark_panel mouseDown:e];
+    else if (type == NSEventTypeLeftMouseUp) [g_mark_panel mouseUp:e];
+    else [g_mark_panel mouseDragged:e];
 }
 static void circle(CGFloat cx, CGFloat cy, CGFloat r) {
     mouse(NSEventTypeLeftMouseDown, cx + r, cy);

@@ -9,11 +9,7 @@ static const CGFloat MARK_EDGE = 8.0;
 @interface MarkPanel : NSPanel
 @end
 
-@interface MarkView : NSView
-@end
-
 static MarkPanel *g_mark_panel = nil;
-static MarkView *g_mark_view = nil;
 static CGImageRef g_mark_image = NULL;
 static CGMutablePathRef g_mark_done = NULL;
 static CGMutablePathRef g_mark_stroke = NULL;
@@ -57,8 +53,10 @@ static void mark_close(void) {
     MarkPanel *panel = g_mark_panel;
     g_mark_panel = nil;
     mark_hush();
+    if (panel != nil) {
+        [NSCursor.arrowCursor set];
+    }
     [panel orderOut:nil];
-    g_mark_view = nil;
     g_mark_edge = nil;
     g_mark_line = nil;
     g_mark_points = nil;
@@ -146,7 +144,7 @@ static void mark_finish(void) {
         return;
     }
     NSScreen *screen = g_mark_panel.screen ?: NSScreen.mainScreen;
-    NSData *png = mark_png(g_mark_image, g_mark_done, g_mark_view.bounds.size);
+    NSData *png = mark_png(g_mark_image, g_mark_done, g_mark_panel.frame.size);
     mark_close();
     NSPasteboard *board = [NSPasteboard generalPasteboard];
     BOOL copied = NO;
@@ -190,44 +188,30 @@ static void mark_show_path(void) {
         mark_finish();
     }
 }
-- (void)cancelOperation:(id)sender {
-    (void)sender;
-    mark_close();
-}
-@end
-
-@implementation MarkView
-- (BOOL)acceptsFirstMouse:(NSEvent *)event {
-    (void)event;
-    return YES;
-}
-- (void)resetCursorRects {
-    [self addCursorRect:self.bounds cursor:NSCursor.crosshairCursor];
-}
 - (void)mouseDown:(NSEvent *)event {
-    if (g_mark_view != self) {
+    if (g_mark_panel != self) {
         return;
     }
     g_mark_step++;
     mark_hush();
-    CGPoint at = [self convertPoint:event.locationInWindow fromView:nil];
+    CGPoint at = event.locationInWindow;
     CGPathRelease(g_mark_stroke);
     g_mark_stroke = CGPathCreateMutable();
     CGPathMoveToPoint(g_mark_stroke, NULL, at.x, at.y);
     g_mark_points = [NSMutableArray arrayWithObject:[NSValue valueWithPoint:at]];
 }
 - (void)mouseDragged:(NSEvent *)event {
-    if (g_mark_view != self || g_mark_stroke == NULL) {
+    if (g_mark_panel != self || g_mark_stroke == NULL) {
         return;
     }
-    CGPoint at = [self convertPoint:event.locationInWindow fromView:nil];
+    CGPoint at = event.locationInWindow;
     CGPathAddLineToPoint(g_mark_stroke, NULL, at.x, at.y);
     [g_mark_points addObject:[NSValue valueWithPoint:at]];
     mark_show_path();
 }
 - (void)mouseUp:(NSEvent *)event {
     (void)event;
-    if (g_mark_view != self || g_mark_stroke == NULL) {
+    if (g_mark_panel != self || g_mark_stroke == NULL) {
         return;
     }
     if (mark_length(g_mark_points) >= 12.0) {
@@ -268,7 +252,7 @@ static void mark_open(CGImageRef image, NSScreen *screen) {
     panel.animationBehavior = NSWindowAnimationBehaviorNone;
     panel.level = NSScreenSaverWindowLevel;
     panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorTransient;
-    MarkView *view = [[MarkView alloc] initWithFrame:box];
+    NSView *view = [[NSView alloc] initWithFrame:box];
     view.wantsLayer = YES;
     CALayer *shot = [CALayer layer];
     shot.frame = box;
@@ -281,10 +265,11 @@ static void mark_open(CGImageRef image, NSScreen *screen) {
     panel.contentView = view;
     g_mark_image = CGImageRetain(image);
     g_mark_done = CGPathCreateMutable();
-    g_mark_view = view;
     g_mark_panel = panel;
     [panel setFrame:screen.frame display:YES];
     [panel makeKeyAndOrderFront:nil];
+    [panel disableCursorRects];
+    [NSCursor.crosshairCursor set];
     mark_say(@"Circle something, or drag an arrow to it  ·  Esc to cancel", screen);
 }
 
