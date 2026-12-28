@@ -134,9 +134,9 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleVersion</key>
-    <string>21</string>
+    <string>22</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.13.0</string>
+    <string>0.14.0</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Claret uses this to switch between light and dark mode when you ask it to.</string>
     <key>LSUIElement</key>
