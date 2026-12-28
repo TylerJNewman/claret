@@ -126,6 +126,8 @@ static NSTextField *g_legend = nil;
 static CGFloat g_heading_h = 0.0;
 static NSTextField *g_whole = nil;
 static CGFloat g_whole_h = 0.0;
+static double g_careful_until = 0.0;
+static NSArray *g_clicked_list = nil;
 static CGFloat g_footer_h = 0.0;
 static NSString *g_note = @"";
 static NSView *g_divider_bottom = nil;
@@ -342,8 +344,25 @@ void bc_cartridge_event(void) {
     bc_wake_app();
 }
 
+static BOOL bc_too_soon(void) {
+    return g_page_busy || ((g_mode_flags & BC_MODE_CAREFUL) != 0u && CACurrentMediaTime() < g_careful_until);
+}
+
+static void bc_hold_for_reading(void) {
+    g_careful_until = CACurrentMediaTime() + 0.4;
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < g_ev_count; i++) {
+        __typeof__(g_ev_q[0]) ev = g_ev_q[(g_ev_head + i) % BC_EV_Q_CAP];
+        if (ev.kind != BC_EV_ACTIVATE && ev.kind != BC_EV_REVEAL) {
+            g_ev_q[(g_ev_head + kept++) % BC_EV_Q_CAP] = ev;
+        }
+    }
+    g_ev_count = kept;
+    g_ev_tail = (g_ev_head + kept) % BC_EV_Q_CAP;
+}
+
 static void bc_trigger_activate(uint32_t idx) {
-    if (idx >= g_result_count) {
+    if (idx >= g_result_count || bc_too_soon()) {
         return;
     }
     if ((g_result_caps[idx] & BC_CAP_DISMISS_ON_ACTIVATE) != 0u) {
@@ -353,7 +372,7 @@ static void bc_trigger_activate(uint32_t idx) {
 }
 
 static void bc_trigger_path_action(uint32_t ev, uint32_t idx) {
-    if (idx >= g_result_count) {
+    if (idx >= g_result_count || bc_too_soon()) {
         return;
     }
     uint32_t cap = g_result_caps[idx];
@@ -1102,7 +1121,10 @@ static void bc_trigger_actions(uint32_t idx) {
 - (void)mouseUp:(NSEvent *)event {
     BOOL same = [self isPressedRow];
     g_pressed_row = nil;
-    if (same && event.clickCount < 2 && NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], self.bounds)) {
+    NSArray *list = @[ @(g_mode_flags), g_title ?: @"", [g_result_names copy] ];
+    BOOL repeat = event.clickCount > 1 && [list isEqual:g_clicked_list];
+    g_clicked_list = list;
+    if (same && !repeat && NSPointInRect([self convertPoint:event.locationInWindow fromView:nil], self.bounds)) {
         [self activate];
     }
 }
@@ -1540,7 +1562,7 @@ static void bc_clear_search_field(void) {
 static void bc_return_pressed(void) {
     if (bc_has_selection()) {
         bc_trigger_activate((uint32_t)g_selected);
-    } else if (g_page_keys != nil || (g_result_count == 0 && !g_capture && bc_has_query_text())) {
+    } else if (!bc_too_soon() && (g_page_keys != nil || (g_result_count == 0 && !g_capture && bc_has_query_text()))) {
         bc_emit_event(BC_EV_ACTIVATE, UINT32_MAX);
     }
 }
@@ -2793,8 +2815,7 @@ static void bc_refresh_row_icons(void) {
 }
 
 static CGFloat bc_whole_height(void) {
-    BOOL asks = (g_mode_flags & BC_MODE_ACTIONS) != 0u && g_result_count > 0 && g_result_kinds[0] != 2 && g_result_kinds[0] != 3;
-    if (!asks || bc_label_width(g_row_views[0].titleLabel) < (g_panel_w - 2 * BC_EDGE - BC_TEXT_X) * 0.6) {
+    if ((g_mode_flags & BC_MODE_CAREFUL) == 0u || g_result_count == 0 || bc_label_width(g_row_views[0].titleLabel) < (g_panel_w - 2 * BC_EDGE - BC_TEXT_X) * 0.6) {
         return 0.0;
     }
     g_whole.stringValue = g_result_names[0];
@@ -2806,7 +2827,11 @@ void bc_ui_render_results(uint32_t mode_flags) {
         bc_set_capture(0);
         g_page_keys = nil;
         g_page.hidden = YES;
+        BOOL careful = (mode_flags & BC_MODE_CAREFUL) != 0u && (g_mode_flags & BC_MODE_CAREFUL) == 0u;
         g_mode_flags = mode_flags;
+        if (careful) {
+            bc_hold_for_reading();
+        }
         bc_reselect_kept_row();
         if (g_selected >= (int32_t)g_result_count) {
             g_selected = 0;
@@ -2908,7 +2933,7 @@ void bc_ui_show_page(const uint8_t *text_ptr, size_t text_len, const uint8_t *ke
             g_page.documentView = made;
             [g_vev addSubview:g_page];
         }
-        g_page_keys = [[NSString alloc] initWithBytes:keys_ptr length:keys_len encoding:NSUTF8StringEncoding] ?: @"";
+        g_page_keys = g_page_busy ? @"↑↓ to scroll  ·  Esc to stop" : [[NSString alloc] initWithBytes:keys_ptr length:keys_len encoding:NSUTF8StringEncoding] ?: @"";
         NSString *text = [[NSString alloc] initWithBytes:text_ptr length:text_len encoding:NSUTF8StringEncoding] ?: @"";
         NSMutableParagraphStyle *roomy = [[NSMutableParagraphStyle alloc] init];
         roomy.lineSpacing = 3.0;

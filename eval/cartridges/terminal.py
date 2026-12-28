@@ -215,6 +215,7 @@ def asking(c, home, shot):
     s = c.key("esc")
     res["ask: Esc goes back without running it"] = s["query"] == "$ kill -l"
     c.key("return")
+    time.sleep(0.5)
     c.key("return")
     s = wait_for(c, lambda s: any("HUP" in t for t in s["text"]))
     res["ask: the second Return runs it"] = any("HUP" in t for t in s["text"])
@@ -246,7 +247,180 @@ def whole(c, home, shot):
     return res
 
 
-PARTS = {"whole": whole, "finding": finding, "running": running, "stopping": stopping, "asking": asking, "killed": killed, "private": private, "twice": twice}
+def confirming(s):
+    return any(t in s["text"] for t in ("This can delete or change things for good", "Run this command?"))
+
+
+def words(c, home, shot):
+    res = {}
+    ask(c, "tee zqx")
+    s = c.key("return")
+    time.sleep(0.6)
+    shot("words")
+    res["words: ordinary words that are also a command only ask"] = confirming(s) and names(s)[0] == "Run tee zqx" and not (home / "zqx").exists()
+    ask(c, "clarettool now")
+    s = c.key("return")
+    res["words: a command nobody listed asks too"] = confirming(s)
+    time.sleep(0.5)
+    c.key("return")
+    res["words: a second Return runs it"] = "tool ran" in "".join(wait_for(c, lambda s: "tool ran" in "".join(s["text"]))["text"])
+    res["words: a well-known command runs with one Return"] = "plainly\n" in run(c, "echo plainly", "plainly\n")["text"]
+    res["words: a variable keeps its dollar sign"] = not any("Run HOME" in n for n in names(ask(c, "$HOME/tools/clarettool x")))
+    hidden = ["a\u00a0b", "a\u200bb", "a\u200db", "a\u3000b", "a\u05d0b", "a\u0627b", "a\ufeffb", "a\u2800b", "a\ufe0fb"]
+    res["words: text with hidden or right-to-left letters is not offered"] = [q for q in hidden if any(n.startswith("Run ") for n in names(ask(c, "$ ls " + q)))] == []
+    plain = ["é", "日本", "🩸", "👩‍👩‍👧", "❤️"]
+    res["words: accents, Japanese and emoji are"] = [q for q in plain if names(ask(c, "$ ls " + q))[:1] != ["Run ls " + q]] == []
+    return res
+
+
+def reading(c, home, shot):
+    res = {}
+    ask(c, f"$ echo one; sleep {T}11; echo two")
+    c.key("return")
+    s = wait_for(c, lambda s: "one" in "".join(s["text"]))
+    shot("still-running")
+    s = c.key("return")
+    time.sleep(0.5)
+    res["page: Return does nothing while the command runs"] = s["visible"] and not any(d.startswith("copy_text") for d in s["did"]) and bool(alive(f"sleep {T}11"))
+    c.key("esc")
+    run(c, "$ echo done-now", "done-now")
+    time.sleep(0.5)
+    s = c.key("return")
+    res["page: Return copies once it has ended"] = "copy_text:done-now\n" in s["did"] and not s["visible"]
+    s = run(c, f"$ sleep {T}12 >/dev/null 2>&1 & echo hi", "hi")
+    s = wait_for(c, lambda s: "background" in "".join(s["text"]), 3)
+    res["page: it says that a background job was stopped"] = "background" in "".join(s["text"]) and gone(f"sleep {T}12")
+    return res
+
+
+def again(c, home, shot):
+    res = {}
+
+    def reopened():
+        c.do("click_away")
+        s = c.do("open")
+        return s["query"]
+
+    ask(c, "git status x")
+    res["again: a line that was not run comes back"] = reopened() == "git status x"
+    run(c, "$ echo ran-one", "ran-one")
+    res["again: a command that ran does not come back"] = reopened() == ""
+    run(c, "$ echo ran-two", "ran-two")
+    c.key("esc")
+    res["again: nor after Esc"] = reopened() == ""
+    ask(c, "$ kill -l")
+    c.key("return")
+    time.sleep(0.5)
+    c.key("return")
+    wait_for(c, lambda s: any("HUP" in t for t in s["text"]))
+    res["again: nor after a second Return"] = reopened() == ""
+    run(c, "$ echo ran-three", "ran-three")
+    c.key("esc")
+    c.do("type", text="$ echo ran-four")
+    res["again: a line typed since does"] = reopened() == "$ echo ran-four"
+    return res
+
+
+def hurry(c, home, shot):
+    res = {}
+    ran = lambda s: any("HUP" in t for t in s["text"])
+
+    def quick(name, *second):
+        ask(c, "$ kill -l")
+        c.key_now("return")
+        time.sleep(0.05)
+        c._send(*second)
+        time.sleep(0.6)
+        s = c.do()
+        res[f"hurry: {name} right after the first Return does not run it"] = confirming(s) and not ran(s)
+
+    quick("Return", "key", {"code": 36, "mods": 0, "ch": "\r"})
+    quick("Command 1", "key", {"code": 18, "mods": CMD, "ch": "1"})
+    c._send("news", {"name": "terminal", "text": "app\tNowhere\t/Applications/Nowhere.app\n\n"})
+    quick("Command Return", "key", {"code": 36, "mods": CMD, "ch": "\r"})
+    quick("a click", "click", {"row": 0, "count": 1})
+    ask(c, "$ kill -l")
+    c._send("burst", {"n": 3})
+    time.sleep(0.6)
+    s = c.do()
+    res["hurry: three Returns at the same moment do not run it"] = confirming(s) and not ran(s)
+    c.key("return")
+    res["hurry: a Return after a moment does"] = ran(wait_for(c, ran))
+    ask(c, "$ kill -l")
+    c.do("click", row=0)
+    time.sleep(0.6)
+    c.do("click", row=0, count=2)
+    res["clicks: a quick click on a new list counts"] = ran(wait_for(c, ran, 3))
+    ask(c, "cartridges")
+    c.key("return")
+    before = c.do()["text"]
+    c.do("click", row=0)
+    once = c.do()["text"]
+    c.do("click", row=0, count=2)
+    res["clicks: a repeat on the same list does not"] = before != once and c.do()["text"] == once
+    return res
+
+
+def hosts(c, home, shot):
+    res = {}
+    c.fresh()
+    c.do("news", name="terminal", text="app\tGhostty\t/Applications/Ghostty.app\nhost\th1\tdevbox\necho\n\n")
+    s = c.do("type", text="$ echo hello")
+    res["hosts: without Rex no host is offered"] = names(s)[:2] == ["Run echo hello", "Open in Ghostty"] and not any("devbox" in n for n in names(s))
+    c.fresh()
+    c.key("esc")
+    s = c.do("start", wait=1, name="terminal", requests=["Ghostty\th1\techo hello"])
+    res["hosts: a host with any other app is refused, and says why"] = any("only opens in Rex" in t for t in s["text"])
+    return res
+
+
+def switching(c, home, shot):
+    ask(c, f"$ echo up; sleep {T}13")
+    c.key("return")
+    began = started(f"sleep {T}13")
+    (home / ".config/claret/config.tsv").write_text("hotkey\tnone\n")
+    ended = gone(f"sleep {T}13")
+    s = c.do()
+    return {"off: turning it off in the config file stops the command": began and ended, "off: and the page says so": "turned off" in "".join(s["text"])}
+
+
+def path(c, home, shot):
+    res = {}
+    starts = lambda: len((home / "starts").read_text().split())
+    said = lambda: page(run(c, "$ echo PATH=$PATH", "PATH="))
+    res["path: a failed startup file's output is not taken for the PATH"] = "claret-wrong" not in said() and "/usr/bin" in said()
+    for _ in range(3):
+        ask(c, "$ x")
+    res["path: a broken setup is not started at every open"] = starts() == 1
+    (home / "fixed").write_text("")
+    time.sleep(31)
+    c.fresh()
+    time.sleep(1.5)
+    res["path: it is tried again later"] = starts() == 2 and "/tools" in said()
+    c.fresh()
+    time.sleep(1)
+    res["path: and then kept"] = starts() == 2
+    (home / ".zshrc").write_text(f"echo /tmp/claret-wrong-late; sleep {T}14\n")
+    c.do("start", name="terminal", requests=["off", ""])
+    time.sleep(6.5)
+    res["path: one that takes too long is not used either"] = "claret-wrong" not in said() and gone(f"sleep {T}14")
+    (home / ".zshrc").write_text('export PATH="$HOME/newer:$PATH"\n')
+    c.do("start", name="terminal", requests=["off", ""])
+    time.sleep(1.5)
+    res["path: turning it off and on reads it again"] = "/newer" in said()
+    return res
+
+
+def early(c, home, shot):
+    s = run(c, "$ clarettool", "ran", 6)
+    return {"early: a command typed before the PATH is known waits for it": "tool ran" in "".join(s["text"])}
+
+
+STARTUP = {
+    "path": 'echo x >> "$HOME/starts"\n[ -f "$HOME/fixed" ] || { echo /tmp/claret-wrong-path; exit 3; }\nexport PATH="$HOME/tools:$PATH"\n',
+    "early": 'sleep 4\nexport PATH="$HOME/tools:$PATH"\n',
+}
+PARTS = {"words": words, "reading": reading, "again": again, "hurry": hurry, "hosts": hosts, "switching": switching, "path": path, "early": early, "whole": whole, "finding": finding, "running": running, "stopping": stopping, "asking": asking, "killed": killed, "private": private, "twice": twice}
 
 
 def main():
@@ -258,7 +432,8 @@ def main():
     home = tmp / "home"
     make_home(home, [["Documents/Sort Notes.txt", 1], ["tools/clarettool", 1], ["tools/notatool", 1]])
     (home / "tools/clarettool").chmod(0o755)
-    (home / ".zshrc").write_text('echo welcome\nexport PATH="$HOME/tools:$PATH"\n')
+    (home / "tools/clarettool").write_text("#!/bin/sh\necho tool ran\n")
+    (home / ".zshrc").write_text(STARTUP.get(a.part, 'echo welcome\nexport PATH="$HOME/tools:$PATH"\n'))
     (home / ".bash_profile").write_text('export PATH="$HOME/tools:$PATH"\n')
     build_probe(tmp / "probe.dylib")
     if a.shots:

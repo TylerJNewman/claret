@@ -29,24 +29,44 @@ priv fn one_of(word: str, list: str) -> bool {
     !word.is_empty() && list.contains(" ${word} ")
 }
 
-priv fn risky_git() -> str {
-    "reset --hard,clean ,restore ,rm ,push -f,push -uf,push --force,push -d,push --delete,push --mirror,push +,branch -D,stash drop,stash clear,checkout -- ,checkout . ,checkout -f,switch -f,switch --discard"
+priv fn risky_pairs() -> str {
+    "git reset --hard,git clean ,git restore ,git rm ,git push -f,git push -uf,git push --force,git push -d,git push --delete,git push --mirror,git push +,git push :,git branch -D,git stash drop,git stash clear,git switch -f,git switch --discard,git switch -C,docker prune ,terraform destroy ,kubectl delete ,gh delete "
+}
+
+priv fn writes_over(command: str) -> bool {
+    let i: u64 = 0u64
+    while i < command.len() {
+        let run = i
+        while run < command.len() && command.byte(run) == 62u8 { run += 1u64 }
+        if run == i + 1u64 {
+            let to = command[run..command.len()].trim()
+            let amp = to.len() > 1u64 && to.byte(0u64) == 38u8 && (to.byte(1u64) == 45u8 || (to.byte(1u64) >= 48u8 && to.byte(1u64) <= 57u8))
+            let after = if to.len() > 9u64 { to.byte(9u64) } else { 32u8 }
+            let nowhere = to.starts_with("/dev/null") && (starts_command(after) || after == 32u8 || after == 41u8)
+            if !amp && !nowhere { return true }
+        }
+        i = if run > i { run } else { i + 1u64 }
+    }
+    false
 }
 
 pub fn command_can_destroy(command: str) -> bool {
     let words = terminal_words(command.replace("/", " "))
     let line = " ${std.text.join(words, " ")} "
     let low = std.text.lower(line)
-    let shell = low.contains(" sh ") || low.contains(" bash ") || low.contains(" zsh ")
-    if shell && (low.contains(" curl ") || low.contains(" wget ")) { return true }
-    for w in words {
-        if one_of(std.text.lower(w), " rm rmdir unlink srm sudo doas su dd fdisk diskutil shutdown reboot halt kill killall pkill shred truncate -delete --delete ") { return true }
+    let fetches = low.contains(" curl ") || low.contains(" wget ")
+    let edits = low.contains(" sed ") || low.contains(" perl ") || low.contains(" ruby ")
+    for w in low.split(" ") {
+        if one_of(w, " rm rmdir unlink srm sudo doas su dd fdisk diskutil shutdown reboot halt kill killall pkill shred truncate mv cp tee -delete --delete --in-place ") { return true }
+        if fetches && (w.starts_with("python") || one_of(w, " sh bash zsh dash ksh fish node bun deno perl ruby php osascript source eval ")) { return true }
+        if edits && w.starts_with("-") && !w.starts_with("--") && w.contains("i") { return true }
     }
-    if low.contains(" mkfs") || low.contains(" newfs") { return true }
-    if !low.contains(" git ") { return false }
-    for rule in risky_git().split(",") {
+    if low.contains(" mkfs") || low.contains(" newfs") || low.contains(" --in-place=") || writes_over(command) { return true }
+    if low.contains(" git ") && line.contains(" checkout ") && !line.contains(" checkout -b ") { return true }
+    for rule in risky_pairs().split(",") {
         let at = rule.find(" ") ?? 0u64
-        if line.contains(" ${rule[0u64..at]} ") && line.contains(rule[at..rule.len()]) { return true }
+        let then = rule.find_from(" ", at + 1u64) ?? 0u64
+        if low.contains(" ${rule[0u64..at]} ") && line.contains(" ${rule[at + 1u64..then]} ") && line.contains(rule[then..rule.len()]) { return true }
     }
     false
 }
@@ -79,14 +99,41 @@ priv fn clearly_command(command: str) -> bool {
     false
 }
 
-priv fn has_control_key(text: str) -> bool {
-    for i in 0..text.len() {
-        if text.byte(i) < 32u8 || text.byte(i) == 127u8 { return true }
-        if text.byte(i) == 226u8 && i + 2u64 < text.len() {
-            let a = text.byte(i + 1u64)
-            let b = text.byte(i + 2u64)
-            if (a == 128u8 && ((b >= 142u8 && b <= 143u8) || (b >= 168u8 && b <= 174u8))) || (a == 129u8 && b >= 160u8 && b <= 175u8) { return true }
+priv fn runs_at_once(words: Vec<str>) -> bool {
+    if one_of(words[0], " git gh npm npx pnpm docker kubectl ls pwd whoami echo python3 ") { return true }
+    if words.len() > 1u64 && words[0] == "brew" && one_of(words[1], " install uninstall upgrade update info search outdated doctor services ") { return true }
+    for i in 1u64..words.len() {
+        let w = words[i]
+        if w.starts_with("/") || w.starts_with("~/") || w.starts_with("./") || w.starts_with("../") { return true }
+        if w.len() > 1u64 && w.byte(0u64) == 45u8 && (w.byte(1u64) == 45u8 || is_upper_ascii(w.byte(1u64)) || is_lower_ascii(w.byte(1u64))) { return true }
+    }
+    false
+}
+
+priv fn hidden_ranges() -> [u32; 46] {
+    [0u32, 0x1Fu32, 0x7Fu32, 0xA0u32, 0xADu32, 0xADu32, 0x34Fu32, 0x34Fu32, 0x590u32, 0x8FFu32, 0x115Fu32, 0x1160u32, 0x1680u32, 0x1680u32, 0x17B4u32, 0x17B5u32, 0x180Bu32, 0x180Fu32, 0x2000u32, 0x200Cu32, 0x200Eu32, 0x200Fu32, 0x2028u32, 0x202Fu32,
+     0x205Fu32, 0x206Fu32, 0x2800u32, 0x2800u32, 0x3000u32, 0x3000u32, 0x3164u32, 0x3164u32, 0xFB1Du32, 0xFE0Eu32, 0xFE70u32, 0xFEFFu32, 0xFFA0u32, 0xFFA0u32, 0xFFF0u32, 0xFFFBu32, 0x10800u32, 0x10FFFu32, 0x1E800u32, 0x1EFFFu32, 0xE0000u32, 0x10FFFFu32]
+}
+
+priv fn hides_something(text: str) -> bool {
+    let ranges = hidden_ranges()
+    let before: u32 = 0u32
+    let i: u64 = 0u64
+    while i < text.len() {
+        let lead = text.byte(i)
+        let size = if lead < 0xC0u8 { 1u64 } else if lead < 0xE0u8 { 2u64 } else if lead < 0xF0u8 { 3u64 } else { 4u64 }
+        let letter = if size == 1u64 { lead.to_u32() } else if size == 2u64 { (lead & 0x1Fu8).to_u32() } else if size == 3u64 { (lead & 0x0Fu8).to_u32() } else { (lead & 0x07u8).to_u32() }
+        for k in 1u64..size {
+            if i + k < text.len() { letter = (letter << 6u32) | (text.byte(i + k) & 0x3Fu8).to_u32() }
         }
+        let pictured = before >= 0x1F000u32 || (before >= 0x2000u32 && before < 0x3000u32)
+        if letter == 0xFE0Fu32 && !pictured { return true }
+        if letter == 0x200Du32 && !pictured && before != 0xFE0Fu32 { return true }
+        for r in 0u64..23u64 {
+            if letter >= ranges[r * 2u64] && letter <= ranges[r * 2u64 + 1u64] { return true }
+        }
+        before = letter
+        i += size
     }
     false
 }
@@ -109,7 +156,7 @@ priv fn command_rows(command: str, news: str, every: bool) -> Vec<CartridgeRow> 
     let apps = news_of(news, "app")
     let away = command_needs_terminal(command) && !apps.is_empty()
     if !away {
-        out.push(CartridgeRow { name: "Run ${command}", detail: "In your home folder", icon: "terminal", keys: "Return to run", target: "page:terminal:\t\t${command}" })
+        out.push(CartridgeRow { name: "Run ${command}", detail: "In your home folder", icon: "terminal", keys: "Return to run", target: "once:terminal:\t\t${command}" })
     }
     for app in apps {
         let row = away_row(if away { "Run ${command}" } else { "Open in ${app[1]}" }, app, app[2], "", command)
@@ -120,8 +167,10 @@ priv fn command_rows(command: str, news: str, every: bool) -> Vec<CartridgeRow> 
         away = false
         if every || out.is_empty() { out.push(move row) }
     }
-    if every && !apps.is_empty() {
-        for host in news_of(news, "host") { out.push(away_row("Run on ${host[2]}", apps[0], "network", host[1], command)) }
+    for app in apps {
+        if every && app[1] == "Rex" {
+            for host in news_of(news, "host") { out.push(away_row("Run on ${host[2]}", app, "network", host[1], command)) }
+        }
     }
     out
 }
@@ -130,20 +179,23 @@ pub fn terminal_cartridge(mut deck: Deck) {
     if !cartridge_is_on(mut deck, "terminal", "Terminal", "Type a command, or $ and any command") { return }
     let news = cartridge_news(deck, "terminal")
     if deck.picking {
-        deck.title = "This can delete or change things for good"
+        deck.title = if command_can_destroy(deck.file) { "This can delete or change things for good" } else { "Run this command?" }
+        deck.careful = true
         deck.first = command_rows(deck.file, news, true)
         return
     }
     let text = deck.query.trim().clone()
-    if !deck.file.is_empty() || text.is_empty() || deck.query.len() > 500u64 || has_control_key(text) { return }
-    let forced = text.byte(0u64) == 36u8 && (text.len() < 2u64 || text.byte(1u64) < 48u8 || text.byte(1u64) > 57u8)
+    if !deck.file.is_empty() || text.is_empty() || deck.query.len() > 500u64 || hides_something(text) { return }
+    let next = if text.len() > 1u64 { text.byte(1u64) } else { 32u8 }
+    let forced = text.byte(0u64) == 36u8 && !is_alnum_ascii(next) && next != 95u8 && next != 123u8 && next != 40u8
     let command = if forced { text[1u64..text.len()].trim().clone() } else { text }
     let words = command.split(" ")
     if command.is_empty() || (!forced && !news.contains("\n${words[0]}\n")) { return }
     let clear = forced || clearly_command(command)
+    let risky = command_can_destroy(command)
     let rows = Vec.new<CartridgeRow>()
-    if command_can_destroy(command) {
-        rows.push(CartridgeRow { name: "Run ${command}", detail: "Asks you once more", icon: "exclamationmark.triangle", keys: "Return to check before it runs", target: "pick:terminal:${command}" })
+    if risky || !(forced || runs_at_once(words)) {
+        rows.push(CartridgeRow { name: "Run ${command}", detail: "Asks you once more", icon: if risky { "exclamationmark.triangle" } else { "terminal" }, keys: "Return to check before it runs", target: "pick:terminal:${command}" })
     } else {
         rows = command_rows(command, news, clear)
     }

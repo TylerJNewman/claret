@@ -157,6 +157,8 @@ static void p_do(NSDictionary *c) {
             timestamp:0 windowNumber:g_panel.windowNumber context:nil eventNumber:0 clickCount:[c[@"count"] ?: @1 integerValue] pressure:1];
         [r mouseDown:e];
         [r mouseUp:e];
+    } else if ([op isEqual:@"burst"]) {
+        for (NSInteger i = 0; i < [c[@"n"] integerValue]; i++) p_key(36, 0, @"\r");
     } else if ([op isEqual:@"send_click"]) {
         ClaretRowView *r = g_row_views[[c[@"row"] unsignedIntegerValue]];
         BOOL right = [c[@"right"] boolValue];

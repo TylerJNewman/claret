@@ -61,6 +61,7 @@ pub struct LauncherState {
     last_recent_ts: u64,
     cur_ts: u64,
     scroll: u64,
+    ran: str,
 }
 
 pub enum LauncherEvent {
@@ -141,6 +142,7 @@ pub fn mode_flag_new_user() -> u32 { 4u32 }
 pub fn mode_flag_actions() -> u32 { 8u32 }
 pub fn mode_flag_browsing() -> u32 { 16u32 }
 pub fn mode_flag_opening() -> u32 { 32u32 }
+pub fn mode_flag_careful() -> u32 { 64u32 }
 pub fn max_recent_apps() -> u64 { 5u64 }
 pub fn min_opening_rows() -> u64 { 4u64 }
 pub fn new_user_opens() -> u64 { 5u64 }
@@ -576,6 +578,7 @@ pub fn make_launcher_state(home: str, move cfg: Config, walk_sig: u64, cfg_stamp
         last_recent_ts: 0u64,
         cur_ts: now_ts,
         scroll: 0u64,
+        ran: "",
     }
 }
 
@@ -655,6 +658,11 @@ priv fn active_query_of(mode: PanelMode) -> str {
     }
 }
 
+priv fn query_to_keep(state: LauncherState) -> str {
+    let q = active_query_of(state.mode)
+    if q == state.ran { "" } else { q }
+}
+
 priv fn acted_row_of(mode: PanelMode) -> Option<UiRow> {
     match mode {
         PanelMode.Actions { row, .. } => .Some(clone_ui_row(row)),
@@ -721,6 +729,7 @@ priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out:
                 out.push(LauncherEffect.RenderDeck)
             }
             ItemAction.OpenPage { id, request } => {
+                state.ran = if row.target.starts_with("once:") { cur_q.clone() } else { "" }
                 state.mode = PanelMode.Page { query: cur_q, text: "" }
                 out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
                 out.push(LauncherEffect.StartPage { id: id.clone(), request: request.clone(), title: row.name.clone() })
@@ -806,7 +815,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                     }
                 }
                 _ => {
-                    active_q = active_query_of(state.mode)
+                    active_q = query_to_keep(state)
                 }
             }
             state.mode = PanelMode.Visible { query: active_q.clone() }
@@ -850,7 +859,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                     state.mode = PanelMode.Hidden { resume_query: "", dismissed_at: 0u64 }
                 }
             } else if keep {
-                state.mode = PanelMode.Hidden { resume_query: active_query_of(state.mode), dismissed_at: now_ts }
+                state.mode = PanelMode.Hidden { resume_query: query_to_keep(state), dismissed_at: now_ts }
             } else {
                 state.mode = PanelMode.Hidden { resume_query: "", dismissed_at: 0u64 }
                 out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
@@ -861,6 +870,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             if state.mode is PanelMode.PickingFor { id, file, .. } {
                 out.push(LauncherEffect.RenderPick { id: id.clone(), file: file.clone(), query: raw.clone() })
             } else {
+                if raw != state.ran { state.ran = "" }
                 state.mode = PanelMode.Visible { query: raw.clone() }
                 state.scroll = 0u64
                 out.push(LauncherEffect.RenderQuery { query: raw.clone() })

@@ -59,6 +59,7 @@ enum {
     BC_MODE_ACTIONS = 1u << 3,
     BC_MODE_BROWSING = 1u << 4,
     BC_MODE_OPENING = 1u << 5,
+    BC_MODE_CAREFUL = 1u << 6,
 };
 
 typedef struct {

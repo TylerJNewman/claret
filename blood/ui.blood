@@ -732,7 +732,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     pick_rows(mut deck, id, file, query, move found, mut rows)
                     MacUI.set_title(deck.title)
                     MacUI.set_note("", 0u32, 0u32)
-                    push_ui_rows(rows, recent_apps, false, mode_flag_actions())
+                    push_ui_rows(rows, recent_apps, false, mode_flag_actions() | (if deck.careful { mode_flag_careful() } else { 0u32 }))
                 }
                 LauncherEffect.CopyPage { text } => {
                     let _ = MacUI.copy_text(text)

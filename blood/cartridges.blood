@@ -47,6 +47,7 @@ pub struct Deck {
     actions: Vec<CartridgeRow>,
     file: str,
     picking: bool,
+    careful: bool,
     title: str,
     found: Vec<UiRow>,
 }
@@ -65,6 +66,7 @@ pub fn make_deck(on: Vec<str>) -> Deck {
         actions: Vec.new<CartridgeRow>(),
         file: "",
         picking: false,
+        careful: false,
         title: "",
         found: Vec.new<UiRow>(),
     }
@@ -140,6 +142,7 @@ pub fn pick_rows(mut deck: Deck, id: str, file: str, query: str, move found: Vec
     set_only_on(mut deck, id)
     deck.file = file.clone()
     deck.picking = true
+    deck.careful = false
     deck.found = move found
     ask_deck(mut deck, query)
     deck.file = ""
@@ -255,7 +258,7 @@ pub fn cartridge_action_of(target: str) -> Option<ItemAction> {
         let split = target.find_from("\t", 5u64) ?? 0u64
         return if split == 0u64 { .None } else { .Some(ItemAction.OpenWithApp { app: target[5u64..split].clone(), path: target[split + 1u64..target.len()].clone() }) }
     }
-    let page = target.starts_with("page:")
+    let page = target.starts_with("page:") || target.starts_with("once:")
     let pick = target.starts_with("pick:")
     if !page && !pick && !target.starts_with("run:") {
         return .None
