@@ -18,6 +18,11 @@ pub fn answer(question: cartridge.Question) -> cartridge.Answer {
     if !question.confirming.is_empty() {
         let text = question.confirming.clone()
         answer.title = "Do this?"
+        let then = cartridge.words_after(text, "twice")
+        if !then.is_empty() {
+            answer.first.push(zap_row("Then ${then}", "Return to check again  ·  Esc to go back", .Confirm(then.clone()), .None))
+            return answer
+        }
         answer.first.push(zap_row("Do ${text}", "Return to do it  ·  ⌘Return for the other  ·  Esc to go back", .Page("did ${news} ${text}"), .Some(.Run("other ${news} ${text}"))))
         answer.first.push(zap_row("Do ${text} there", "Return to do it there  ·  Esc to go back", .Run("there ${news} ${text}"), .None))
         return answer

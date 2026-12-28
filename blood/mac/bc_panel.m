@@ -129,6 +129,7 @@ static CGFloat g_whole_h = 0.0;
 static double g_careful_until = 0.0;
 static CGFloat g_footer_h = 0.0;
 static NSString *g_note = @"";
+static BOOL g_note_is_new = NO;
 static NSView *g_divider_bottom = nil;
 static NSMutableArray<NSString *> *g_result_keys = nil;
 static NSScrollView *g_page = nil;
@@ -2864,11 +2865,11 @@ void bc_ui_render_results(uint32_t mode_flags) {
         bc_set_capture(0);
         g_page_keys = nil;
         g_page.hidden = YES;
-        BOOL careful = (mode_flags & BC_MODE_CAREFUL) != 0u && (g_mode_flags & BC_MODE_CAREFUL) == 0u;
         g_mode_flags = mode_flags;
-        if (careful) {
+        if (g_note_is_new && (mode_flags & BC_MODE_CAREFUL) != 0u) {
             bc_hold_for_reading();
         }
+        g_note_is_new = NO;
         bc_reselect_kept_row();
         if (g_selected >= (int32_t)g_result_count) {
             g_selected = 0;
@@ -2919,6 +2920,7 @@ void bc_ui_render_results(uint32_t mode_flags) {
 void bc_ui_set_note(const uint8_t *note_ptr, size_t note_len, uint32_t first, uint32_t total) {
     g_first = first;
     g_total = total;
+    g_note_is_new = YES;
     @autoreleasepool {
         g_note = (note_ptr != NULL && note_len > 0)
             ? ([[NSString alloc] initWithBytes:note_ptr length:note_len encoding:NSUTF8StringEncoding] ?: @"")

@@ -82,6 +82,12 @@ def jobs(c, home, cmd, shots):
     c._send("burst", {"n": 3})
     time.sleep(0.6)
     res["hold: three Returns at the same moment only ask"] = asking(c.do()) and did() == []
+    for then in ("this", "twice this"):
+        question(f"twice {then}")
+        c._send("burst", {"n": 3})
+        time.sleep(0.6)
+        s = c.do()
+        res[f"hold: a question that opens another one holds again: {then}"] = asking(s) and s["whole"] == then and did() == []
     c.do("repeat", on=True)
     c.key("return")
     c.key("return", cmd)
