@@ -1,0 +1,30 @@
+name: Cartridge maker
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - maker/**
+      - .github/workflows/maker.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  make:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Try the maker with a stand-in for Claude
+        run: python3 maker/tests/test_maker.py
+      - name: Try it with Apple's Python
+        run: PATH=/usr/bin:/bin:/usr/sbin:/sbin /usr/bin/python3 maker/tests/test_maker.py
