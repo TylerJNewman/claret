@@ -88,7 +88,7 @@ Good to know:
 - A row is left out if its text is empty or longer than 20,000 characters, or 4,000 for `run` and `page`. All your rows for one answer can have 170,000 characters together.
 - A row is also left out if it has more than one action, if anything in its `other` or `ask` is wrong, or if a `run` or `page` request has a line break or a hidden character. It never falls back to doing something at the first `Return`.
 - The `text` of an `ask` has at most 600 characters, with no line breaks and no hidden characters. Some emoji are joined by a hidden character, so they count too. It is never cut. Two rows in one answer can't ask about the same text: the second is left out.
-- What `failed` says is cut at 200 characters.
+- Keep what `failed` says short. It is cut at 200 characters, or 255 bytes if that comes first.
 - The folder can hold 500 files and 20 MB, and no links inside it. The folder itself can be a link to where you keep it. It has to be on this Mac, not on a network disk. `.git` and `.DS_Store` are left out of the check and of the copy that runs. Save your own data somewhere else, because changing a file in the folder switches the drop-in off.
 - You start in a copy of your folder that is made again each time, with only `HOME`, `TMPDIR`, `PATH`, `LANG` and two Python settings in the environment. What you write to the error output is thrown away, so test in a terminal: `echo '{"event":"typed","query":"count a b","now":0}' | ./run`
 - If you exit, Claret starts you again the next time it is opened, and first ends anything you left running.
