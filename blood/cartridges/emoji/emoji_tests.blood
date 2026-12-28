@@ -1,0 +1,41 @@
+namespace claret
+
+priv fn emoji_deck(q: str) -> Deck {
+    let deck = make_deck(["emoji"])
+    deck.news.insert("emoji", "paste\n💙\tBlue heart\n💔\tBroken heart\n❤️\tHeavy black heart\n🎉\tParty popper\n👍\tThumbs up sign\n🥳\tFace with party horn and party hat\n🇯🇵\tJapan flag\n🚀\tRocket\n🚒\tFire engine\n🔥\tFire")
+    deck.query = q.clone()
+    emoji_cartridge(mut deck)
+    deck
+}
+
+test "emoji finds one by its name, with the well-known one first" {
+    let hearts = emoji_deck("emoji heart").first
+    assert hearts.len() == 3u64
+    assert hearts[0].target == "run:emoji:use ❤️" && hearts[1].name == "💙  Blue heart"
+    assert emoji_deck("Emoji fire").first[0].name == "🔥  Fire"
+    assert emoji_deck("emoji japan").first[0].target == "run:emoji:use 🇯🇵"
+}
+
+test "emoji also knows everyday words and chat names" {
+    assert emoji_deck("emoji ship").first[0].name == "🚀  Rocket"
+    assert emoji_deck(":tada:").first[0].name == "🎉  Party popper"
+    assert emoji_deck(":+1").first[0].name == "👍  Thumbs up sign"
+    assert emoji_deck(":broken_heart:").first[0].name == "💔  Broken heart"
+}
+
+test "emoji alone lists the popular ones in order" {
+    let rows = emoji_deck("emoji").first
+    assert rows[0].name == "👍  Thumbs up sign" && rows[1].target == "run:emoji:use ❤️"
+    let row = ui_row_of(rows[0])
+    assert row.id.is_empty()
+    assert row_action_of(row.kind, row.target) is .Some(ItemAction.RunCartridge { id: "emoji", request: "use 👍" })
+}
+
+test "emoji says when nothing fits and stays out of ordinary searches" {
+    assert emoji_deck("emoji zebra crossing").first[0].name == "No emoji for “zebra crossing”"
+    for q in ["", "em", ":", ":a", "emojis", "heart"] {
+        let deck = emoji_deck(q)
+        assert deck.first.is_empty() && deck.last.is_empty()
+    }
+    assert emoji_deck("emoj").last[0].target == "query:emoji "
+}

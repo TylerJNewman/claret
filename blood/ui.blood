@@ -409,10 +409,13 @@ priv fn render_looks(current: str, scroll: u64, mut rows: Vec<UiRow>) needs { Ma
     MacUI.render_results(mode_flag_actions())
 }
 
-priv fn render_deck(deck: Deck, mut rows: Vec<UiRow>) needs { MacUI } {
+priv fn render_deck(deck: Deck, scroll: u64, mut rows: Vec<UiRow>) needs { MacUI } {
     deck_rows(deck, mut rows)
+    let total = rows.len()
+    let first = scroll_start(scroll, total)
+    keep_rows_from(first, mut rows)
     MacUI.set_title("Cartridges")
-    MacUI.set_note("", 0u32, 0u32)
+    MacUI.set_note(if total > rows.len() { "${first + 1u64}–${first + rows.len()} of ${total}" } else { "" }, first.to_u32(), total.to_u32())
     push_ui_rows(rows, Vec.new<str>(), false, mode_flag_actions())
 }
 
@@ -690,7 +693,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     apply_ui_config(state.cfg, state.walk_sig)
                 }
                 LauncherEffect.RenderDeck => {
-                    render_deck(deck, mut rows)
+                    render_deck(deck, state.scroll, mut rows)
                 }
                 LauncherEffect.ToggleCartridge { id } => {
                     let on = toggled_cartridges(state.cfg.cartridges, id)

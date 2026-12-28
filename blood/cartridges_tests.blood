@@ -31,6 +31,16 @@ test "every cartridge starts off, and an unknown one is ignored" {
     for r in listed { assert r.detail.ends_with("Off") }
 }
 
+test "the list of cartridges scrolls past the first eight" {
+    let st = make_launcher_state("/home/u", default_config(), 0u64, 100u64, 1000u64)
+    let none = Vec.new<UiRow>()
+    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+    let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, [text_row("Add Cartridges", "choose cartridges")])
+    let moved = step_launcher(mut st, LauncherEvent.ScrollTo { first: 1u64 }, none)
+    assert moved.len() == 1u64 && moved[0] is LauncherEffect.RenderDeck
+    assert st.scroll == 1u64
+}
+
 test "a cartridge row does one thing and is never remembered" {
     let r = ui_row_of(test_row("4"))
     assert r.id.is_empty()

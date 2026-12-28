@@ -1,0 +1,93 @@
+namespace claret
+
+priv struct Clip {
+    id: str,
+    at: u64,
+    app: str,
+    icon: str,
+    text: str,
+}
+
+priv fn clips_of(news: str) -> Vec<Clip> {
+    let out = Vec.new<Clip>()
+    for line in news.lines() {
+        let p = line.split("\t")
+        if p.len() == 5u64 {
+            out.push(Clip { id: p[0].clone(), at: std.num.parse_u64(p[1]) ?? 0u64, app: p[2].clone(), icon: p[3].clone(), text: p[4].clone() })
+        }
+    }
+    out
+}
+
+priv fn clips_words_of(q: str) -> Option<str> {
+    for lead in ["clipboard", "clip"] {
+        if q == lead { return .Some("") }
+        if q.starts_with("${lead} ") { return .Some(q[lead.len()..q.len()].trim().clone()) }
+    }
+    .None
+}
+
+priv fn clip_age(at: u64, now: u64) -> str {
+    let secs = if now > at { now - at } else { 0u64 }
+    if secs < 60u64 {
+        "Just now"
+    } else if secs < 3600u64 {
+        "${secs / 60u64} min ago"
+    } else if secs < 86400u64 {
+        "${secs / 3600u64} hr ago"
+    } else if secs < 172800u64 {
+        "1 day ago"
+    } else {
+        "${secs / 86400u64} days ago"
+    }
+}
+
+priv fn clip_has(c: Clip, words: str) -> bool {
+    let text = lower_ascii_str("${c.text} ${c.app}")
+    for word in words.split(" ") {
+        if !text.contains(word) { return false }
+    }
+    true
+}
+
+priv fn clip_row(c: Clip, now: u64, pastes: bool) -> CartridgeRow {
+    CartridgeRow {
+        name: c.text.clone(),
+        detail: if c.app.is_empty() { clip_age(c.at, now) } else { "${c.app}  ·  ${clip_age(c.at, now)}" },
+        icon: if c.icon.is_empty() { "doc.on.clipboard" } else { c.icon.clone() },
+        keys: if pastes { "Return to paste" } else { "Return to copy" },
+        target: "run:clips:use ${c.id}",
+    }
+}
+
+priv fn clips_note(name: str, detail: str) -> CartridgeRow {
+    CartridgeRow { name: name.clone(), detail: detail.clone(), icon: "doc.on.clipboard", keys: "Type words after clip", target: "query:clip " }
+}
+
+priv fn clips_rows(news: str, words: str, now: u64) -> Vec<CartridgeRow> {
+    if news == "no" {
+        return [CartridgeRow { name: "Let Claret see what you copy", detail: "Set Claret to Allow under Paste from Other Apps", icon: "lock", keys: "Return to open System Settings", target: "open:x-apple.systempreferences:com.apple.preference.security?Privacy_Pasteboard" }]
+    }
+    let clips = clips_of(news)
+    if clips.is_empty() { return [clips_note("Nothing copied yet", "Text you copy shows here until Claret quits")] }
+    let out = Vec.new<CartridgeRow>()
+    if words == "clear" {
+        out.push(CartridgeRow { name: "Clear Clipboard History", detail: "Forgets everything listed here", icon: "trash", keys: "Return to clear", target: "run:clips:clear" })
+    }
+    let pastes = news.starts_with("paste\n")
+    for c in clips {
+        if clip_has(c, words) { out.push(clip_row(c, now, pastes)) }
+    }
+    if out.is_empty() { out.push(clips_note("Nothing you copied has “${words}”", "")) }
+    out
+}
+
+pub fn clips_cartridge(mut deck: Deck) {
+    if !cartridge_is_on(mut deck, "clips", "Clipboard History", "Type clip, then words you copied") { return }
+    let q = lower_ascii_str(deck.query.trim())
+    if clips_words_of(q) is .Some(words) {
+        deck.first = clips_rows(cartridge_news(deck, "clips"), words, deck.now)
+    } else if q.len() >= 3u64 && "clipboard".starts_with(q) {
+        deck.last.push(clips_note("Clipboard History", "Text you copied earlier"))
+    }
+}

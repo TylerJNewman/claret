@@ -1,4 +1,4 @@
-#import "mac/bc_internal.h"
+#import "mac/bc_cartridge.h"
 #import <Quartz/Quartz.h>
 
 @interface ClaretQuickLookController : NSObject <QLPreviewPanelDataSource, QLPreviewPanelDelegate>
@@ -470,6 +470,47 @@ int32_t bc_ui_copy_text(const uint8_t *text_ptr, size_t text_len) {
         BOOL ok = [pb setString:s forType:NSPasteboardTypeString];
         return ok ? 0 : -3;
     }
+}
+
+BOOL bc_can_paste(void) {
+    if (!AXIsProcessTrusted()) {
+        return NO;
+    }
+    TISInputSourceRef source = TISCopyCurrentKeyboardLayoutInputSource();
+    CFDataRef data = source != NULL ? TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) : NULL;
+    UniChar typed[4] = {0};
+    UniCharCount length = 0;
+    UInt32 dead = 0;
+    if (data != NULL) {
+        UCKeyTranslate((const UCKeyboardLayout *)CFDataGetBytePtr(data), kVK_ANSI_V, kUCKeyActionDown, (cmdKey >> 8) & 0xFF, LMGetKbdType(), kUCKeyTranslateNoDeadKeysMask, &dead, 4, &length, typed);
+    }
+    if (source != NULL) CFRelease(source);
+    return length == 1 && typed[0] == 'v';
+}
+
+int32_t bc_paste_text(NSString *text) {
+    NSPasteboard *pb = [NSPasteboard generalPasteboard];
+    [pb clearContents];
+    if (![pb setString:text forType:NSPasteboardTypeString]) {
+        return -1;
+    }
+    pid_t target = g_prev_pid;
+    if (!bc_can_paste() || target <= 0 || target == getpid()) {
+        return 0;
+    }
+    NSInteger count = pb.changeCount;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != target || pb.changeCount != count) {
+            return;
+        }
+        for (int down = 1; down >= 0; down--) {
+            CGEventRef key = CGEventCreateKeyboardEvent(NULL, kVK_ANSI_V, down == 1);
+            CGEventSetFlags(key, kCGEventFlagMaskCommand);
+            CGEventPost(kCGSessionEventTap, key);
+            CFRelease(key);
+        }
+    });
+    return 0;
 }
 
 static NSString *bc_path_arg(const uint8_t *ptr, size_t len) {
