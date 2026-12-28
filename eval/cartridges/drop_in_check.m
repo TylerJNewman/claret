@@ -3,12 +3,12 @@
 static NSMutableDictionary<NSString *, NSString *> *g_put = nil;
 static NSString *g_page = @"";
 static NSString *g_failed_with = nil;
-static int g_failed = 0;
+static int g_failed = 0, g_told = 0;
 static uint64_t g_turn = 0, g_failed_turn = 0;
 static NSDate *g_failed_began = nil;
 _Atomic BOOL g_page_busy = NO;
 
-void bc_cartridge_put(NSString *id, NSString *news, BOOL answer) { (void)answer; g_put[id] = news; }
+void bc_cartridge_put(NSString *id, NSString *news, BOOL answer) { (void)answer; g_put[id] = news; g_told++; }
 void bc_page_put(NSString *text) { g_page = text; }
 uint64_t bc_begin(void) { return ++g_turn; }
 void bc_fail(uint64_t gen, NSString *message) { g_failed_turn = gen; g_failed_with = message; }
@@ -29,7 +29,11 @@ static BOOL until(double secs, BOOL (^met)(void)) {
     return met();
 }
 
-static double longest_wait(const char *who) {
+typedef struct {
+    double average, longest, work;
+} turns_t;
+
+static turns_t turns_of(const char *who) {
     __block double last = CFAbsoluteTimeGetCurrent(), longest = 0;
     __block int turns = 0;
     double from = last;
@@ -41,8 +45,33 @@ static double longest_wait(const char *who) {
         turns++;
         return NO;
     });
-    printf("%s: %d turns in %.2f s, longest %.0f ms, main thread working %.0f ms\n", who, turns, last - from, longest * 1000, (double)(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - used) / 1e6);
-    return longest;
+    turns_t got = { (last - from) * 1000 / turns, longest * 1000, (double)(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - used) / 1e6 };
+    printf("%s: %d turns in %.2f s, average %.0f ms, longest %.0f ms, main thread working %.0f ms\n", who, turns, last - from, got.average, got.longest, got.work);
+    return got;
+}
+
+static turns_t idle_turns(const char *who) {
+    for (int tries = 0; tries < 5; tries++) {
+        __block int told = g_told;
+        __block double since = CFAbsoluteTimeGetCurrent();
+        until(20, ^{
+            since = told == g_told ? since : CFAbsoluteTimeGetCurrent();
+            told = g_told;
+            return (BOOL)(CFAbsoluteTimeGetCurrent() - since > 0.5);
+        });
+        turns_t got = turns_of(who);
+        if (told == g_told) {
+            return got;
+        }
+    }
+    check(NO, "nothing talks while the idle time is measured");
+    return (turns_t){0};
+}
+
+static BOOL keeps_up(const char *who, turns_t idle) {
+    turns_t got = turns_of(who);
+    printf("%s: the longest has to be under %.0f ms, and the work under 100 ms\n", who, idle.longest + 100);
+    return got.longest < idle.longest + 100 && got.work < 100;
 }
 
 static void make(NSString *name, NSString *card, NSString *run) {
@@ -219,6 +248,7 @@ int main(int argc, char **argv) {
         check([state(@"count") containsString:@"On"], "the second Return turns it on");
         type(@"count a b");
         check(until(5, ^{ return [news() isEqualToString:@"count a b\x1e" "first\x1f" "2 words\x1f" "a b\x1f" "textformat.123\x1fReturn to copy\x1f" "copy:2 words\x1f"]; }), "the example answers");
+        turns_t idle = idle_turns("before the answers");
         NSMutableArray<NSNumber *> *took = [NSMutableArray array];
         for (int i = 0; i < 20; i++) {
             NSString *words = [NSString stringWithFormat:@"count %d", i];
@@ -228,9 +258,9 @@ int main(int argc, char **argv) {
             [took addObject:@(-from.timeIntervalSinceNow * 1000)];
         }
         [took sortUsingSelector:@selector(compare:)];
-        double middle = took[10].doubleValue, slowest = took[19].doubleValue;
-        printf("20 answers, checked every 10 ms: middle %.0f ms, slowest %.0f ms\n", middle, slowest);
-        check(middle < 100, "answers come quickly");
+        double middle = took[10].doubleValue, slowest = took[19].doubleValue, limit = 100 + 2 * idle.average;
+        printf("20 answers, checked every 10 ms: middle %.0f ms and has to be under %.0f, slowest %.0f ms and under 500\n", middle, limit, slowest);
+        check(middle < limit, "answers come quickly");
         check(slowest < 500, "and none takes long");
         type(@"hello");
         until(0.2, ^{ return NO; });
@@ -404,16 +434,17 @@ int main(int argc, char **argv) {
             type([NSString stringWithFormat:@"word %d", i]);
         }
         check(until(3, ^{ return (BOOL)!alive(@"deaf.pid"); }), "one that never reads is ended, and typing never waits");
-        longest_wait("nothing talking");
+        idle = idle_turns("nothing talking");
         turn_on(@"+loud");
         type(@"x");
         until(0.5, ^{ return NO; });
-        check(longest_wait("one that repeats an answer") < 0.1, "one that never stops talking does not hold up Claret");
+        check(keeps_up("one that repeats an answer", idle), "one that never stops talking does not hold up Claret");
         toggle(@"+loud");
+        idle = idle_turns("nothing talking again");
         turn_on(@"+pages");
         until(1, ^{ return NO; });
         bc_dropin_start(@"+pages", @"pnow");
-        check(until(3, ^{ return [g_page isEqualToString:@"page 1"]; }) && longest_wait("one that repeats a page") < 0.1, "nor does one that never stops changing its page");
+        check(until(3, ^{ return [g_page isEqualToString:@"page 1"]; }) && keeps_up("one that repeats a page", idle), "nor does one that never stops changing its page");
         toggle(@"+pages");
 
         [NSFileManager.defaultManager removeItemAtPath:bc_drop_dir(@"count") error:NULL];
