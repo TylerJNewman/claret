@@ -561,6 +561,81 @@ static void access_checks(void) {
     check(g_record_key == NULL && g_record_card.window == nil, "turning it off gives the shortcut back and takes its words away");
 }
 
+@interface QuitStream : NSObject
+@end
+@implementation QuitStream
+- (void)stopCaptureWithCompletionHandler:(void (^)(NSError *))done {
+    RecordWatcher *watcher = g_record_watcher;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        [watcher recordingOutputDidFinishRecording:(id)self];
+        if (done != nil) done(nil);
+    });
+}
+@end
+
+static void write_frameless(NSString *path) {
+    uint8_t bytes[136] = {0, 0, 0, 20, 'f', 't', 'y', 'p', 'm', 'p', '4', '2', 0, 0, 0, 0, 'i', 's', 'o', 'm', 0, 0, 0, 116, 'm', 'o', 'o', 'v', 0, 0, 0, 108, 'm', 'v', 'h', 'd'};
+    bytes[50] = 2, bytes[51] = 88;
+    bytes[57] = 1, bytes[60] = 1;
+    bytes[73] = 1, bytes[89] = 1, bytes[104] = 64, bytes[135] = 2;
+    [[NSData dataWithBytes:bytes length:sizeof bytes] writeToFile:path atomically:NO];
+}
+
+static BOOL write_short(NSString *path) {
+    [[NSBundle bundleWithPath:@"/System/Library/Frameworks/AVFoundation.framework"] load];
+    AVAssetWriter *writer = [[NSClassFromString(@"AVAssetWriter") alloc] initWithURL:[NSURL fileURLWithPath:path] fileType:@"public.mpeg-4" error:nil];
+    AVAssetWriterInput *input = [[NSClassFromString(@"AVAssetWriterInput") alloc] initWithMediaType:@"vide" outputSettings:@{ @"AVVideoCodecKey" : @"avc1", @"AVVideoWidthKey" : @320, @"AVVideoHeightKey" : @240 }];
+    AVAssetWriterInputPixelBufferAdaptor *into = [[NSClassFromString(@"AVAssetWriterInputPixelBufferAdaptor") alloc] initWithAssetWriterInput:input sourcePixelBufferAttributes:nil];
+    [writer addInput:input];
+    [writer startWriting];
+    [writer startSessionAtSourceTime:(CMTime){ .value = 0, .timescale = 12, .flags = kCMTimeFlags_Valid }];
+    CVPixelBufferRef px = NULL;
+    CVPixelBufferCreate(NULL, 320, 240, kCVPixelFormatType_32BGRA, NULL, &px);
+    BOOL fine = px != NULL && until(^{ return input.readyForMoreMediaData; }, 5) && [into appendPixelBuffer:px withPresentationTime:(CMTime){ .value = 0, .timescale = 12, .flags = kCMTimeFlags_Valid }];
+    CVPixelBufferRelease(px);
+    [input markAsFinished];
+    [writer endSessionAtSourceTime:(CMTime){ .value = 1, .timescale = 12, .flags = kCMTimeFlags_Valid }];
+    __block BOOL done = NO;
+    [writer finishWritingWithCompletionHandler:^{ done = YES; }];
+    return until(^{ return done; }, 10) && fine && writer.status == AVAssetWriterStatusCompleted;
+}
+
+static void quit_checks(void) {
+    struct { record_state_t state; BOOL good; double ran; const char *what; } cases[] = {
+        {RECORD_STARTING, NO, 0, "quitting while it starts throws away a finished video without a frame"},
+        {RECORD_ON, NO, 0, "and so does quitting just after it started"},
+        {RECORD_STARTING, YES, 0, "quitting while it starts keeps a video of a single frame"},
+        {RECORD_ON, YES, 0, "and so does quitting just after it started"},
+        {RECORD_ON, NO, 60, "a long recording that cannot be read is left as unfinished, not thrown away"},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        NSString *folder = [record_home() stringByAppendingPathComponent:[NSString stringWithFormat:@"quit %zu", i]];
+        [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+        BOOL made = YES;
+        if (cases[i].good) made = write_short(record_draft(folder));
+        else write_frameless(record_draft(folder));
+        g_record_folder = folder;
+        g_record_watcher = [[RecordWatcher alloc] init];
+        g_record_watcher->closed = dispatch_semaphore_create(0);
+        g_record_watcher->draft = record_draft(folder);
+        g_record_stream = (id)[[QuitStream alloc] init];
+        g_record_done = NO;
+        g_record_state = cases[i].state;
+        g_record_began = CACurrentMediaTime() - cases[i].ran;
+        double asked = CACurrentMediaTime();
+        record_quit();
+        double took = CACurrentMediaTime() - asked;
+        BOOL there = [NSFileManager.defaultManager fileExistsAtPath:folder], kept = access(record_video(folder).fileSystemRepresentation, R_OK) == 0, draft = access(record_draft(folder).fileSystemRepresentation, R_OK) == 0;
+        double length = kept ? record_length(record_asset(record_video(folder))) : 0;
+        printf("quit %zu took %.2f s: folder %d, video %d of %.2f s, unfinished %d\n", i, took, there, kept, length, draft);
+        BOOL right = cases[i].good ? kept && length > 0 && !draft : cases[i].ran > 0 ? !kept && draft : !there;
+        check(made && g_record_watcher->finished && g_record_watcher->first == 0 && took < 0.9 && right, cases[i].what);
+        record_end(@"", 0.1);
+    }
+    run(0.3);
+    [NSFileManager.defaultManager removeItemAtPath:record_home() error:nil];
+}
+
 static void stop_at_once(NSWindow *w, NSPoint o, NSSize size) {
     SEL start = @selector(startCaptureWithCompletionHandler:), stop = @selector(stopCaptureWithCompletionHandler:), begin = @selector(recordingOutputDidStartRecording:);
     Method starts = class_getInstanceMethod(NSClassFromString(@"SCStream"), start), stops = class_getInstanceMethod(NSClassFromString(@"SCStream"), stop), begins = class_getInstanceMethod(RecordWatcher.class, begin);
@@ -637,7 +712,7 @@ static void stop_at_once(NSWindow *w, NSPoint o, NSSize size) {
         if (quits) record_end(@"", 0.1);
         char what[200];
         snprintf(what, sizeof what, "stopping %s ends capture at once, and leaves a video that plays or nothing", times[time]);
-        printf("%s: capture ran from %.2f s, really stopped at %.2f s, over at %.2f s, %s, said: %s\n", times[time], running - asked, halted - asked, took, saved ? "saved" : "nothing saved", g_said.UTF8String);
+        printf("%s: capture ran from %.2f s, really stopped at %.2f s, over at %.2f s, %s, %.2f s long, said: %s\n", times[time], running - asked, halted - asked, took, saved ? "saved" : "nothing saved", saved ? record_length(asset) : 0.0, g_said.UTF8String);
         check(starting && ended && prompt && right && !still && tidy(), what);
     }
     method_setImplementation(starts, real_start);
@@ -861,6 +936,7 @@ int main(int argc, char **argv) {
         g_home = [@(getenv("TMPDIR") ?: "/tmp") stringByAppendingPathComponent:[NSString stringWithFormat:@"record \"check\" %d", getpid()]];
         [NSFileManager.defaultManager createDirectoryAtPath:g_home withIntermediateDirectories:YES attributes:nil error:nil];
         access_checks();
+        quit_checks();
         if (!CGPreflightScreenCaptureAccess()) {
             record_begin();
             check(g_record_state == RECORD_IDLE && [g_said containsString:@"can't see your screen"] && [g_news hasPrefix:@"no"], "without permission it says so and records nothing");
