@@ -52,13 +52,13 @@ def jobs(c, shots):
     c.fresh()
     c.do("type", text="cartridges")
     c.key("return")
-    for _ in range(len([p for p in (HERE.parents[1] / "blood/cartridges").iterdir() if p.is_dir()]) - 1):
+    ids = sorted(p.name for p in (HERE.parents[1] / "blood/cartridges").iterdir() if p.is_dir())
+    for _ in ids[1:]:
         s = c.key("down")
     shot("cartridges")
-    res["list: the last cartridge can be reached"] = s["rows"][s["selected"]]["name"] == "Emoji"
     c.key("return")
-    c.fresh()
-    res["list: Return turns off the one that is showing"] = names(c.do("type", text="emoji rocket")) == []
+    on = [x for x in (Path(c.home) / ".config/claret/config.tsv").read_text().splitlines() if x.startswith("cartridges\t")]
+    res["list: the last cartridge can be reached and switched"] = ids[-1] in on[0].split("\t")[1].split(",")
     return res
 
 

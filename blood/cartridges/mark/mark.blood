@@ -1,33 +1,35 @@
-namespace claret
+namespace cartridge.mark
 
-priv fn mark_row(news: str) -> CartridgeRow {
+priv fn mark_row(news: str) -> cartridge.Row {
     if news == "no" || news == "updated" {
-        return screen_row(news)
+        return cartridge.screen_row(news)
     }
-    CartridgeRow {
+    cartridge.Row {
         name: "Mark Up the Screen",
         detail: if news == "old" { "Needs macOS 15.2 or later" } else if news == "busy" { "Circle or point at something, then paste it" } else { "Circle or point at something, then paste it  ·  ⌃⌥M" },
         icon: "pencil.tip.crop.circle",
         keys: "Return to start drawing",
-        target: "run:mark:draw",
+        does: .Run("draw"),
     }
 }
 
-pub fn mark_cartridge(mut deck: Deck) {
-    if !cartridge_is_on(mut deck, "mark", "Mark Up the Screen", "Type mark, or press ⌃⌥M") {
-        return
-    }
-    let q = lower_ascii_str(deck.query.trim())
+pub fn card() -> cartridge.Card {
+    cartridge.Card { name: "Mark Up the Screen", about: "Type mark, or press ⌃⌥M" }
+}
+
+pub fn answer(question: cartridge.Question) -> cartridge.Answer {
+    let answer = cartridge.nothing()
+    let q = cartridge.lower(question.query.trim())
     for word in ["mark up", "markup", "circle", "annotate", "screenshot"] {
         if q == "mark" || q == word {
-            let news = cartridge_news(deck, "mark")
-            deck.first.push(mark_row(news))
-            if news == "no" { deck.first.push(renew_screen_row()) }
-            return
+            answer.first.push(mark_row(question.news))
+            if question.news == "no" { answer.first.push(cartridge.renew_screen_row()) }
+            return answer
         }
         if q.len() >= 3u64 && word.starts_with(q) {
-            deck.last.push(mark_row(cartridge_news(deck, "mark")))
-            return
+            answer.last.push(mark_row(question.news))
+            return answer
         }
     }
+    answer
 }

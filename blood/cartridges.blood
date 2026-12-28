@@ -1,30 +1,8 @@
 namespace claret
 
-priv fn plug_in_cartridges(mut deck: Deck) {
-    calculator_cartridge(mut deck)
-    ask_cartridge(mut deck)
-    meeting_cartridge(mut deck)
-    quit_cartridge(mut deck)
-    documents_cartridge(mut deck)
-    send_cartridge(mut deck)
-    mark_cartridge(mut deck)
-    record_cartridge(mut deck)
-    clips_cartridge(mut deck)
-    emoji_cartridge(mut deck)
-}
-
 pub struct CartridgeCard {
     id: str,
-    name: str,
-    about: str,
-}
-
-pub struct CartridgeRow {
-    name: str,
-    detail: str,
-    icon: str,
-    keys: str,
-    target: str,
+    card: cartridge.Card,
 }
 
 pub struct CartridgeAsk {
@@ -38,15 +16,6 @@ pub struct Deck {
     news: Map<str, str>,
     asked: Map<str, str>,
     asks: Vec<CartridgeAsk>,
-    query: str,
-    now: u64,
-    first: Vec<CartridgeRow>,
-    last: Vec<CartridgeRow>,
-    actions: Vec<CartridgeRow>,
-    file: str,
-    picking: bool,
-    title: str,
-    found: Vec<UiRow>,
 }
 
 pub fn make_deck(on: Vec<str>) -> Deck {
@@ -56,17 +25,10 @@ pub fn make_deck(on: Vec<str>) -> Deck {
         news: Map.new<str, str>(),
         asked: Map.new<str, str>(),
         asks: Vec.new<CartridgeAsk>(),
-        query: "",
-        now: 0u64,
-        first: Vec.new<CartridgeRow>(),
-        last: Vec.new<CartridgeRow>(),
-        actions: Vec.new<CartridgeRow>(),
-        file: "",
-        picking: false,
-        title: "",
-        found: Vec.new<UiRow>(),
     }
-    plug_in_cartridges(mut deck)
+    for id in plugged_ids() {
+        deck.cards.push(CartridgeCard { id: id.clone(), card: plugged_card(id) })
+    }
     set_deck_on(mut deck, on)
     deck
 }
@@ -85,83 +47,70 @@ pub fn set_deck_on(mut deck: Deck, on: Vec<str>) {
     }
 }
 
-pub fn cartridge_is_on(mut deck: Deck, id: str, name: str, about: str) -> bool {
-    let i: u64 = 0u64
-    while i < deck.cards.len() {
-        if deck.cards[i].id == id {
-            return vec_contains_str(deck.on, id)
-        }
-        i += 1u64
-    }
-    deck.cards.push(CartridgeCard { id: id.clone(), name: name.clone(), about: about.clone() })
-    false
-}
-
-pub fn cartridge_news(deck: Deck, id: str) -> str {
-    deck.news.lookup(id) ?? ""
-}
-
-pub fn screen_row(news: str) -> CartridgeRow {
-    let updated = news == "updated"
-    CartridgeRow { name: if updated { "Claret was updated" } else { "Let Claret see the screen" }, detail: if updated { "Remove with −, add with +, reopen" } else { "Turn on Claret, then reopen it" }, icon: if updated { "arrow.clockwise" } else { "lock" }, keys: "Return to open System Settings", target: "open:x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" }
-}
-
-pub fn renew_screen_row() -> CartridgeRow {
-    CartridgeRow { name: "Already on?", detail: "Remove with −, add with +, then reopen", icon: "arrow.clockwise", keys: "Return to open System Settings", target: "open:x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" }
-}
-
-pub fn ask_cartridge_for(mut deck: Deck, id: str, request: str) {
-    if (deck.asked.lookup(id) ?? "") != request {
+priv fn remember_ask(mut deck: Deck, id: str, request: str) {
+    if !request.is_empty() && (deck.asked.lookup(id) ?? "") != request {
         deck.asked.insert(id.clone(), request.clone())
         deck.asks.push(CartridgeAsk { id: id.clone(), request: request.clone() })
     }
 }
 
-priv fn ui_row_of(r: CartridgeRow) -> UiRow {
-    UiRow { kind: if r.target.starts_with("/") { 2u8 } else { 4u8 }, name: r.name.clone(), target: r.target.clone(), id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: r.detail.clone(), icon: r.icon.clone(), keys: r.keys.clone() }
+priv fn answer_of(mut deck: Deck, id: str, mut question: cartridge.Question) -> cartridge.Answer {
+    question.news = deck.news.lookup(id) ?? ""
+    let answer = plugged_answer(id, question)
+    remember_ask(mut deck, id, answer.ask)
+    answer
 }
 
-priv fn ask_deck(mut deck: Deck, query: str) {
-    deck.query = query.clone()
-    deck.first.clear()
-    deck.last.clear()
-    deck.actions.clear()
-    plug_in_cartridges(mut deck)
+priv fn target_of(id: str, does: cartridge.Does) -> str {
+    match does {
+        .Copy(text) => "copy:${text}",
+        .Open(link) => "open:${link}",
+        .Type(words) => "query:${words}",
+        .File(path) => path.clone(),
+        .OpenWith { app, file } => "with:${app}\t${file}",
+        .Pick(file) => "pick:${id}:${file}",
+        .Run(request) => "run:${id}:${request}",
+        .Page(request) => "page:${id}:${request}",
+    }
 }
 
-pub fn add_cartridge_actions(mut deck: Deck, row: UiRow, mut rows: Vec<UiRow>) {
+priv fn ui_row_of(id: str, r: cartridge.Row) -> UiRow {
+    UiRow { kind: if r.does is .File(_) { 2u8 } else { 4u8 }, name: r.name.clone(), target: target_of(id, r.does), id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: r.detail.clone(), icon: r.icon.clone(), keys: r.keys.clone() }
+}
+
+priv fn add_ui_rows(id: str, from: Vec<cartridge.Row>, mut rows: Vec<UiRow>) {
+    for r in from {
+        if rows.len() < max_result_rows() { rows.push(ui_row_of(id, r)) }
+    }
+}
+
+pub fn add_cartridge_actions(mut deck: Deck, row: UiRow, now: u64, mut rows: Vec<UiRow>) {
     if deck.on.is_empty() || (row.kind != 2u8 && row.kind != 3u8) {
         return
     }
-    deck.file = row.target.clone()
-    ask_deck(mut deck, "")
-    deck.file = ""
-    for r in deck.actions {
-        if rows.len() < max_result_rows() { rows.push(ui_row_of(r)) }
+    let question = cartridge.typed("", "")
+    question.now = now
+    question.file = row.target.clone()
+    for i in 0..deck.on.len() {
+        let id = deck.on[i].clone()
+        let answer = answer_of(mut deck, id, mut question)
+        add_ui_rows(id, answer.actions, mut rows)
     }
 }
 
-pub fn pick_rows(mut deck: Deck, id: str, file: str, query: str, move found: Vec<UiRow>, mut rows: Vec<UiRow>) {
-    let on = Vec.new<str>()
-    for o in deck.on { on.push(o.clone()) }
-    set_only_on(mut deck, id)
-    deck.file = file.clone()
-    deck.picking = true
-    deck.found = move found
-    ask_deck(mut deck, query)
-    deck.file = ""
-    deck.picking = false
-    deck.on = move on
+pub fn pick_rows(mut deck: Deck, id: str, file: str, query: str, now: u64, found: Vec<UiRow>, mut rows: Vec<UiRow>) -> str {
     rows.clear()
-    for r in deck.first {
-        if rows.len() < max_result_rows() { rows.push(ui_row_of(r)) }
+    if !vec_contains_str(deck.on, id) { return "" }
+    let question = cartridge.typed(query, "")
+    question.now = now
+    question.file = file.clone()
+    question.picking = true
+    for r in found {
+        question.places.push(cartridge.Place { name: r.name.clone(), path: r.target.clone(), detail: r.detail.clone(), is_app: r.kind == 0u8 })
     }
-}
-
-priv fn set_only_on(mut deck: Deck, id: str) {
-    let on = vec_contains_str(deck.on, id)
-    deck.on.clear()
-    if on { deck.on.push(id.clone()) }
+    let answer = answer_of(mut deck, id, mut question)
+    add_ui_rows(id, answer.first, mut rows)
+    answer.title.clone()
 }
 
 pub fn place_words(home: str, path: str) -> str {
@@ -178,23 +127,31 @@ pub fn add_cartridge_rows(mut deck: Deck, query: str, now: u64, mut rows: Vec<Ui
     if deck.on.is_empty() {
         return
     }
-    deck.now = now
-    ask_deck(mut deck, query)
-    if !deck.first.is_empty() || !deck.last.is_empty() {
-        place_cartridge_rows(deck.first, deck.last, mut rows)
+    let first = Vec.new<UiRow>()
+    let last = Vec.new<UiRow>()
+    let question = cartridge.typed(query, "")
+    question.now = now
+    for i in 0..deck.on.len() {
+        let id = deck.on[i].clone()
+        let answer = answer_of(mut deck, id, mut question)
+        add_ui_rows(id, answer.first, mut first)
+        add_ui_rows(id, answer.last, mut last)
+    }
+    if !first.is_empty() || !last.is_empty() {
+        place_cartridge_rows(first, last, mut rows)
     }
 }
 
-pub fn place_cartridge_rows(first: Vec<CartridgeRow>, last: Vec<CartridgeRow>, mut rows: Vec<UiRow>) {
+pub fn place_cartridge_rows(first: Vec<UiRow>, last: Vec<UiRow>, mut rows: Vec<UiRow>) {
     let all = Vec.with_capacity<UiRow>(max_result_rows())
     for r in first {
-        if all.len() < max_result_rows() { all.push(ui_row_of(r)) }
+        if all.len() < max_result_rows() { all.push(clone_ui_row(r)) }
     }
     let ends = std.num.min(last.len(), max_result_rows() - all.len())
     for r in rows {
         if all.len() + ends < max_result_rows() { all.push(clone_ui_row(r)) }
     }
-    for i in 0..ends { all.push(ui_row_of(last[i])) }
+    for i in 0..ends { all.push(clone_ui_row(last[i])) }
     rows = move all
 }
 
@@ -204,13 +161,18 @@ pub fn deck_rows(deck: Deck, mut rows: Vec<UiRow>) {
     while i < deck.cards.len() {
         let c = deck.cards[i]
         let on = vec_contains_str(deck.on, c.id)
-        rows.push(ui_row_of(CartridgeRow {
-            name: c.name.clone(),
-            detail: "${c.about}  ·  ${if on { "On" } else { "Off" }}",
+        rows.push(UiRow {
+            kind: 4u8,
+            name: c.card.name.clone(),
+            target: "toggle:${c.id}",
+            id: "",
+            score: 0,
+            entry_idx: 0u64,
+            mtime: 0u64,
+            detail: "${c.card.about}  ·  ${if on { "On" } else { "Off" }}",
             icon: if on { "checkmark.circle.fill" } else { "circle" },
             keys: "Return to turn ${if on { "off" } else { "on" }}  ·  Esc to go back",
-            target: "toggle:${c.id}",
-        }))
+        })
         i += 1u64
     }
 }

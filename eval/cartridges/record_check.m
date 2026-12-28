@@ -70,7 +70,6 @@ static NSPasteboard *check_board(void) {
 @end
 #pragma clang diagnostic pop
 
-uint64_t g_launch_gen = 0;
 BOOL g_cartridge_answer = NO;
 void bc_announce(NSWindow *from, NSString *words) { (void)from; g_said = words; }
 void bc_cartridge_add(bc_cartridge_t cartridge) { (void)cartridge; }

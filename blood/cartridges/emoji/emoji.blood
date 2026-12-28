@@ -1,4 +1,4 @@
-namespace claret
+namespace cartridge.emoji
 
 const EMOJI_KNOWN: [(str, str); 32] = [
     ("👍", "yes ok good like +1 approve"),
@@ -36,7 +36,7 @@ const EMOJI_KNOWN: [(str, str); 32] = [
 ]
 
 priv fn emoji_words_of(text: str) -> Option<str> {
-    let q = lower_ascii_str(text.trim())
+    let q = cartridge.lower(text.trim())
     if q == "emoji" { return .Some("") }
     if q.starts_with("emoji ") { return .Some(q[6u64..q.len()].trim().clone()) }
     if q.starts_with(":") && q.len() >= 3u64 {
@@ -69,7 +69,7 @@ priv fn emoji_word_score(names: Vec<str>, more: Vec<str>, word: str) -> u64 {
 
 priv fn emoji_score(glyph: str, name: str, words: Vec<str>) -> u64 {
     let known = emoji_known(glyph)
-    let names = lower_ascii_str(name).split(" ")
+    let names = cartridge.lower(name).split(" ")
     let more = known.split(" ")
     let total: u64 = 0u64
     for word in words {
@@ -82,18 +82,18 @@ priv fn emoji_score(glyph: str, name: str, words: Vec<str>) -> u64 {
     total * 1000u64 + (if known.is_empty() { 0u64 } else { 500u64 }) - std.num.min(name.len(), 400u64)
 }
 
-priv fn emoji_row(glyph: str, name: str, pastes: bool) -> CartridgeRow {
-    CartridgeRow { name: name.clone(), detail: if pastes { "Paste" } else { "Copy" }, icon: glyph.clone(), keys: if pastes { "Return to paste" } else { "Return to copy" }, target: "run:emoji:use ${glyph}" }
+priv fn emoji_row(glyph: str, name: str, pastes: bool) -> cartridge.Row {
+    cartridge.Row { name: name.clone(), detail: if pastes { "Paste" } else { "Copy" }, icon: glyph.clone(), keys: if pastes { "Return to paste" } else { "Return to copy" }, does: .Run("use ${glyph}") }
 }
 
-priv fn emoji_note(name: str, detail: str) -> CartridgeRow {
-    CartridgeRow { name: name.clone(), detail: detail.clone(), icon: "face.smiling", keys: "Type a word after emoji", target: "query:emoji " }
+priv fn emoji_note(name: str, detail: str) -> cartridge.Row {
+    cartridge.Row { name: name.clone(), detail: detail.clone(), icon: "face.smiling", keys: "Type a word after emoji", does: .Type("emoji ") }
 }
 
-priv fn emoji_rows(news: str, wanted: str) -> Vec<CartridgeRow> {
+priv fn emoji_rows(news: str, wanted: str) -> Vec<cartridge.Row> {
     let pastes = news.starts_with("paste\n")
     let words = wanted.split(" ")
-    let best = Vec.new<(u64, CartridgeRow)>()
+    let best = Vec.new<(u64, cartridge.Row)>()
     for line in news.lines() {
         let split = line.find("\t") ?? 0u64
         if split == 0u64 { continue }
@@ -101,7 +101,7 @@ priv fn emoji_rows(news: str, wanted: str) -> Vec<CartridgeRow> {
         let name = line[split + 1u64..line.len()].clone()
         let score: u64 = 0u64
         if wanted.is_empty() {
-            for i in 0u64..max_result_rows() {
+            for i in 0u64..cartridge.most_rows() {
                 if EMOJI_KNOWN[i].0 == glyph { score = 100u64 - i }
             }
         } else {
@@ -109,27 +109,32 @@ priv fn emoji_rows(news: str, wanted: str) -> Vec<CartridgeRow> {
         }
         if score == 0u64 { continue }
         let at = best.len()
-        if at == max_result_rows() && best[at - 1u64].0 >= score { continue }
+        if at == cartridge.most_rows() && best[at - 1u64].0 >= score { continue }
         best.push((score, emoji_row(glyph, name, pastes)))
         while at > 0u64 && best[at - 1u64].0 < score {
             best.swap(at, at - 1u64)
             at -= 1u64
         }
-        best.truncate(max_result_rows())
+        best.truncate(cartridge.most_rows())
     }
-    let out = Vec.new<CartridgeRow>()
+    let out = Vec.new<cartridge.Row>()
     for b in best { out.push(b.1.clone()) }
     out
 }
 
-pub fn emoji_cartridge(mut deck: Deck) {
-    if !cartridge_is_on(mut deck, "emoji", "Emoji", "Type emoji and a word, or :word") { return }
-    if emoji_words_of(deck.query) is .Some(words) {
-        let news = cartridge_news(deck, "emoji")
-        deck.first = emoji_rows(news, words)
-        if deck.first.is_empty() && !news.is_empty() { deck.first.push(emoji_note("No emoji for “${words}”", "Try another word")) }
+pub fn card() -> cartridge.Card {
+    cartridge.Card { name: "Emoji", about: "Type emoji and a word, or :word" }
+}
+
+pub fn answer(question: cartridge.Question) -> cartridge.Answer {
+    let answer = cartridge.nothing()
+    if emoji_words_of(question.query) is .Some(words) {
+        let news = question.news.clone()
+        answer.first = emoji_rows(news, words)
+        if answer.first.is_empty() && !news.is_empty() { answer.first.push(emoji_note("No emoji for “${words}”", "Try another word")) }
     } else {
-        let q = lower_ascii_str(deck.query.trim())
-        if q.len() >= 3u64 && "emoji".starts_with(q) { deck.last.push(emoji_note("Emoji", "Find one by a word")) }
+        let q = cartridge.lower(question.query.trim())
+        if q.len() >= 3u64 && "emoji".starts_with(q) { answer.last.push(emoji_note("Emoji", "Find one by a word")) }
     }
+    answer
 }

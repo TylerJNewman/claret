@@ -138,7 +138,7 @@ cmd	Sleep Display	shell	pmset displaysleepnow
 
 ## Cartridges
 
-Cartridges are extras you can add. They are all off until you turn them on: type `cartridges`, press `Return`, and pick from the list.
+Cartridges are extras you can add. They are all off until you turn them on: type `cartridges`, press `Return`, and pick from the list. To make your own, see [Make a cartridge](docs/cartridges.md).
 
 - **Calculator**: type `18% tip on 62.50`, `20% off 80`, `5 km in miles` or `sqrt 2`. Press `Return` to copy the answer.
 - **Ask and Search**: type `ask`, then a question. Claret passes it to the Codex or Claude Code command on your Mac and shows the answer. It uses your own Codex or Claude Code sign-in, and only offers a command you have installed. Neither can run commands or read your files. `Ask Claude` comes after Codex and Google, so a question goes to Claude only when you pick it. `google` and `github` search those sites. Your question goes to the service you pick.

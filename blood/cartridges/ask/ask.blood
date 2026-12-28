@@ -1,10 +1,4 @@
-namespace claret
-
-priv fn after_word(text: str, word: str) -> str {
-    let n = word.len()
-    if text.len() <= n || lower_ascii_str(text[0u64..n]) != word || text.byte(n) != 32u8 { return "" }
-    text[n..text.len()].trim().clone()
-}
+namespace cartridge.ask
 
 priv fn web_escape(text: str) -> str {
     let out = std.bytes.Bytes.with_capacity(text.len() + 16u64)
@@ -26,44 +20,49 @@ priv fn web_hex(n: u8) -> u8 {
     if n < 10u8 { 48u8 + n } else { 55u8 + n }
 }
 
-priv fn google_row(words: str) -> CartridgeRow {
-    CartridgeRow { name: "Search Google", detail: words.clone(), icon: "magnifyingglass", keys: "Return to search the web", target: "open:https://www.google.com/search?q=${web_escape(words)}" }
+priv fn google_row(words: str) -> cartridge.Row {
+    cartridge.Row { name: "Search Google", detail: words.clone(), icon: "magnifyingglass", keys: "Return to search the web", does: .Open("https://www.google.com/search?q=${web_escape(words)}") }
 }
 
-priv fn github_row(words: str) -> CartridgeRow {
-    CartridgeRow { name: "Search GitHub", detail: words.clone(), icon: "chevron.left.forwardslash.chevron.right", keys: "Return to search GitHub", target: "open:https://github.com/search?q=${web_escape(words)}" }
+priv fn github_row(words: str) -> cartridge.Row {
+    cartridge.Row { name: "Search GitHub", detail: words.clone(), icon: "chevron.left.forwardslash.chevron.right", keys: "Return to search GitHub", does: .Open("https://github.com/search?q=${web_escape(words)}") }
 }
 
-priv fn ask_rows(news: str, question: str) -> Vec<CartridgeRow> {
-    let out = Vec.new<CartridgeRow>()
+priv fn ask_rows(news: str, question: str) -> Vec<cartridge.Row> {
+    let out = Vec.new<cartridge.Row>()
     add_ask_rows(news, question, false, mut out)
     out.push(google_row(question))
     add_ask_rows(news, question, true, mut out)
     out
 }
 
-priv fn add_ask_rows(news: str, question: str, claude: bool, mut out: Vec<CartridgeRow>) {
+priv fn add_ask_rows(news: str, question: str, claude: bool, mut out: Vec<cartridge.Row>) {
     for line in news.lines() {
         let tool = line.split("\t")
         if tool.len() == 2u64 && (tool[0] == "claude") == claude {
-            out.push(CartridgeRow { name: "Ask ${tool[1]}", detail: question.clone(), icon: "sparkles", keys: "Return to ask", target: "page:ask:${tool[0]} ${question}" })
+            out.push(cartridge.Row { name: "Ask ${tool[1]}", detail: question.clone(), icon: "sparkles", keys: "Return to ask", does: .Page("${tool[0]} ${question}") })
         }
     }
 }
 
-pub fn ask_cartridge(mut deck: Deck) {
-    if !cartridge_is_on(mut deck, "ask", "Ask and Search", "Type ask, google or github") { return }
-    let text = deck.query.trim().clone()
-    let question = after_word(text, "ask")
-    let web = after_word(text, "google")
-    let code = after_word(text, "github")
-    if !question.is_empty() {
-        deck.first = ask_rows(cartridge_news(deck, "ask"), question)
+pub fn card() -> cartridge.Card {
+    cartridge.Card { name: "Ask and Search", about: "Type ask, google or github" }
+}
+
+pub fn answer(question: cartridge.Question) -> cartridge.Answer {
+    let answer = cartridge.nothing()
+    let text = question.query.trim().clone()
+    let asked = cartridge.words_after(text, "ask")
+    let web = cartridge.words_after(text, "google")
+    let code = cartridge.words_after(text, "github")
+    if !asked.is_empty() {
+        answer.first = ask_rows(question.news, asked)
     } else if !web.is_empty() {
-        deck.first.push(google_row(web))
+        answer.first.push(google_row(web))
     } else if !code.is_empty() {
-        deck.first.push(github_row(code))
+        answer.first.push(github_row(code))
     } else if text.ends_with("?") && text.contains(" ") {
-        deck.last = ask_rows(cartridge_news(deck, "ask"), text)
+        answer.last = ask_rows(question.news, text)
     }
+    answer
 }

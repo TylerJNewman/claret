@@ -1,4 +1,4 @@
-namespace claret
+namespace cartridge.documents
 
 priv struct DocumentsFound {
     words: str,
@@ -28,27 +28,16 @@ priv fn documents_found_of(news: str) -> Option<DocumentsFound> {
 
 priv fn documents_words_of(q: str) -> Option<(bool, str)> {
     for lead in ["inside", "markdown"] {
-        if lower_ascii_str(q) == lead { return .Some((lead == "markdown", "")) }
-        let words = after_lead(q, lead)
+        if cartridge.lower(q) == lead { return .Some((lead == "markdown", "")) }
+        let words = std.text.join(cartridge.words_after(q, lead).split("\t"), " ")
         if !words.is_empty() { return .Some((lead == "markdown", words)) }
     }
     .None
 }
 
-priv fn after_lead(q: str, lead: str) -> str {
-    let n = lead.len()
-    if q.len() <= n || lower_ascii_str(q[0u64..n]) != lead || q.byte(n) != 32u8 { return "" }
-    std.text.join(q[n..q.len()].trim().split("\t"), " ")
-}
-
-priv fn document_name(path: str) -> str {
-    let parts = path.split("/")
-    parts[parts.len() - 1u64].clone()
-}
-
-priv fn documents_note(name: str, detail: str, copying: bool) -> CartridgeRow {
+priv fn documents_note(name: str, detail: str, copying: bool) -> cartridge.Row {
     let lead = if copying { "markdown" } else { "inside" }
-    CartridgeRow { name: name.clone(), detail: detail.clone(), icon: "doc.text.magnifyingglass", keys: "Type words after ${lead}", target: "query:${lead} " }
+    cartridge.Row { name: name.clone(), detail: detail.clone(), icon: "doc.text.magnifyingglass", keys: "Type words after ${lead}", does: .Type("${lead} ") }
 }
 
 priv fn documents_progress(f: DocumentsFound) -> str {
@@ -58,26 +47,26 @@ priv fn documents_progress(f: DocumentsFound) -> str {
     std.text.join(parts, "  ·  ")
 }
 
-priv fn document_row(hit: (str, str), copying: bool) -> CartridgeRow {
-    CartridgeRow {
-        name: document_name(hit.0),
+priv fn document_row(hit: (str, str), copying: bool) -> cartridge.Row {
+    cartridge.Row {
+        name: cartridge.last_part(hit.0),
         detail: hit.1.clone(),
         icon: if copying { hit.0.clone() } else { "" },
         keys: if copying { "Return to copy as Markdown" } else { "" },
-        target: if copying { "run:documents:copy ${hit.0}" } else { hit.0.clone() },
+        does: if copying { .Run("copy ${hit.0}") } else { .File(hit.0.clone()) },
     }
 }
 
-priv fn documents_rows(news: str, words: str, copying: bool) -> Vec<CartridgeRow> {
+priv fn documents_rows(news: str, words: str, copying: bool) -> Vec<cartridge.Row> {
     if news == "no" {
-        return [CartridgeRow { name: "Install anydoc to search inside documents", detail: "brew install TylerJNewman/claret/anydoc", icon: "arrow.down.circle", keys: "Return to copy the command for Terminal", target: "copy:brew tap TylerJNewman/claret https://github.com/TylerJNewman/claret && brew update && brew install TylerJNewman/claret/anydoc" }]
+        return [cartridge.Row { name: "Install anydoc to search inside documents", detail: "brew install TylerJNewman/claret/anydoc", icon: "arrow.down.circle", keys: "Return to copy the command for Terminal", does: .Copy("brew tap TylerJNewman/claret https://github.com/TylerJNewman/claret && brew update && brew install TylerJNewman/claret/anydoc") }]
     }
     let title = if copying { "Copy a Document as Markdown" } else { "Search Inside Documents" }
     if documents_found_of(news) is .Some(f) {
         if words.is_empty() { return [documents_note(title, documents_progress(f), copying)] }
         let near = !f.words.is_empty() && (words.starts_with(f.words) || f.words.starts_with(words))
         if near && !f.hits.is_empty() {
-            let out = Vec.new<CartridgeRow>()
+            let out = Vec.new<cartridge.Row>()
             for hit in f.hits { out.push(document_row(hit, copying)) }
             return out
         }
@@ -86,10 +75,15 @@ priv fn documents_rows(news: str, words: str, copying: bool) -> Vec<CartridgeRow
     [documents_note(if words.is_empty() { title } else { "Searching…" }, "", copying)]
 }
 
-pub fn documents_cartridge(mut deck: Deck) {
-    if !cartridge_is_on(mut deck, "documents", "Search Inside Documents", "Type inside or markdown") { return }
-    if documents_words_of(deck.query.trim()) is .Some(asked) {
-        ask_cartridge_for(mut deck, "documents", "find ${asked.1}")
-        deck.first = documents_rows(cartridge_news(deck, "documents"), asked.1, asked.0)
+pub fn card() -> cartridge.Card {
+    cartridge.Card { name: "Search Inside Documents", about: "Type inside or markdown" }
+}
+
+pub fn answer(question: cartridge.Question) -> cartridge.Answer {
+    let answer = cartridge.nothing()
+    if documents_words_of(question.query.trim()) is .Some(asked) {
+        answer.ask = "find ${asked.1}"
+        answer.first = documents_rows(question.news, asked.1, asked.0)
     }
+    answer
 }

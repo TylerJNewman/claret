@@ -1,0 +1,22 @@
+namespace cartridge.count
+
+pub fn card() -> cartridge.Card {
+    cartridge.Card { name: "Count Words", about: "Type count and some words" }
+}
+
+priv fn amount(n: u64, thing: str) -> str {
+    "${n} ${thing}${if n == 1u64 { "" } else { "s" }}"
+}
+
+pub fn answer(question: cartridge.Question) -> cartridge.Answer {
+    let answer = cartridge.nothing()
+    let text = cartridge.words_after(question.query.trim(), "count")
+    if text.is_empty() { return answer }
+    let words: u64 = 0u64
+    for word in text.split(" ") {
+        if !word.is_empty() { words += 1u64 }
+    }
+    let total = amount(words, "word")
+    answer.first.push(cartridge.Row { name: total.clone(), detail: text.clone(), icon: "textformat.123", keys: "Return to copy the count", does: .Copy(total.clone()) })
+    answer
+}

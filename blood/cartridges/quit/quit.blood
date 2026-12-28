@@ -1,4 +1,4 @@
-namespace claret
+namespace cartridge.quit
 
 priv struct OpenApp {
     pid: str,
@@ -30,7 +30,7 @@ priv fn quit_words_of(q: str) -> Option<(bool, str)> {
 }
 
 priv fn name_matches(name: str, q: str) -> bool {
-    let n = lower_ascii_str(name)
+    let n = cartridge.lower(name)
     q.is_empty() || n.starts_with(q) || n.contains(" ${q}")
 }
 
@@ -42,37 +42,40 @@ priv fn quit_detail(app: OpenApp, force: bool) -> str {
     std.text.join(parts, "  ·  ")
 }
 
-priv fn quit_row(app: OpenApp, force: bool) -> CartridgeRow {
-    CartridgeRow {
+priv fn quit_row(app: OpenApp, force: bool) -> cartridge.Row {
+    cartridge.Row {
         name: "${if force { "Force Quit" } else { "Quit" }} ${app.name}",
         detail: quit_detail(app, force),
         icon: app.path.clone(),
         keys: if force { "Return to force quit. Unsaved work is lost" } else { "Return to quit" },
-        target: "run:quit:${if force { "force" } else { "quit" }} ${app.pid} ${app.path}",
+        does: .Run("${if force { "force" } else { "quit" }} ${app.pid} ${app.path}"),
     }
 }
 
-pub fn quit_cartridge(mut deck: Deck) {
-    if !cartridge_is_on(mut deck, "quit", "Quit a Stuck App", "Type quit") {
-        return
-    }
-    let q = lower_ascii_str(deck.query.trim())
-    let apps = open_apps_of(cartridge_news(deck, "quit"))
+pub fn card() -> cartridge.Card {
+    cartridge.Card { name: "Quit a Stuck App", about: "Type quit" }
+}
+
+pub fn answer(question: cartridge.Question) -> cartridge.Answer {
+    let answer = cartridge.nothing()
+    let q = cartridge.lower(question.query.trim())
+    let apps = open_apps_of(question.news)
     if quit_words_of(q) is .Some(asked) {
         for turn in 0..3 {
             for app in apps {
                 let place = if app.stayed { 0 } else if app.background { 2 } else { 1 }
                 if place == turn && (turn < 2 || !asked.1.is_empty()) && name_matches(app.name, asked.1) {
-                    deck.first.push(quit_row(app, asked.0))
-                    if app.stayed && !asked.0 { deck.first.push(quit_row(app, true)) }
+                    answer.first.push(quit_row(app, asked.0))
+                    if app.stayed && !asked.0 { answer.first.push(quit_row(app, true)) }
                 }
             }
         }
     } else if q.is_empty() || q.len() >= 3u64 {
         for app in apps {
             if app.stayed && name_matches(app.name, q) {
-                deck.last.push(quit_row(app, true))
+                answer.last.push(quit_row(app, true))
             }
         }
     }
+    answer
 }

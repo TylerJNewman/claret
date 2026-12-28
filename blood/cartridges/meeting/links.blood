@@ -1,4 +1,4 @@
-namespace claret
+namespace cartridge.meeting
 
 pub struct MeetingLink { service: str, url: str }
 
@@ -48,7 +48,7 @@ priv fn web_links(text: str) -> Vec<str> {
 }
 
 priv fn service_of(url: str) -> str {
-    let low = lower_ascii_str(url)
+    let low = cartridge.lower(url)
     let slash = low.find_from("/", 8u64) ?? low.len()
     let host = low[8u64..slash]
     let path = low[slash..low.len()]

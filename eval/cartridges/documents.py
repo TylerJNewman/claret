@@ -101,8 +101,8 @@ def main():
             began = time.time()
             c.fresh()
             c.do("type", text="cartridges")
-            c.key("return")
-            for _ in range(4):
+            listed = c.key("return")["rows"]
+            for _ in range([r["name"] for r in listed].index("Search Inside Documents")):
                 c.key("down")
             c.key("return")
             s = wait_for(c, "inside", lambda s: any(f"{count} documents" in t for t in s["text"]), 180)

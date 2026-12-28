@@ -1,4 +1,4 @@
-#import "mac/bc_cartridge.h"
+#import "mac/bc_internal.h"
 
 BOOL bc_can_paste(void) {
     if (!AXIsProcessTrusted()) {
