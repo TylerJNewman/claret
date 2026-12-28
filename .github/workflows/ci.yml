@@ -96,6 +96,9 @@ jobs:
           bash eval/cartridges/clips_check.sh
           python3 eval/cartridges/finds.py
 
+      - name: Check saving failed searches
+        run: python3 eval/failed_searches_check.py
+
       - name: Check that a signed update is still the same app
         run: bash eval/signing_check.sh
 

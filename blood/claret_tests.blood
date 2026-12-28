@@ -1368,6 +1368,52 @@ test "A failed action brings the window back with the reason" {
     assert out[3] is LauncherEffect.PresentPanel
 }
 
+test "failed searches are saved only when asked for, and only when the person gave up on them" {
+    assert !parse_config("").failed_searches
+    assert !parse_config("failed_searches\toff\n").failed_searches
+    assert parse_config("failed_searches\tOn\n").failed_searches
+    let weak = Vec.new<UiRow>()
+    weak.push(UiRow { kind: 2u8, name: "login.html", target: "/h/login.html", id: "file:/h/login.html", score: 300, entry_idx: 0u64, mtime: 0u64 })
+    let sum = Vec.new<UiRow>()
+    sum.push(UiRow { kind: 4u8, name: "42", target: "copy:42", id: "", score: 0, entry_idx: 0u64, mtime: 0u64 })
+    let none = Vec.new<UiRow>()
+    let cfg = default_config()
+    cfg.failed_searches = true
+    let st = make_launcher_state("/h", move cfg, 0u64, 100u64, 1000u64)
+    let show = LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }
+    let gone = LauncherEvent.Hidden { reason: DismissReason.Blur, now_ts: 1002u64 }
+    let _ = step_launcher(mut st, show, none)
+    let typed = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "aws sso login" }, none)
+    assert typed.len() == 1u64
+    let shorter = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "aws sso" }, weak)
+    assert shorter.len() == 1u64
+    let cleared = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "" }, weak)
+    assert cleared[0] is LauncherEffect.SaveFailedSearch { query: "aws sso", top_id: "file:/h/login.html" }
+    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "zzz" }, weak)
+    let left = step_launcher(mut st, gone, none)
+    assert left[0] is LauncherEffect.SaveFailedSearch { query: "zzz", top_id: "nothing" }
+    assert step_launcher(mut st, gone, none).is_empty()
+
+    for quiet in "za,~/Doc,help".split(",") {
+        st.mode = PanelMode.Visible { query: quiet.clone() }
+        assert step_launcher(mut st, gone, weak).is_empty()
+    }
+    st.mode = PanelMode.Visible { query: "6 * 7" }
+    assert step_launcher(mut st, gone, sum).is_empty()
+
+    st.mode = PanelMode.Visible { query: "zzz" }
+    let finder = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, none)
+    assert finder[0] is LauncherEffect.SaveFailedSearch { query: "zzz", top_id: "nothing" }
+    st.mode = PanelMode.Visible { query: "login" }
+    let opened = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1004u64 }, weak)
+    for e in opened { assert !(e is LauncherEffect.SaveFailedSearch { .. }) }
+    assert step_launcher(mut st, LauncherEvent.Hidden { reason: DismissReason.Activated, now_ts: 1004u64 }, weak).is_empty()
+
+    st.cfg.failed_searches = false
+    st.mode = PanelMode.Visible { query: "zzz" }
+    assert step_launcher(mut st, gone, none).is_empty()
+}
+
 priv fn order_event(which: u64) -> LauncherEvent {
     if which == 0u64 { LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 } }
     else if which == 1u64 { LauncherEvent.Hidden { reason: DismissReason.Blur, now_ts: 1001u64 } }

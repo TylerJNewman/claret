@@ -857,6 +857,9 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                         commit_usage_after_action(frec_path, qh_path, mut frec_table, mut boosts, mut index, mut qh, row, norm_q, rec_qh, ats)
                     }
                 }
+                LauncherEffect.SaveFailedSearch { query, top_id } => {
+                    MacUI.record_usage_async("", default_failed_searches_path(home), top_id, normalize_history_query(query), wall_secs())
+                }
                 LauncherEffect.SearchFinder { query } => {
                     let _ = MacUI.search_finder(query)
                 }
