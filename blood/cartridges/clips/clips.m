@@ -121,8 +121,9 @@ static void clips_watch(BOOL ask) {
     queue = queue ?: dispatch_queue_create("claret.clips", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
     g_clips = [NSMutableArray array];
     uint64_t run = ++g_clips_run;
+    NSInteger seen = ask ? -1 : NSPasteboard.generalPasteboard.changeCount;
     dispatch_async(queue, ^{
-        g_clips_seen = ask ? -1 : NSPasteboard.generalPasteboard.changeCount;
+        g_clips_seen = seen;
     });
     g_clips_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
     dispatch_source_set_timer(g_clips_timer, DISPATCH_TIME_NOW, (uint64_t)(CLIPS_EVERY_SECS * NSEC_PER_SEC), NSEC_PER_SEC / 5);
@@ -150,8 +151,11 @@ static int32_t clips_start(NSString *request) {
         return 0;
     }
     if ([request isEqualToString:@"clear"]) {
-        [g_clips removeAllObjects];
-        clips_tell();
+        if (g_clips_timer != nil) {
+            clips_forget();
+            clips_watch(NO);
+            clips_tell();
+        }
         return 0;
     }
     if ([request hasPrefix:@"use "]) {

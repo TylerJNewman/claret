@@ -8,3 +8,7 @@ clang -std=c23 -fobjc-arc -Wall -Wextra -I"$ROOT_DIR/blood" \
   -framework AppKit -framework ApplicationServices -framework Carbon -framework QuartzCore \
   "$ROOT_DIR/eval/cartridges/clips_check.m" -o "$WORK_DIR/clips_check"
 "$WORK_DIR/clips_check"
+clang -std=c23 -fobjc-arc -Wall -Wextra -I"$ROOT_DIR/blood" \
+  -framework AppKit -framework ApplicationServices -framework Carbon -framework QuartzCore \
+  "$ROOT_DIR/eval/cartridges/paste_check.m" -o "$WORK_DIR/paste_check"
+"$WORK_DIR/paste_check"

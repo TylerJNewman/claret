@@ -11,21 +11,21 @@ priv fn emoji_deck(q: str) -> Deck {
 test "emoji finds one by its name, with the well-known one first" {
     let hearts = emoji_deck("emoji heart").first
     assert hearts.len() == 3u64
-    assert hearts[0].target == "run:emoji:use ❤️" && hearts[1].name == "💙  Blue heart"
-    assert emoji_deck("Emoji fire").first[0].name == "🔥  Fire"
+    assert hearts[0].target == "run:emoji:use ❤️" && hearts[1].name == "Blue heart" && hearts[1].icon == "💙" && hearts[1].detail == "Paste"
+    assert emoji_deck("Emoji fire").first[0].name == "Fire"
     assert emoji_deck("emoji japan").first[0].target == "run:emoji:use 🇯🇵"
 }
 
 test "emoji also knows everyday words and chat names" {
-    assert emoji_deck("emoji ship").first[0].name == "🚀  Rocket"
-    assert emoji_deck(":tada:").first[0].name == "🎉  Party popper"
-    assert emoji_deck(":+1").first[0].name == "👍  Thumbs up sign"
-    assert emoji_deck(":broken_heart:").first[0].name == "💔  Broken heart"
+    assert emoji_deck("emoji ship").first[0].name == "Rocket"
+    assert emoji_deck(":tada:").first[0].name == "Party popper"
+    assert emoji_deck(":+1").first[0].name == "Thumbs up sign"
+    assert emoji_deck(":broken_heart:").first[0].name == "Broken heart"
 }
 
 test "emoji alone lists the popular ones in order" {
     let rows = emoji_deck("emoji").first
-    assert rows[0].name == "👍  Thumbs up sign" && rows[1].target == "run:emoji:use ❤️"
+    assert rows[0].name == "Thumbs up sign" && rows[1].target == "run:emoji:use ❤️"
     let row = ui_row_of(rows[0])
     assert row.id.is_empty()
     assert row_action_of(row.kind, row.target) is .Some(ItemAction.RunCartridge { id: "emoji", request: "use 👍" })

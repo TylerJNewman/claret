@@ -45,6 +45,7 @@ extern volatile int g_apps_refresh_flag;
 extern pid_t g_prev_pid;
 extern uint64_t g_launch_gen;
 extern BOOL g_cartridge_answer;
+extern _Atomic BOOL g_page_busy;
 
 extern pthread_mutex_t g_files_mu;
 extern dispatch_group_t g_files_group;
