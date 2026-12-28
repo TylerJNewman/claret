@@ -91,6 +91,11 @@ jobs:
       - name: Check marking up the screen
         run: bash eval/cartridges/mark_check.sh
 
+      - name: Check recording the screen
+        env:
+          RECORD_CHECK_NOTHING_PRIVATE: "1"
+        run: bash eval/cartridges/record_check.sh
+
       - name: Verify headless CLI dynamic linkage
         run: |
           set -euo pipefail
