@@ -31,7 +31,7 @@ static void p_note(NSString *op, const uint8_t *p, size_t n) {
 STUB(open_app) STUB(open_path) STUB(open_url) STUB(run_shell_cmd) STUB(open_text_file)
 STUB(reveal_path) STUB(quicklook_path) STUB(copy_text) STUB(copy_file) STUB(search_finder) STUB(run_window_cmd) STUB(quit_app)
 static int32_t p_cartridge_start(const uint8_t *i, size_t il, const uint8_t *r, size_t rl) {
-    if (rl > 0) p_note(@"cartridge", r, rl);
+    if (rl > 0 && !(il == 1 && i[0] == '+')) p_note(@"cartridge", r, rl);
     return bc_ui_cartridge_start(i, il, r, rl);
 }
 static int32_t p_open_with(const uint8_t *p, size_t l, const uint8_t *a, size_t al) { p_note(@"open_with", p, l); p_note(@"with_app", a, al); return 0; }

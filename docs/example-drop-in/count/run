@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+import json
+import sys
+
+
+def rows_for(query):
+    first, _, text = query.strip().partition(" ")
+    words = len(text.split())
+    if first.lower() != "count" or words == 0:
+        return []
+    total = f"{words} word" if words == 1 else f"{words} words"
+    return [{"name": total, "detail": text, "icon": "textformat.123", "copy": total}]
+
+
+for line in sys.stdin:
+    event = json.loads(line)
+    if event["event"] == "typed":
+        print(json.dumps({"query": event["query"], "rows": rows_for(event["query"])}), flush=True)

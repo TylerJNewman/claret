@@ -99,6 +99,7 @@ pub enum LauncherEffect {
     ClearRecentIndex,
     StartAppsCheck,
     SearchFinder { query: str },
+    SaveFailedSearch { query: str, top_id: str },
     ExecuteAction { action: ItemAction, row: UiRow, query: str, now_ts: u64 },
     ExecuteSecondary { op: SecondaryOp, row: UiRow, query: str, now_ts: u64 },
     OpenUserConfig,
@@ -748,6 +749,7 @@ priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out:
             ItemAction.ChooseCartridges => {
                 state.mode = PanelMode.PickingCartridges
                 state.scroll = 0u64
+                out.push(LauncherEffect.ToggleCartridge { id: "+" })
                 out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
                 out.push(LauncherEffect.RenderDeck)
             }
@@ -805,6 +807,21 @@ priv fn run_secondary(mut state: LauncherState, op: SecondaryOp, row: UiRow, now
     }
 }
 
+priv fn note_failed_search(state: LauncherState, ev: LauncherEvent, rows: Vec<UiRow>, mut out: Vec<LauncherEffect>) {
+    let gave_up = match ev {
+        LauncherEvent.QueryChanged { raw } => raw.len() <= 1u64,
+        LauncherEvent.Hidden { .. } => true,
+        LauncherEvent.ActivateRow { .. } => rows.is_empty(),
+        _ => false,
+    }
+    if gave_up && state.cfg.failed_searches && state.mode is PanelMode.Visible { query } {
+        let answered = !rows.is_empty() && rows[0].id.is_empty()
+        if query.len() >= min_inline_file_query() && !is_path_query(query) && !is_help_query(query) && !answered {
+            out.push(LauncherEffect.SaveFailedSearch { query: query.clone(), top_id: if rows.is_empty() { "nothing" } else { rows[0].id.clone() } })
+        }
+    }
+}
+
 priv fn needs_open_panel(ev: LauncherEvent) -> bool {
     match ev {
         LauncherEvent.QueryChanged { .. } => true,
@@ -816,6 +833,7 @@ priv fn needs_open_panel(ev: LauncherEvent) -> bool {
 
 pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRow>) -> Vec<LauncherEffect> {
     let out = Vec.with_capacity<LauncherEffect>(8u64)
+    note_failed_search(state, ev, rows, mut out)
     let had_page = state.mode is PanelMode.Page { .. }
     if state.mode is PanelMode.Hidden { .. } && needs_open_panel(ev) {
         return move out
@@ -993,6 +1011,8 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                 }
             } else if state.mode is PanelMode.Visible { query } {
                 out.push(LauncherEffect.RenderQuery { query: query.clone() })
+            } else if state.mode is PanelMode.PickingCartridges {
+                out.push(LauncherEffect.RenderDeck)
             } else if state.mode is PanelMode.Actions { row, .. } {
                 out.push(LauncherEffect.RenderActions { row: clone_ui_row(row) })
             } else if state.mode is PanelMode.PickingFor { id, file, typed, asks: false, .. } {

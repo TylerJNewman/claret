@@ -40,19 +40,6 @@ static BOOL bc_same_window(NSArray *before, NSArray *after) {
     return known;
 }
 
-static void bc_say_copied(void) {
-    bc_card_t card = bc_card(400.0, 40.0);
-    card.label.stringValue = @"Copied, but not pasted. Press ⌘V to paste it";
-    card.label.alignment = NSTextAlignmentCenter;
-    card.label.frame = NSMakeRect(12.0, 11.0, 376.0, 18.0);
-    NSPanel *window = card.window;
-    [window orderFrontRegardless];
-    bc_announce(window, card.label.stringValue);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        [window orderOut:nil];
-    });
-}
-
 int32_t bc_paste_text(NSString *text) {
     NSPasteboard *pb = [NSPasteboard generalPasteboard];
     [pb clearContents];
@@ -70,7 +57,7 @@ int32_t bc_paste_text(NSString *text) {
             return;
         }
         if (NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != target || !bc_same_window(windows, bc_front_windows(target))) {
-            bc_say_copied();
+            bc_say(@"Copied, but not pasted. Press ⌘V to paste it");
             return;
         }
         for (int down = 1; down >= 0; down--) {

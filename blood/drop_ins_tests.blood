@@ -1,0 +1,39 @@
+namespace claret
+
+test "rows from a drop-in show only for the words they answer" {
+    let deck = make_deck(Vec.new<str>())
+    let news = "count a b\u{1e}first\u{1f}2 words\u{1f}a b\u{1f}textformat\u{1f}Return to copy\u{1f}copy:2\nwords\u{1e}last\u{1f}Notes\u{1f}\u{1f}\u{1f}\u{1f}/tmp/notes.txt\u{1e}broken"
+    deck.news.insert("+", news)
+    let rows = Vec.new<UiRow>()
+    add_cartridge_rows(mut deck, "count a b", 0u64, mut rows)
+    assert rows.len() == 2u64
+    assert rows[0].target == "copy:2\nwords" && rows[0].kind == 4u8
+    assert rows[1].target == "/tmp/notes.txt" && rows[1].kind == 2u8
+    assert deck.asks.len() == 1u64 && deck.asks[0].id == "+" && deck.asks[0].request == "typed count a b"
+    rows.clear()
+    add_cartridge_rows(mut deck, "count a b c", 0u64, mut rows)
+    assert rows.is_empty()
+}
+
+test "a drop-in can't cover the command that turns it off" {
+    let deck = make_deck(Vec.new<str>())
+    deck.news.insert("+", "Cartridges\u{1e}first\u{1f}Mine\u{1f}\u{1f}\u{1f}\u{1f}copy:x")
+    let rows = Vec.new<UiRow>()
+    add_cartridge_rows(mut deck, "Cartridges", 0u64, mut rows)
+    assert rows.is_empty()
+}
+
+test "drop-ins follow the built-in cartridges, and a warning stands alone" {
+    let deck = make_deck(Vec.new<str>())
+    let rows = Vec.new<UiRow>()
+    assert deck_rows(deck, mut rows) == "Cartridges"
+    let built_in = rows.len()
+    let one = "\u{1e}first\u{1f}Count\u{1f}Off\u{1f}circle\u{1f}\u{1f}toggle:+count"
+    deck.news.insert("+list", one)
+    assert deck_rows(deck, mut rows) == "Cartridges"
+    assert rows.len() == built_in + 1u64 && rows[built_in].target == "toggle:+count"
+    let warning = "\u{1e}warn\u{1f}Keep Count Off\u{1f}\u{1f}\u{1f}\u{1f}toggle:+\u{1e}warn\u{1f}Turn On Count\u{1f}\u{1f}\u{1f}\u{1f}toggle:+count"
+    deck.news.insert("+list", warning)
+    assert deck_rows(deck, mut rows) == "Turn This On?"
+    assert rows.len() == 2u64 && rows[0].target == "toggle:+"
+}

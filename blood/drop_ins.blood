@@ -1,0 +1,12 @@
+namespace claret
+
+pub fn drop_in_rows(news: str, place: str, mut rows: Vec<UiRow>) -> bool {
+    let before = rows.len()
+    for line in news.split("\u{1e}") {
+        let p = line.split("\u{1f}")
+        if p.len() == 6u64 && p[0] == place {
+            rows.push(UiRow { kind: if p[5].starts_with("/") { 2u8 } else { 4u8 }, name: p[1].clone(), target: p[5].clone(), id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: p[2].clone(), icon: p[3].clone(), keys: p[4].clone() })
+        }
+    }
+    rows.len() > before
+}

@@ -272,6 +272,13 @@ pub fn default_query_history_path(home: str) -> str {
     std.path.join(home, ".local/state/claret/query_history.tsv")
 }
 
+pub fn default_failed_searches_path(home: str) -> str {
+    if home.is_empty() {
+        return ""
+    }
+    std.path.join(home, ".local/state/claret/failed_searches.tsv")
+}
+
 pub fn normalize_history_query(raw: str) -> str {
     let rb: [u8] = raw
     if rb.len == 0u64 {

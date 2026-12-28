@@ -409,11 +409,11 @@ priv fn render_looks(current: str, scroll: u64, mut rows: Vec<UiRow>) needs { Ma
 }
 
 priv fn render_deck(deck: Deck, scroll: u64, mut rows: Vec<UiRow>) needs { MacUI } {
-    deck_rows(deck, mut rows)
+    let title = deck_rows(deck, mut rows)
     let total = rows.len()
     let first = scroll_start(scroll, total)
     keep_rows_from(first, mut rows)
-    MacUI.set_title("Cartridges")
+    MacUI.set_title(title)
     MacUI.set_note(if total > rows.len() { "${first + 1u64}–${first + rows.len()} of ${total}" } else { "" }, first.to_u32(), total.to_u32())
     push_ui_rows(rows, Vec.new<str>(), false, mode_flag_actions())
 }
@@ -429,12 +429,12 @@ priv fn start_cartridges(mut deck: Deck, mut buf: Vec<u8>) needs { MacUI } {
 }
 
 priv fn read_cartridges(mut deck: Deck, mut buf: Vec<u8>) needs { MacUI } {
-    let i: u64 = 0u64
-    while i < deck.on.len() {
-        let id = deck.on[i].clone()
+    let ids = deck.on.clone()
+    ids.push("+")
+    ids.push("+list")
+    for id in ids {
         let got = MacUI.cartridge_copy(id, mut buf.view_of_mut())
-        deck.news.insert(id, std.text.from_utf8_lossy(buf.view_of()[0u64..got]))
-        i += 1u64
+        deck.news.insert(id.clone(), std.text.from_utf8_lossy(buf.view_of()[0u64..got]))
     }
 }
 
@@ -705,6 +705,13 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     render_deck(deck, state.scroll, mut rows)
                 }
                 LauncherEffect.ToggleCartridge { id } => {
+                    if id.starts_with("+") {
+                        let _ = MacUI.cartridge_start(id, "toggle")
+                        MacUI.set_query("", 0u32)
+                        read_cartridges(mut deck, mut apps_buf)
+                        ei += 1u64
+                        continue
+                    }
                     let on = toggled_cartridges(state.cfg.cartridges, id)
                     if save_config_line(config_path, "cartridges", cartridge_list_value(on)) {
                         state.last_cfg_stamp = MacUI.config_stamp(config_path)
@@ -757,6 +764,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 }
                 LauncherEffect.PresentPanel => {
                     MacUI.present_panel()
+                    let _ = MacUI.cartridge_start("+", "")
                 }
                 LauncherEffect.HidePanel => {
                     MacUI.hide()
@@ -864,6 +872,9 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                         let rec_qh = should_record_usage_for_action(norm_q, action)
                         commit_usage_after_action(frec_path, qh_path, mut frec_table, mut boosts, mut index, mut qh, row, norm_q, rec_qh, ats)
                     }
+                }
+                LauncherEffect.SaveFailedSearch { query, top_id } => {
+                    MacUI.record_usage_async("", default_failed_searches_path(home), top_id, normalize_history_query(query), wall_secs())
                 }
                 LauncherEffect.SearchFinder { query } => {
                     let _ = MacUI.search_finder(query)

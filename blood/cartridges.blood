@@ -143,9 +143,7 @@ pub fn place_words(home: str, path: str) -> str {
 }
 
 pub fn add_cartridge_rows(mut deck: Deck, query: str, now: u64, mut rows: Vec<UiRow>) {
-    if deck.on.is_empty() {
-        return
-    }
+    remember_ask(mut deck, "+", "typed ${query}")
     let first = Vec.new<UiRow>()
     let last = Vec.new<UiRow>()
     let question = cartridge.typed(query, "")
@@ -155,6 +153,13 @@ pub fn add_cartridge_rows(mut deck: Deck, query: str, now: u64, mut rows: Vec<Ui
         let answer = answer_of(mut deck, id, mut question)
         add_ui_rows(id, answer.first, mut first)
         add_ui_rows(id, answer.last, mut last)
+    }
+    let dropped = deck.news.lookup("+") ?? ""
+    let q = lower_ascii_str(query.trim())
+    let managing = q.len() >= 3u64 && "cartridges".starts_with(q)
+    if !managing && dropped.starts_with("${query}\u{1e}") {
+        drop_in_rows(dropped, "first", mut first)
+        drop_in_rows(dropped, "last", mut last)
     }
     if !first.is_empty() || !last.is_empty() {
         place_cartridge_rows(first, last, mut rows)
@@ -174,8 +179,10 @@ pub fn place_cartridge_rows(first: Vec<UiRow>, last: Vec<UiRow>, mut rows: Vec<U
     rows = move all
 }
 
-pub fn deck_rows(deck: Deck, mut rows: Vec<UiRow>) {
+pub fn deck_rows(deck: Deck, mut rows: Vec<UiRow>) -> str {
     rows.clear()
+    let listed = deck.news.lookup("+list") ?? ""
+    if drop_in_rows(listed, "warn", mut rows) { return "Turn This On?" }
     let i: u64 = 0u64
     while i < deck.cards.len() {
         let c = deck.cards[i]
@@ -194,6 +201,8 @@ pub fn deck_rows(deck: Deck, mut rows: Vec<UiRow>) {
         })
         i += 1u64
     }
+    drop_in_rows(listed, "first", mut rows)
+    "Cartridges"
 }
 
 pub fn toggled_cartridges(on: Vec<str>, id: str) -> Vec<str> {

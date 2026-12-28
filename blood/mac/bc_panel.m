@@ -2289,6 +2289,26 @@ bc_card_t bc_card(CGFloat width, CGFloat height) {
     };
 }
 
+BOOL bc_panel_open(void) {
+    return g_panel.isVisible;
+}
+
+void bc_say(NSString *words) {
+    bc_card_t card = bc_card(480.0, 40.0);
+    card.label.stringValue = words;
+    card.label.alignment = NSTextAlignmentCenter;
+    card.label.frame = NSMakeRect(12.0, 11.0, 456.0, 18.0);
+    NSPanel *window = card.window;
+    if (g_panel.isVisible) {
+        [window setFrameOrigin:NSMakePoint(NSMinX(window.frame), NSMaxY(g_panel.frame) + 8.0)];
+    }
+    [window orderFrontRegardless];
+    bc_announce(window, words);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        [window orderOut:nil];
+    });
+}
+
 static void bc_build_panel(void) {
     bc_ensure_theme();
     CGFloat initH = BC_HEADER_H + BC_FOOTER_H + BC_LIST_PAD * 2 + BC_ROW_H * BC_MAX_RESULTS;
@@ -3028,6 +3048,7 @@ void bc_ui_shutdown(void) {
     bc_stop_outside_click_watch();
     bc_actions_shutdown();
     bc_apps_shutdown();
+    bc_dropins_shutdown();
     if (g_hotkey_ref != NULL) {
         UnregisterEventHotKey(g_hotkey_ref);
         g_hotkey_ref = NULL;
