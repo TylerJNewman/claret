@@ -679,19 +679,27 @@ priv fn acted_row_of(mode: PanelMode) -> Option<UiRow> {
     }
 }
 
+priv fn show_query(q: str, select_all: bool, mut out: Vec<LauncherEffect>) {
+    out.push(LauncherEffect.SyncQuery { query: q.clone(), select_all: select_all })
+}
+
+priv fn render_query(q: str, mut out: Vec<LauncherEffect>) {
+    out.push(LauncherEffect.RenderQuery { query: q.clone() })
+}
+
 priv fn go_to_query(mut state: LauncherState, q: str, select_all: bool, mut out: Vec<LauncherEffect>) {
     state.mode = PanelMode.Visible { query: q.clone() }
     state.scroll = 0u64
-    out.push(LauncherEffect.SyncQuery { query: q.clone(), select_all: select_all })
-    out.push(LauncherEffect.RenderQuery { query: q.clone() })
+    show_query(q, select_all, mut out)
+    render_query(q, mut out)
 }
 
 priv fn close_with(mut state: LauncherState, move eff: LauncherEffect, mut out: Vec<LauncherEffect>) {
     state.mode = PanelMode.Hidden { resume_query: "", dismissed_at: 0u64 }
     out.push(LauncherEffect.HidePanel)
     out.push(move eff)
-    out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
-    out.push(LauncherEffect.RenderQuery { query: "" })
+    show_query("", false, mut out)
+    render_query("", mut out)
 }
 
 priv fn secondary_op_of(target: str) -> Option<SecondaryOp> {
@@ -759,31 +767,31 @@ priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out:
             ItemAction.SetQuery { query } => go_to_query(mut state, query, query == "help", mut out),
             ItemAction.ChangeHotkey => {
                 state.mode = PanelMode.PickingHotkey
-                out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
+                show_query("", false, mut out)
                 out.push(LauncherEffect.AskHotkey { message: "Hold ⌘, ⌥ or ⌃ and press a key. Esc keeps the one you have." })
             }
             ItemAction.ChangeLook => {
                 state.mode = PanelMode.PickingLook
                 state.scroll = 0u64
-                out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
+                show_query("", false, mut out)
                 out.push(LauncherEffect.RenderLooks)
             }
             ItemAction.ChooseCartridges => {
                 state.mode = PanelMode.PickingCartridges
                 state.scroll = 0u64
                 out.push(LauncherEffect.ToggleCartridge { id: "+" })
-                out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
+                show_query("", false, mut out)
                 out.push(LauncherEffect.RenderDeck)
             }
             ItemAction.OpenPage { id, request } => {
                 state.mode = PanelMode.Page { query: cur_q, text: "" }
-                out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
+                show_query("", false, mut out)
                 out.push(LauncherEffect.StartPage { id: id.clone(), request: request.clone(), title: row.name.clone() })
                 out.push(LauncherEffect.ShowPage { text: "" })
             }
             ItemAction.PickFor { id, file, asks } => {
                 state.mode = PanelMode.PickingFor { query: cur_q, id: id.clone(), file: file.clone(), typed: "", asks: asks }
-                out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
+                show_query("", false, mut out)
                 out.push(LauncherEffect.RenderPick { id: id.clone(), file: file.clone(), query: "" })
             }
             ItemAction.ReloadConfig => {
@@ -793,8 +801,8 @@ priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out:
                 out.push(LauncherEffect.HidePanel)
                 out.push(LauncherEffect.ReloadConfig { force_walk: true })
                 out.push(LauncherEffect.ReloadUsageAndIndex { now_ts: now_ts })
-                out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
-                out.push(LauncherEffect.RenderQuery { query: "" })
+                show_query("", false, mut out)
+                render_query("", mut out)
             }
             _ => {
                 close_with(mut state, LauncherEffect.ExecuteAction { action: act, row: clone_ui_row(row), query: cur_q, now_ts: now_ts }, mut out)
@@ -882,8 +890,8 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             }
             state.mode = PanelMode.Visible { query: active_q.clone() }
             state.scroll = 0u64
-            out.push(LauncherEffect.SyncQuery { query: active_q.clone(), select_all: resumed })
-            out.push(LauncherEffect.RenderQuery { query: active_q.clone() })
+            show_query(active_q, resumed, mut out)
+            render_query(active_q, mut out)
             out.push(LauncherEffect.PresentPanel)
             if !state.cfg.cartridges.is_empty() {
                 out.push(LauncherEffect.StartCartridges)
@@ -892,7 +900,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             if cfg_stamp != state.last_cfg_stamp {
                 state.last_cfg_stamp = cfg_stamp
                 out.push(LauncherEffect.ReloadConfig { force_walk: false })
-                out.push(LauncherEffect.RenderQuery { query: active_q })
+                render_query(active_q, mut out)
             }
             if !state.home.is_empty() {
                 if state.cfg.default_folders {
@@ -924,8 +932,8 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                 state.mode = PanelMode.Hidden { resume_query: active_query_of(state.mode), dismissed_at: now_ts }
             } else {
                 state.mode = PanelMode.Hidden { resume_query: "", dismissed_at: 0u64 }
-                out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
-                out.push(LauncherEffect.RenderQuery { query: "" })
+                show_query("", false, mut out)
+                render_query("", mut out)
             }
         }
         LauncherEvent.QueryChanged { raw } => {
@@ -937,7 +945,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             } else {
                 state.mode = PanelMode.Visible { query: raw.clone() }
                 state.scroll = 0u64
-                out.push(LauncherEffect.RenderQuery { query: raw.clone() })
+                render_query(raw, mut out)
             }
         }
         LauncherEvent.FilesReady => {
@@ -957,7 +965,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                 state.last_cfg_stamp = cfg_stamp
                 out.push(LauncherEffect.ReloadConfig { force_walk: false })
                 if state.mode is PanelMode.Visible { query } {
-                    out.push(LauncherEffect.RenderQuery { query: query.clone() })
+                    render_query(query, mut out)
                 }
             }
         }
@@ -982,7 +990,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                 }
             }
             if state.mode is PanelMode.Visible { query } {
-                out.push(LauncherEffect.RenderQuery { query: query.clone() })
+                render_query(query, mut out)
             }
         }
         LauncherEvent.Back => {
@@ -1001,14 +1009,14 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             if state.mode is PanelMode.Visible { .. } && row_index < rows.len() && !rows[row_index].target.starts_with("help:") && rows[row_index].kind != 4u8 {
                 let row = clone_ui_row(rows[row_index])
                 state.mode = PanelMode.Actions { query: active_query_of(state.mode), row: clone_ui_row(row) }
-                out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
+                show_query("", false, mut out)
                 out.push(LauncherEffect.RenderActions { row: row })
             }
         }
         LauncherEvent.ScrollTo { first } => {
             if state.mode is PanelMode.Visible { query } {
                 state.scroll = first
-                out.push(LauncherEffect.RenderQuery { query: query.clone() })
+                render_query(query, mut out)
             } else if state.mode is PanelMode.PickingLook {
                 state.scroll = first
                 out.push(LauncherEffect.RenderLooks)
@@ -1018,9 +1026,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             }
         }
         LauncherEvent.Failed { message } => {
-            go_to_query(mut state, "", false, mut out)
-            out.push(LauncherEffect.ShowFailure { message: message.clone() })
-            out.push(LauncherEffect.PresentPanel)
+            refuse(mut state, message, mut out)
         }
         LauncherEvent.CartridgeNews { page } => {
             out.push(LauncherEffect.ReadCartridges)
@@ -1030,7 +1036,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                     out.push(LauncherEffect.ShowPage { text: page.clone() })
                 }
             } else if state.mode is PanelMode.Visible { query } {
-                out.push(LauncherEffect.RenderQuery { query: query.clone() })
+                render_query(query, mut out)
             } else if state.mode is PanelMode.PickingCartridges {
                 out.push(LauncherEffect.RenderDeck)
             } else if state.mode is PanelMode.Actions { row, .. } {
@@ -1076,7 +1082,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                         activate_row(mut state, rows[row_index], now_ts, mut out)
                     } else if rows[row_index].target == "act:openwith" {
                         state.mode = PanelMode.OpenWith { query: active_query_of(state.mode), row: clone_ui_row(acted) }
-                        out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
+                        show_query("", false, mut out)
                         out.push(LauncherEffect.RenderOpenWith { row: acted })
                     } else if secondary_op_of(rows[row_index].target) is .Some(op) {
                         run_secondary(mut state, op, acted, now_ts, mut out)

@@ -6,7 +6,7 @@
 #import <sys/mount.h>
 #import <sys/wait.h>
 
-enum { BC_DROP_FILES = 500, BC_DROP_BYTES = 20 << 20, BC_DROP_LINE = 1 << 20, BC_DROP_ROWS = 8, BC_DROP_TEXT = 20000, BC_DROP_REQUEST = 4000, BC_DROP_NEWEST = 100 };
+enum { BC_DROP_FILES = 500, BC_DROP_BYTES = 20 << 20, BC_DROP_LINE = 1 << 20, BC_DROP_ROWS = 8, BC_DROP_TEXT = 20000, BC_DROP_REQUEST = 4000, BC_DROP_NEWEST = 100, BC_DROP_ASK = 600 };
 
 static dispatch_queue_t g_disk_queue = nil;
 static dispatch_queue_t g_drop_queue = nil;
@@ -34,6 +34,9 @@ static BOOL bc_drop_skips(NSString *path) {
 static NSMutableDictionary<NSString *, BCDrop *> *g_drops = nil;
 static NSMutableDictionary<NSString *, NSString *> *g_allowed = nil;
 static NSString *g_drop_page = nil;
+static NSString *g_drop_ran = nil;
+static NSDate *g_drop_began = nil;
+static uint64_t g_drop_turn = 0;
 static NSString *const BC_DROP_STOPPED = @"That cartridge stopped. Open Claret again to restart it.";
 static NSString *g_warned = nil;
 static NSString *g_unsaved = nil;
@@ -180,39 +183,96 @@ static void bc_drop_stop(BCDrop *drop) {
     });
 }
 
+static NSString *bc_drop_does(NSString *name, NSDictionary *from, NSString **does) {
+    static const struct { char kind[5], start[6], does[8]; } ways[] = { { "copy", "copy", "copy" }, { "open", "open", "open" }, { "type", "query", "type it" }, { "file", "open", "open" }, { "run", "run", "run" }, { "page", "page", "see it" } };
+    NSString *target = nil;
+    *does = nil;
+    for (NSUInteger i = 0; i < 6 && [from isKindOfClass:NSDictionary.class]; i++) {
+        NSString *said = from[@(ways[i].kind)];
+        if (said != nil) {
+            NSString *text = bc_clean(said, BC_DROP_TEXT, i == 0);
+            if (*does != nil || text.length == 0 || said.length > (i < 4 ? BC_DROP_TEXT : BC_DROP_REQUEST) || (i == 3 && ![text hasPrefix:@"/"]) || (i > 3 && ![text isEqual:said])) {
+                *does = @"";
+                return nil;
+            }
+            *does = @(ways[i].does);
+            target = i > 3 ? [NSString stringWithFormat:@"%s:+%@:%c%@", ways[i].start, name, ways[i].kind[0], text] : [NSString stringWithFormat:@"%s:%@", ways[i].start, text];
+        }
+    }
+    return target;
+}
+
+static NSString *bc_drop_row(NSString *name, NSDictionary *row, NSString *asked) {
+    if (![row isKindOfClass:NSDictionary.class]) {
+        return nil;
+    }
+    NSString *does = nil, *does_too = nil, *keys = nil, *inside = @"";
+    NSString *target = bc_drop_does(name, row, &does);
+    NSDictionary *ask = row[@"ask"], *other = row[@"other"];
+    NSString *second = bc_drop_does(name, other, &does_too);
+    if (ask != nil && asked == nil && does == nil && other == nil && [ask isKindOfClass:NSDictionary.class]) {
+        NSString *text = bc_clean(ask[@"text"], BC_DROP_ASK * 2, NO);
+        NSArray *rows = ask[@"rows"];
+        BOOL blank = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].length == 0;
+        if (blank || ![text isEqual:ask[@"text"]] || [text lengthOfBytesUsingEncoding:NSUTF32LittleEndianStringEncoding] > BC_DROP_ASK * 4 || ![rows isKindOfClass:NSArray.class] || rows.count == 0 || rows.count > 4) {
+            return nil;
+        }
+        NSString *whose = [NSString stringWithFormat:@"+%@:%@", name, text];
+        for (NSDictionary *each in rows) {
+            NSString *line = bc_drop_row(name, each, whose);
+            if (line == nil) {
+                return nil;
+            }
+            inside = [inside stringByAppendingString:line];
+        }
+        target = [@"sure:" stringByAppendingString:whose];
+        does = @"check first";
+    } else if (ask != nil || target == nil || (other != nil && (second == nil || other[@"ask"] != nil || other[@"other"] != nil))) {
+        return nil;
+    }
+    BOOL file = asked == nil && second == nil && row[@"file"] != nil;
+    keys = file ? @"" : [NSString stringWithFormat:@"Return to %@%@%@%@", does, second != nil ? @"  ·  ⌘Return to " : @"", does_too ?: @"", asked != nil ? @"  ·  Esc to go back" : @""];
+    NSString *icon = bc_clean(row[@"icon"], 80, NO);
+    return [inside stringByAppendingFormat:@"\x1e%@\x1f%@\x1f%@\x1f%@\x1f%@\x1f%@\x1f%@", asked ?: [row[@"place"] isEqual:@"last"] ? @"last" : @"first", bc_clean(row[@"name"], 200, NO), bc_clean(row[@"detail"], 300, NO),
+        [icon containsString:@"/"] ? @"" : icon, keys, file ? [target substringFromIndex:5] : target, second ?: @""];
+}
+
 static NSString *bc_drop_rows(NSString *name, NSDictionary *said) {
     NSArray *rows = [said[@"rows"] isKindOfClass:NSArray.class] ? said[@"rows"] : @[];
-    NSArray<NSString *> *kinds = @[ @"copy", @"open", @"type", @"file", @"run", @"page" ];
-    NSArray<NSString *> *starts = @[ @"copy:", @"open:", @"query:", @"", @"run:+*:r", @"page:+*:p" ];
-    NSArray<NSString *> *keys = @[ @"Return to copy", @"Return to open", @"Return to type it", @"", @"Return to run", @"Return to see it" ];
     NSMutableString *news = [NSMutableString stringWithString:bc_clean(said[@"query"], 600, NO)];
     for (NSUInteger at = 0; at < MIN(rows.count, BC_DROP_ROWS); at++) {
-        NSDictionary *row = rows[at];
-        if (![row isKindOfClass:NSDictionary.class]) {
-            continue;
-        }
-        for (NSUInteger i = 0; i < kinds.count; i++) {
-            NSString *text = bc_clean(row[kinds[i]], BC_DROP_TEXT, i == 0);
-            NSString *start = [starts[i] stringByReplacingOccurrencesOfString:@"*" withString:name];
-            if (text.length > 0 && [row[kinds[i]] length] <= (i < 4 ? BC_DROP_TEXT : BC_DROP_REQUEST) && (start.length > 0 || [text hasPrefix:@"/"])) {
-                NSString *icon = bc_clean(row[@"icon"], 80, NO);
-                [news appendFormat:@"\x1e%@\x1f%@\x1f%@\x1f%@\x1f%@\x1f%@%@", [row[@"place"] isEqual:@"last"] ? @"last" : @"first", bc_clean(row[@"name"], 200, NO), bc_clean(row[@"detail"], 300, NO),
-                    [icon containsString:@"/"] ? @"" : icon, keys[i], start, text];
-                break;
-            }
+        NSString *line = bc_drop_row(name, rows[at], nil);
+        NSUInteger end = [line rangeOfString:@"\x1f"].location;
+        if (line != nil && !([line hasPrefix:@"\x1e+"] && [news containsString:[line substringToIndex:end + 1]])) {
+            [news appendString:line];
         }
     }
     return news;
 }
 
-static void bc_drop_say(NSString *name, NSArray<NSDictionary *> *said) {
+static NSString *bc_drop_key(NSString *name, id request) {
+    return [NSString stringWithFormat:@"%@\n%@\n", name, request];
+}
+
+static void bc_drop_say(NSString *name, NSString *title, NSArray<NSDictionary *> *said) {
     dispatch_sync(dispatch_get_main_queue(), ^{
         if (said == nil && [g_drop_page hasPrefix:[name stringByAppendingString:@"\n"]]) {
+            g_page_busy = NO;
             bc_page_put(BC_DROP_STOPPED);
         }
-        for (NSDictionary *each in g_drop_page != nil ? said : nil) {
-            if (each[@"page"] != nil && [g_drop_page isEqualToString:[NSString stringWithFormat:@"%@\n%@\n", name, each[@"request"]]]) {
+        for (NSDictionary *each in g_drop_page != nil || g_drop_ran != nil ? said : nil) {
+            NSString *key = bc_drop_key(name, each[@"request"]);
+            NSNumber *busy = each[@"busy"];
+            if ([each[@"page"] isKindOfClass:NSString.class] && [g_drop_page isEqualToString:key] && (busy == nil || [busy isKindOfClass:NSNumber.class])) {
+                g_page_busy = busy.boolValue;
                 bc_page_put(bc_clean(each[@"page"], BC_DROP_TEXT * 5, YES));
+                break;
+            }
+            NSString *failed = bc_clean(each[@"failed"], 200, NO);
+            if (failed.length > 0 && [g_drop_ran isEqualToString:key]) {
+                g_drop_ran = nil;
+                failed = [NSString stringWithFormat:@"%@: %@", title, failed];
+                bc_failed(g_drop_turn, g_drop_began, failed, failed);
                 break;
             }
         }
@@ -236,7 +296,7 @@ static void bc_drop_say(NSString *name, NSArray<NSDictionary *> *said) {
 }
 
 static void bc_drop_listen(BCDrop *drop, pid_t pid, int output) {
-    NSString *name = drop->name;
+    NSString *name = drop->name, *title = drop->title;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSMutableData *left = [NSMutableData data];
         NSFileHandle *from = [[NSFileHandle alloc] initWithFileDescriptor:output closeOnDealloc:YES];
@@ -262,12 +322,12 @@ static void bc_drop_listen(BCDrop *drop, pid_t pid, int output) {
                 }
                 [left replaceBytesInRange:NSMakeRange(0, (NSUInteger)(start - (const uint8_t *)left.bytes)) withBytes:NULL length:0];
                 if (rows.count > 0) {
-                    bc_drop_say(name, rows);
+                    bc_drop_say(name, title, rows);
                     usleep(20000);
                 }
             }
         }
-        bc_drop_say(name, nil);
+        bc_drop_say(name, title, nil);
         dispatch_sync(g_drop_queue, ^{
             bc_drop_kill(drop);
             waitpid(pid, NULL, 0);
@@ -362,13 +422,13 @@ static void bc_drop_show(void) {
     BCDrop *warned = g_drops[g_warned ?: @""];
     NSMutableString *list = [NSMutableString string];
     if (warned != nil) {
-        [list appendFormat:@"\x1e" "warn\x1fKeep %@ Off\x1f" "Claret did not make or check it\x1fxmark.circle\x1fReturn to keep it off\x1ftoggle:+"
-                            "\x1e" "warn\x1fTurn On %@\x1fIt can use your files and the internet, and see what you type here\x1f" "exclamationmark.triangle\x1fReturn only if you trust who made it\x1ftoggle:+%@", warned->title, warned->title, warned->name];
+        [list appendFormat:@"\x1e" "warn\x1fKeep %@ Off\x1f" "Claret did not make or check it\x1fxmark.circle\x1fReturn to keep it off\x1ftoggle:+\x1f"
+                            "\x1e" "warn\x1fTurn On %@\x1fIt can use your files and the internet, and see what you type here\x1f" "exclamationmark.triangle\x1fReturn only if you trust who made it\x1ftoggle:+%@\x1f", warned->title, warned->title, warned->name];
     } else {
         for (NSString *name in [g_drops.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
             BCDrop *drop = g_drops[name];
             BOOL on = bc_drop_on(drop);
-            [list appendFormat:@"\x1e" "first\x1f%@\x1f%@  ·  Added by you  ·  %@\x1f%@\x1f%@\x1ftoggle:+%@", drop->title, drop->fault ?: [g_unsaved isEqualToString:name] ? @"Claret couldn’t save this. Is the disk full?" : drop->about, on ? @"On" : @"Off",
+            [list appendFormat:@"\x1e" "first\x1f%@\x1f%@  ·  Added by you  ·  %@\x1f%@\x1f%@\x1ftoggle:+%@\x1f", drop->title, drop->fault ?: [g_unsaved isEqualToString:name] ? @"Claret couldn’t save this. Is the disk full?" : drop->about, on ? @"On" : @"Off",
                 on ? @"checkmark.circle.fill" : @"circle", on ? @"Return to turn off  ·  Esc to go back" : drop->fault == nil ? @"Return to turn on  ·  Esc to go back" : @"Esc to go back", name];
         }
     }
@@ -542,12 +602,19 @@ int32_t bc_dropin_start(NSString *id, NSString *request) {
     BOOL page = [request hasPrefix:@"p"];
     NSString *text = [request substringFromIndex:1];
     uint64_t turn = bc_begin();
-    g_drop_page = page ? [NSString stringWithFormat:@"%@\n%@\n", name, text] : nil;
+    NSString *key = bc_drop_key(name, text);
+    g_drop_page = page ? key : nil;
+    g_drop_ran = page ? nil : key;
+    g_drop_turn = turn;
+    g_drop_began = [NSDate date];
     dispatch_async(g_drop_queue, ^{
-        BCDrop *drop = g_drops[name];
-        if (drop != nil && !bc_drop_send(drop, @{ @"event": page ? @"page" : @"run", @"request": text })) {
+        if (!bc_drop_send(g_drops[name], @{ @"event": page ? @"page" : @"run", @"request": text })) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                bc_fail(turn, BC_DROP_STOPPED);
+                if (!page) {
+                    bc_fail(turn, BC_DROP_STOPPED);
+                } else if (g_drop_turn == turn && g_drop_page != nil) {
+                    bc_page_put(BC_DROP_STOPPED);
+                }
             });
         }
     });

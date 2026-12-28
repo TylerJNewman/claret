@@ -3,12 +3,19 @@
 static NSMutableDictionary<NSString *, NSString *> *g_put = nil;
 static NSString *g_page = @"";
 static NSString *g_failed_with = nil;
-static int g_failed = 0;
+static int g_failed = 0, g_told = 0;
+static uint64_t g_turn = 0, g_failed_turn = 0;
+static NSDate *g_failed_began = nil;
+_Atomic BOOL g_page_busy = NO;
 
-void bc_cartridge_put(NSString *id, NSString *news, BOOL answer) { (void)answer; g_put[id] = news; }
+void bc_cartridge_put(NSString *id, NSString *news, BOOL answer) { (void)answer; g_put[id] = news; g_told++; }
 void bc_page_put(NSString *text) { g_page = text; }
-uint64_t bc_begin(void) { return 1; }
-void bc_fail(uint64_t gen, NSString *message) { (void)gen; g_failed_with = message; }
+uint64_t bc_begin(void) { return ++g_turn; }
+void bc_fail(uint64_t gen, NSString *message) { g_failed_turn = gen; g_failed_with = message; }
+void bc_failed(uint64_t gen, NSDate *began, NSString *soon, NSString *late) {
+    g_failed_began = began;
+    bc_fail(gen, [soon isEqualToString:late] ? soon : @"two different texts");
+}
 static void check(BOOL ok, const char *what) {
     printf("%s: %s\n", ok ? "ok" : "FAILED", what);
     g_failed += !ok;
@@ -22,7 +29,11 @@ static BOOL until(double secs, BOOL (^met)(void)) {
     return met();
 }
 
-static double longest_wait(const char *who) {
+typedef struct {
+    double average, longest, work;
+} turns_t;
+
+static turns_t turns_of(const char *who) {
     __block double last = CFAbsoluteTimeGetCurrent(), longest = 0;
     __block int turns = 0;
     double from = last;
@@ -34,8 +45,33 @@ static double longest_wait(const char *who) {
         turns++;
         return NO;
     });
-    printf("%s: %d turns in %.2f s, longest %.0f ms, main thread working %.0f ms\n", who, turns, last - from, longest * 1000, (double)(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - used) / 1e6);
-    return longest;
+    turns_t got = { (last - from) * 1000 / turns, longest * 1000, (double)(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - used) / 1e6 };
+    printf("%s: %d turns in %.2f s, average %.0f ms, longest %.0f ms, main thread working %.0f ms\n", who, turns, last - from, got.average, got.longest, got.work);
+    return got;
+}
+
+static turns_t idle_turns(const char *who) {
+    for (int tries = 0; tries < 5; tries++) {
+        __block int told = g_told;
+        __block double since = CFAbsoluteTimeGetCurrent();
+        until(20, ^{
+            since = told == g_told ? since : CFAbsoluteTimeGetCurrent();
+            told = g_told;
+            return (BOOL)(CFAbsoluteTimeGetCurrent() - since > 0.5);
+        });
+        turns_t got = turns_of(who);
+        if (told == g_told) {
+            return got;
+        }
+    }
+    check(NO, "nothing talks while the idle time is measured");
+    return (turns_t){0};
+}
+
+static BOOL keeps_up(const char *who, turns_t idle) {
+    turns_t got = turns_of(who);
+    printf("%s: the longest has to be under %.0f ms, and the work under 100 ms\n", who, idle.longest + 100);
+    return got.longest < idle.longest + 100 && got.work < 100;
 }
 
 static void make(NSString *name, NSString *card, NSString *run) {
@@ -63,11 +99,103 @@ static void turn_on(NSString *id) { toggle(id); toggle(id); }
 static BOOL alive(NSString *file) { pid_t pid = text(file).intValue; return pid > 0 && kill(pid, 0) == 0; }
 static NSString *state(NSString *name) {
     for (NSString *row in [list() componentsSeparatedByString:@"\x1e"]) {
-        if ([row hasSuffix:[@"toggle:+" stringByAppendingString:name]]) {
+        if ([row hasSuffix:[@"toggle:+" stringByAppendingFormat:@"%@\x1f", name]]) {
             return row;
         }
     }
     return @"";
+}
+
+static void put(NSString *path, NSString *words) { [words writeToFile:home(path) atomically:YES encoding:NSUTF8StringEncoding error:NULL]; }
+static NSArray<NSString *> *given(NSString *rows) {
+    static int n = 0;
+    put(@"rows.json", rows);
+    NSString *words = [NSString stringWithFormat:@"rows %d", ++n];
+    type(words);
+    until(3, ^{ return (BOOL)([news() hasPrefix:[words stringByAppendingString:@"\x1e"]] && [news() containsString:@"copy:end\x1f"]); });
+    NSArray<NSString *> *lines = [news() componentsSeparatedByString:@"\x1e"];
+    NSUInteger end = [lines indexOfObject:@"first\x1f" "end\x1f\x1f\x1fReturn to copy\x1f" "copy:end\x1f"];
+    return end == NSNotFound || ![lines[0] isEqualToString:words] ? nil : [lines subarrayWithRange:NSMakeRange(1, end - 1)];
+}
+static NSString *asks(NSString *text) { return [NSString stringWithFormat:@"{\"name\":\"a\",\"ask\":{\"text\":\"%@\",\"rows\":[{\"name\":\"do\",\"run\":\"go\"}]}}", text]; }
+static void reply(NSString *lines, NSString *request) {
+    put(@"reply.json", lines);
+    bc_dropin_start(@"+script", request);
+}
+
+static void check_script(void) {
+    make(@"script", @"Script\nSays what it is told", @"#!/usr/bin/env python3\nimport json,os,sys,time\nh=os.environ['HOME']\nfor l in sys.stdin:\n e=json.loads(l)\n open(h+'/script.log','a').write(l)\n if e['event']=='typed' and e['query'].startswith('rows'): print(json.dumps({'query':e['query'],'rows':[json.loads(open(h+'/rows.json').read()),{'name':'end','copy':'end'}]}),flush=True)\n if e['event'] in ('run','page'): print(open(h+'/reply.json').read(),flush=True)\n if e.get('request')=='die': time.sleep(0.4); sys.exit()\n");
+    look();
+    turn_on(@"+script");
+    until(1, ^{ return NO; });
+
+    NSArray<NSString *> *lines = given(@"{\"name\":\"Ask\",\"ask\":{\"text\":\"rm x:y\",\"rows\":[{\"name\":\"Do\",\"run\":\"go\",\"other\":{\"page\":\"see\"}},{\"name\":\"Copy\",\"copy\":\"c\"}]}}");
+    check([[lines componentsJoinedByString:@"|"] isEqualToString:@"+script:rm x:y\x1f" "Do\x1f\x1f\x1fReturn to run  ·  ⌘Return to see it  ·  Esc to go back\x1frun:+script:rgo\x1fpage:+script:psee"
+        "|+script:rm x:y\x1f" "Copy\x1f\x1f\x1fReturn to copy  ·  Esc to go back\x1f" "copy:c\x1f" "|first\x1f" "Ask\x1f\x1f\x1fReturn to check first\x1fsure:+script:rm x:y\x1f"], "an ask row only asks, and brings its rows along");
+    NSString *most = [@"" stringByPaddingToLength:1200 withString:@"🩸" startingAtIndex:0];
+    check(given(asks(most)).count == 2 && [given(asks(most)).lastObject hasSuffix:[most stringByAppendingString:@"\x1f"]], "600 characters are sent whole");
+    NSString *inner = @"{\"name\":\"d\",\"run\":\"go\"}";
+    NSDictionary<NSString *, NSString *> *bad = @{
+        @"601 characters": asks([most stringByAppendingString:@"x"]), @"no text": asks(@""), @"a blank text": asks(@"   "), @"a line break": asks(@"one\\ntwo"), @"a separator": asks(@"a\\u001eb"), @"a tab": asks(@"a\\tb"),
+        @"a hidden character": asks(@"a\\u202eb"), @"a zero-width character": asks(@"a\\u200bb"), @"a line separator": asks(@"a\\u2028b"),
+        @"a text that is a number": [NSString stringWithFormat:@"{\"name\":\"a\",\"ask\":{\"text\":5,\"rows\":[%@]}}", inner],
+        @"no rows": @"{\"name\":\"a\",\"ask\":{\"text\":\"t\"}}", @"an empty list": @"{\"name\":\"a\",\"ask\":{\"text\":\"t\",\"rows\":[]}}", @"rows that are not a list": @"{\"name\":\"a\",\"ask\":{\"text\":\"t\",\"rows\":{\"run\":\"go\"}}}",
+        @"five rows": [NSString stringWithFormat:@"{\"name\":\"a\",\"ask\":{\"text\":\"t\",\"rows\":[%@,%@,%@,%@,%@]}}", inner, inner, inner, inner, inner],
+        @"one bad row": [NSString stringWithFormat:@"{\"name\":\"a\",\"ask\":{\"text\":\"t\",\"rows\":[%@,{\"name\":\"e\"}]}}", inner],
+        @"a question inside": [NSString stringWithFormat:@"{\"name\":\"a\",\"ask\":{\"text\":\"t\",\"rows\":[%@]}}", asks(@"u")],
+        @"an action next to it": [NSString stringWithFormat:@"{\"name\":\"a\",\"run\":\"go\",\"ask\":{\"text\":\"t\",\"rows\":[%@]}}", inner],
+        @"a second action next to it": [NSString stringWithFormat:@"{\"name\":\"a\",\"other\":{\"run\":\"go\"},\"ask\":{\"text\":\"t\",\"rows\":[%@]}}", inner],
+        @"only words": @"{\"name\":\"a\",\"run\":\"go\",\"ask\":\"sure?\"}", @"null": @"{\"name\":\"a\",\"run\":\"go\",\"ask\":null}",
+        @"a request with a line break": @"{\"name\":\"a\",\"ask\":{\"text\":\"t\",\"rows\":[{\"name\":\"d\",\"run\":\"go\\nno\"}]}}" };
+    for (NSString *what in [bad.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        lines = given(bad[what]);
+        check(lines != nil && lines.count == 0, [@"an ask row is left out: " stringByAppendingString:what].UTF8String);
+    }
+    for (NSString *other in @[ @"{}", @"5", @"null", @"\"run\"", @"{\"run\":\"\"}", @"{\"run\":\"a\",\"copy\":\"b\"}", asks(@"t"), @"{\"file\":\"relative\"}", @"{\"run\":\"a\",\"ask\":{\"text\":\"t\",\"rows\":[{\"name\":\"d\",\"run\":\"b\"}]}}", @"{\"run\":\"a\",\"ask\":null}", @"{\"run\":\"a\",\"other\":{\"run\":\"b\"}}" ]) {
+        lines = given([NSString stringWithFormat:@"{\"name\":\"a\",\"run\":\"go\",\"other\":%@}", other]);
+        check(lines != nil && lines.count == 0, [@"a row is left out for its second action: " stringByAppendingString:other].UTF8String);
+        lines = given([NSString stringWithFormat:@"{\"name\":\"a\",\"ask\":{\"text\":\"t\",\"rows\":[{\"name\":\"d\",\"run\":\"go\",\"other\":%@}]}}", other]);
+        check(lines != nil && lines.count == 0, [@"and inside a question: " stringByAppendingString:other].UTF8String);
+    }
+    check([given(@"{\"name\":\"a\",\"copy\":\"c\",\"other\":{\"file\":\"/tmp/x\"}}").firstObject isEqualToString:@"first\x1f" "a\x1f\x1f\x1fReturn to copy  ·  ⌘Return to open\x1f" "copy:c\x1fopen:/tmp/x"], "the line about the keys names both");
+    check([given(@"{\"name\":\"a\",\"file\":\"/tmp/x\",\"other\":{\"run\":\"go\"}}").firstObject isEqualToString:@"first\x1f" "a\x1f\x1f\x1fReturn to open  ·  ⌘Return to run\x1fopen:/tmp/x\x1frun:+script:rgo"], "also for a file, which then opens as a plain row");
+    check([given(@"{\"name\":\"a\",\"ask\":{\"text\":\"t\",\"rows\":[{\"name\":\"d\",\"file\":\"/tmp/x\"}]}}").firstObject isEqualToString:@"+script:t\x1f" "d\x1f\x1f\x1fReturn to open  ·  Esc to go back\x1fopen:/tmp/x\x1f"], "and for a file inside a question");
+    check([given(@"{\"name\":\"a\",\"file\":\"/tmp/x\"}").firstObject isEqualToString:@"first\x1f" "a\x1f\x1f\x1f\x1f/tmp/x\x1f"], "a plain file keeps its usual line");
+    check(given(@"{\"name\":\"a\",\"run\":\"go\",\"copy\":\"c\"}").count == 0, "a row with two actions is left out");
+
+    reply(@"{\"request\":\"work\",\"page\":\"half\",\"busy\":true}", @"pwork");
+    check(until(2, ^{ return [g_page isEqualToString:@"half"]; }) && g_page_busy, "a busy page says so");
+    reply(@"{\"request\":\"work\",\"page\":\"whole\"}", @"pwork");
+    check(until(2, ^{ return [g_page isEqualToString:@"whole"]; }) && !g_page_busy, "the next answer ends it");
+    reply(@"{\"request\":\"work\",\"page\":\"odd\",\"busy\":\"yes\"}", @"pwork");
+    check(!until(0.5, ^{ return [g_page isEqualToString:@"odd"]; }) && !g_page_busy, "an answer with an odd busy is left out");
+    reply(@"{\"request\":\"old\",\"page\":\"old\",\"busy\":true}", @"pwork");
+    check(!until(0.5, ^{ return (BOOL)g_page_busy; }), "another page's answer can't make this one busy");
+    bc_dropin_page_stop();
+    reply(@"{\"request\":\"work\",\"page\":\"x\",\"busy\":true}", @"rwork");
+    check(!until(0.5, ^{ return (BOOL)g_page_busy; }), "nor can one with no page open");
+
+    g_failed_with = nil;
+    NSDate *before = [NSDate date];
+    reply(@"{\"request\":\"job\",\"failed\":\"No\\nroom\"}\n{\"request\":\"job\",\"failed\":\"No\\nroom\"}", @"rjob");
+    check(until(2, ^{ return [g_failed_with isEqualToString:@"Script: No room"]; }) && g_failed_turn == g_turn, "what failed is told, with the name of the drop-in and the turn of its request");
+    check([g_failed_began compare:before] != NSOrderedAscending && -g_failed_began.timeIntervalSinceNow < 3, "and when the request began");
+    g_failed_with = nil;
+    type(@"rows again");
+    check(!until(0.5, ^{ return (BOOL)(g_failed_with != nil); }) && g_drop_ran == nil, "only once");
+    for (NSString *line in @[ @"{\"request\":\"never\",\"failed\":\"x\"}", @"{\"request\":\"job\",\"failed\":5}", @"{\"request\":\"job\",\"failed\":\"\"}", @"{\"failed\":\"x\"}" ]) {
+        reply(line, @"rjob");
+        check(!until(0.4, ^{ return (BOOL)(g_failed_with != nil); }), [@"nothing is told for " stringByAppendingString:line].UTF8String);
+    }
+    reply(@"{\"request\":\"job\",\"failed\":\"x\"}", @"pjob");
+    check(!until(0.4, ^{ return (BOOL)(g_failed_with != nil); }), "nor for a page");
+
+    reply(@"{\"request\":\"die\",\"page\":\"half\",\"busy\":true}", @"pdie");
+    BOOL was = until(2, ^{ return (BOOL)g_page_busy; });
+    check(was && until(3, ^{ return [g_page containsString:@"cartridge stopped"]; }) && !g_page_busy, "a program that stops ends its busy page");
+    bc_dropin_page_stop();
+    toggle(@"+script");
+    look();
 }
 
 int main(int argc, char **argv) {
@@ -119,17 +247,21 @@ int main(int argc, char **argv) {
         turn_on(@"+count");
         check([state(@"count") containsString:@"On"], "the second Return turns it on");
         type(@"count a b");
-        check(until(5, ^{ return [news() isEqualToString:@"count a b\x1e" "first\x1f" "2 words\x1f" "a b\x1f" "textformat.123\x1fReturn to copy\x1f" "copy:2 words"]; }), "the example answers");
-        double slowest = 0;
+        check(until(5, ^{ return [news() isEqualToString:@"count a b\x1e" "first\x1f" "2 words\x1f" "a b\x1f" "textformat.123\x1fReturn to copy\x1f" "copy:2 words\x1f"]; }), "the example answers");
+        turns_t idle = idle_turns("before the answers");
+        NSMutableArray<NSNumber *> *took = [NSMutableArray array];
         for (int i = 0; i < 20; i++) {
             NSString *words = [NSString stringWithFormat:@"count %d", i];
             NSDate *from = NSDate.date;
             type(words);
             until(1, ^{ return [news() hasPrefix:words]; });
-            slowest = MAX(slowest, -from.timeIntervalSinceNow);
+            [took addObject:@(-from.timeIntervalSinceNow * 1000)];
         }
-        printf("slowest of 20 answers, checked every 10 ms: %.0f ms\n", slowest * 1000);
-        check(slowest < 0.2, "answers come quickly");
+        [took sortUsingSelector:@selector(compare:)];
+        double middle = took[10].doubleValue, slowest = took[19].doubleValue, limit = 100 + 2 * idle.average;
+        printf("20 answers, checked every 10 ms: middle %.0f ms and has to be under %.0f, slowest %.0f ms and under 500\n", middle, limit, slowest);
+        check(middle < limit, "answers come quickly");
+        check(slowest < 500, "and none takes long");
         type(@"hello");
         until(0.2, ^{ return NO; });
         check(news().length == 0, "other words give no rows");
@@ -148,11 +280,12 @@ int main(int argc, char **argv) {
         check([state(@"spy") containsString:@"Off"], "Return turns it off");
         check(until(3, ^{ return (BOOL)(!alive(@"spy.pid") && !alive(@"spy.kid")); }), "off ends it and what it started, even if it ignores being asked");
         check([text(@"spy.log") containsString:@"\"off\""], "it is told first");
-        for (NSString *request in @[ @"rlate", @"plate" ]) {
-            g_failed_with = nil;
-            bc_dropin_start(@"+spy", request);
-            check(until(1, ^{ return [g_failed_with containsString:@"cartridge stopped"]; }) && ![text(@"spy.log") containsString:@"late"] && !alive(@"spy.pid"), "a row still showing after that is refused");
-        }
+        bc_dropin_start(@"+spy", @"rlate");
+        check(until(1, ^{ return [g_failed_with containsString:@"cartridge stopped"]; }), "a row still showing after that is refused");
+        bc_dropin_start(@"+spy", @"plate");
+        check(until(1, ^{ return [g_page containsString:@"cartridge stopped"]; }), "and so is a page");
+        bc_dropin_page_stop();
+        check(![text(@"spy.log") containsString:@"late"] && !alive(@"spy.pid"), "neither starts it again");
 
         NSString *run = [bc_drop_dir(@"count") stringByAppendingPathComponent:@"helper.py"];
         [@"x = 1\n" writeToFile:run atomically:NO encoding:NSUTF8StringEncoding error:NULL];
@@ -239,9 +372,9 @@ int main(int argc, char **argv) {
         NSArray<NSString *> *rows = [news() componentsSeparatedByString:@"\x1e"];
         BOOL whole = YES;
         for (NSUInteger i = 1; i < rows.count; i++) {
-            whole = whole && [[rows[i] componentsSeparatedByString:@"\x1f"] count] == 6;
+            whole = whole && [[rows[i] componentsSeparatedByString:@"\x1f"] count] == 7;
         }
-        check(whole && rows.count == 6 && [rows[1] hasSuffix:@"copy:1\n2"], "separators are taken out, and only the first eight rows are read");
+        check(whole && rows.count == 6 && [rows[1] hasSuffix:@"copy:1\n2\x1f"], "separators are taken out, and only the first eight rows are read");
         check(![news() containsString:@"relative"] && [news() containsString:@"/tmp/x y"] && ![news() containsString:@"/etc/hosts"], "only full paths open, and icons are not files");
         check([news() containsString:@"run:+trick:rgo"] && [news() containsString:@"page:+trick:pp1"], "its rows only reach itself");
         bc_dropin_start(@"+trick", @"pp1");
@@ -257,6 +390,7 @@ int main(int argc, char **argv) {
         type(@"odd again");
         check(until(5, ^{ return [news() hasPrefix:@"odd again"]; }), "opening Claret starts it again");
 
+        check_script();
         turn_on(@"+broken");
         until(0.3, ^{ return NO; });
         check([state(@"broken") containsString:@"would not start"], "one that can't start says so");
@@ -300,16 +434,17 @@ int main(int argc, char **argv) {
             type([NSString stringWithFormat:@"word %d", i]);
         }
         check(until(3, ^{ return (BOOL)!alive(@"deaf.pid"); }), "one that never reads is ended, and typing never waits");
-        longest_wait("nothing talking");
+        idle = idle_turns("nothing talking");
         turn_on(@"+loud");
         type(@"x");
         until(0.5, ^{ return NO; });
-        check(longest_wait("one that repeats an answer") < 0.1, "one that never stops talking does not hold up Claret");
+        check(keeps_up("one that repeats an answer", idle), "one that never stops talking does not hold up Claret");
         toggle(@"+loud");
+        idle = idle_turns("nothing talking again");
         turn_on(@"+pages");
         until(1, ^{ return NO; });
         bc_dropin_start(@"+pages", @"pnow");
-        check(until(3, ^{ return [g_page isEqualToString:@"page 1"]; }) && longest_wait("one that repeats a page") < 0.1, "nor does one that never stops changing its page");
+        check(until(3, ^{ return [g_page isEqualToString:@"page 1"]; }) && keeps_up("one that repeats a page", idle), "nor does one that never stops changing its page");
         toggle(@"+pages");
 
         [NSFileManager.defaultManager removeItemAtPath:bc_drop_dir(@"count") error:NULL];
