@@ -160,6 +160,14 @@ int main(int argc, char **argv) {
         mark_open(image, screen);
         drag(cx - 160, cy, cx - 30, cy);
         box = CGPathGetPathBoundingBox(g_mark_done);
+        CGPoint head[] = {{cx - 54, cy + 12}, {cx - 54, cy - 12}, {cx - 30, cy}};
+        mouse(NSEventTypeLeftMouseDown, cx - 30, cy);
+        for (int side = 0; side < 3; side++) {
+            CGPoint a = head[(side + 2) % 3], b = head[side];
+            for (int i = 1; i <= 10; i++) mouse(NSEventTypeLeftMouseDragged, a.x + (b.x - a.x) * i / 10, a.y + (b.y - a.y) * i / 10);
+        }
+        mouse(NSEventTypeLeftMouseUp, cx - 30, cy);
+        check(CGRectEqualToRect(box, CGPathGetPathBoundingBox(g_mark_done)) && g_mark_last.kind == MARK_ARROW, "a closed head drawn by hand does not become a circle");
         circle(cx - 30, cy, 18);
         check(!CGRectEqualToRect(box, CGPathGetPathBoundingBox(g_mark_done)), "a circle round the tip of an arrow is kept");
         key(kVK_Escape);

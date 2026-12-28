@@ -218,7 +218,7 @@ static void mark_show_path(void) {
     const mark_point_t *points = g_mark_points.bytes;
     size_t n = g_mark_points.length / sizeof(mark_point_t);
     mark_shape_t shape = mark_shape(points, n);
-    if (mark_length(points, n) >= 12.0 && (shape.kind == MARK_ROUND || !mark_is_head(points, n, g_mark_last))) {
+    if (mark_length(points, n) >= 12.0 && (!mark_is_head(points, n, g_mark_last) || (shape.kind == MARK_ROUND && mark_span(shape.from, g_mark_last.to) < 0.5 * fmin(shape.to.x, shape.to.y)))) {
         g_mark_last = shape;
         if (g_mark_last.kind == MARK_ROUGH) {
             CGPathAddPath(g_mark_done, NULL, g_mark_stroke);
