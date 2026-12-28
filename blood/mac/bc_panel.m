@@ -1881,7 +1881,7 @@ static void bc_capture_key(NSEvent *event) {
 
 @end
 
-@interface ClaretDelegate : NSResponder <NSApplicationDelegate, NSWindowDelegate, NSTextFieldDelegate>
+@interface ClaretDelegate : NSResponder
 @end
 
 @implementation ClaretDelegate
@@ -2281,7 +2281,7 @@ static void bc_build_panel(void) {
                                                     defer:NO];
     bc_float(g_panel);
     g_panel.movableByWindowBackground = YES;
-    g_panel.delegate = g_delegate;
+    g_panel.delegate = (id<NSWindowDelegate>)g_delegate;
 
     NSVisualEffectView *vev = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, g_panel_w, initH)];
     vev.blendingMode = NSVisualEffectBlendingModeBehindWindow;
@@ -2318,7 +2318,7 @@ static void bc_build_panel(void) {
     g_search_field.font = bc_search_font();
     g_search_field.cell.wraps = NO;
     g_search_field.cell.scrollable = YES;
-    g_search_field.delegate = g_delegate;
+    g_search_field.delegate = (id<NSTextFieldDelegate>)g_delegate;
     [vev addSubview:g_search_field];
 
     g_divider_top = [[NSView alloc] initWithFrame:NSMakeRect(16, initH - BC_HEADER_H, g_panel_w - 32, 1)];
@@ -2633,7 +2633,7 @@ int32_t bc_ui_init(uint32_t open_immediately) {
         NSApplication *app = [NSApplication sharedApplication];
         [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
         g_delegate = [[ClaretDelegate alloc] init];
-        app.delegate = g_delegate;
+        app.delegate = (id<NSApplicationDelegate>)g_delegate;
         [app finishLaunching];
 
         bc_build_panel();
