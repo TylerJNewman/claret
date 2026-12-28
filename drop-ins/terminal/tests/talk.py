@@ -3,6 +3,7 @@ import json, os, queue, shutil, signal, subprocess, sys, tempfile, threading, ti
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+OPEN_FILES = "for i in 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do /bin/test -e /dev/fd/$i && echo open $i; done; echo end"
 PROMISED = {"HOME", "TMPDIR", "PATH", "LANG", "PYTHONDONTWRITEBYTECODE", "PYTHONUNBUFFERED"}
 
 
@@ -130,8 +131,13 @@ def jobs(folder, home, tmp, res):
     res["page: says it is running at once, then shows what comes"] = pages[0]["page"] == "Running…" and any(p["page"].strip() == "one" for p in pages) and pages[-1]["page"] == "one\ntwo\n"
     res["page: a failure is told"] = t.page("echo no; exit 3")["page"] == "no\n\nFailed with exit status 3."
     res["page: a command gets no input"] = t.page("cat; echo end")["page"] == "end\n"
-    fds = t.page("for i in 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do { : <&$i; } 2>/dev/null && echo open $i; done; echo end")["page"]
+    fds = t.page(OPEN_FILES)["page"]
+    if fds != "end\n":
+        print("open files:", fds)
     res["page: a command gets no open files of the drop-in"] = fds == "end\n"
+    res["page: and an open one would be seen"] = t.page("exec 9</dev/null; " + OPEN_FILES)["page"] == "open 9\nend\n"
+    if shell := os.environ.get("TERMINAL_CHECK_SHELL"):
+        res["page: it runs in the login shell"] = t.page("ps -o comm= -p $$; echo $SHELL")["page"].split() == [shell, shell]
     env = dict(line.split("=", 1) for line in t.page("/usr/bin/env")["page"].splitlines() if "=" in line)
     res["page: the environment has the shell, the PATH it sets, and no Python settings"] = "tools" in env["PATH"] and {"SHELL", "USER", "LOGNAME"} <= set(env) and not any(k.startswith("PYTHON") for k in env)
     agent = subprocess.run(["/bin/launchctl", "getenv", "SSH_AUTH_SOCK"], capture_output=True, text=True).stdout.strip()
