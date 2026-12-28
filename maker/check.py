@@ -57,8 +57,8 @@ class Program:
     def close(self):
         try:
             os.killpg(self.p.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        except (ProcessLookupError, PermissionError):
+            self.p.kill()
         self.p.wait()
         self.errors.close()
 
