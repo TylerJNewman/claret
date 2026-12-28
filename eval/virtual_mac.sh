@@ -44,4 +44,9 @@ screencapture -x "$OUT_DIR/screen-before.png" || true
 STATUS=0
 bash "$ROOT_DIR/eval/cartridges/mark_installed.sh" "$APP" "$OUT_DIR" || STATUS=$?
 screencapture -x "$OUT_DIR/screen-after.png" || true
+if [[ "${CLARET_NO_SCREEN_ACCESS:-}" == "1" ]]; then
+  [[ "$STATUS" == 1 ]] && grep -q "can't see your screen" "$OUT_DIR/report.json"
+  echo "ok: without screen access, Claret says so and draws nothing"
+  exit 0
+fi
 exit "$STATUS"

@@ -28,6 +28,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Draw a circle and an arrow with the published Claret
         run: bash eval/virtual_mac.sh "$VERSION" "$RUNNER_TEMP/evidence"
+      - name: Print the pictures
+        if: matrix.access == 'given' && matrix.os == 'macos-26'
+        run: |
+          cd "$RUNNER_TEMP/evidence"
+          sips -Z 1100 -s format jpeg -s formatOptions 60 screen-after.png --out screen.jpg >/dev/null
+          for f in circle.png arrow.png screen.jpg; do echo "PIC $f $(base64 -i "$f" | tr -d '\n')"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
