@@ -83,6 +83,7 @@ def jobs(c, home, cmd, shots):
     res["hold: three Returns at the same moment only ask"] = asking(c.do()) and did() == []
     c.do("repeat", on=True)
     c.key("return")
+    c.key("return", cmd)
     s = c.do("key", code=18, mods=cmd, ch="1")
     c.do("repeat", on=False)
     res["hold: a key held down never answers"] = asking(s) and did() == []
@@ -93,6 +94,9 @@ def jobs(c, home, cmd, shots):
         time.sleep(0.3)
     s = c.do("key", code=18, mods=cmd, ch="1")
     res["clicks: neither a click nor Command 1 answers"] = asking(s) and did() == []
+    s = c.do("key", code=31, mods=cmd | 1 << 17, ch="o")
+    time.sleep(0.4)
+    res["clicks: nor does Command Shift O"] = asking(s) and did() == []
     c.key("return")
     time.sleep(0.4)
     res["clicks: Return still does"] = did() == ["did early this"]

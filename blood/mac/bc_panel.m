@@ -1771,6 +1771,9 @@ static void bc_capture_key(NSEvent *event) {
     );
     NSString *chars = event.charactersIgnoringModifiers;
     if (mods == NSEventModifierFlagCommand && (event.keyCode == 36 || event.keyCode == 76)) {
+        if (event.isARepeat) {
+            return YES;
+        }
         if (bc_has_selection()) {
             bc_trigger_path_action(BC_EV_REVEAL, (uint32_t)g_selected);
             return YES;
@@ -1780,7 +1783,9 @@ static void bc_capture_key(NSEvent *event) {
         unichar ch = [chars characterAtIndex:0];
         if (ch == 'o' || ch == 'O') {
             if (bc_has_selection()) {
-                bc_trigger_path_action(BC_EV_REVEAL, (uint32_t)g_selected);
+                if ((g_mode_flags & BC_MODE_CAREFUL) == 0u) {
+                    bc_trigger_path_action(BC_EV_REVEAL, (uint32_t)g_selected);
+                }
                 return YES;
             }
         }

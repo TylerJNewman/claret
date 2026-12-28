@@ -52,7 +52,7 @@ A cartridge is a folder in namespace `cartridge.<name>` with two pure functions,
 - `Does` is a type, so a row can't be malformed, and `cartridges.blood` adds the cartridge's id to `Run`, `Page`, `PageOnce`, `Pick` and `Confirm`. A row can only reach the cartridge that made it.
 - Claret's other private items can't be named from a cartridge's namespace. `plug.sh` refuses the public ones, other cartridges, and any header from `mac/` but `bc_cartridge.h`.
 - Nothing reaches a cartridge that is off, not even from a row that was already showing. `ui.blood` reads the saved list again before it acts on a row.
-- While a `Confirm` question is open, its rows stay as they were first shown. `bc_panel.m` holds `Return` for 0.4 seconds, and drops clicks and held keys.
+- While a `Confirm` question is open, its rows stay as they were first shown. `launcher_machine.blood` decides which rows ask. `bc_panel.m` then holds `Return` for 0.4 seconds, and drops clicks and held keys, because it closes the panel before the state machine hears about a key.
 - A row's `other` goes through the same step as what it `does`. `once:` marks a page whose query `launcher_machine.blood` does not keep.
 - Cartridge rows carry no id, so what they show is never saved in usage or search history.
 - `eval/cartridges/check_removable.sh` builds Claret without each cartridge and with the example from the spec, and checks that `plug.sh` refuses what it should.
