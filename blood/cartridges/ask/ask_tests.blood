@@ -18,6 +18,16 @@ test "ask offers each tool that is installed, then Google" {
     assert ask_rows_for("why is the sky blue?").1.len() == 2u64
 }
 
+test "Claude is offered last, so Return never sends it a question by itself" {
+    for (news, first) in [("claude\tClaude\ncodex\tCodex\n", "Ask Codex"), ("claude\tClaude\n", "Search Google")] {
+        let rows = ask_rows(news, "why")
+        assert rows[0].name == first
+        assert rows[rows.len() - 1u64].name == "Ask Claude"
+        assert rows[rows.len() - 1u64].target == "page:ask:claude why"
+    }
+    assert ask_rows("", "why").len() == 1u64
+}
+
 test "searches escape what was typed" {
     assert ask_rows_for("google c++ & rust").0[0].target == "open:https://www.google.com/search?q=c%2B%2B%20%26%20rust"
     assert ask_rows_for("github blood lang").0[0].target == "open:https://github.com/search?q=blood%20lang"

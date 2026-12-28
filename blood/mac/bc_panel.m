@@ -2688,10 +2688,12 @@ int32_t bc_ui_wait_event(
             }
         } else if (bc_can_deliver_bg_ready() && g_recent_ready_flag) {
             out_ev->kind = BC_EV_RECENT_READY;
+            g_kept_row = g_selected > 0 && bc_has_selection() ? bc_row_identity((uint32_t)g_selected) : nil;
             out_ev->row_index = 0;
             g_recent_ready_flag = 0;
         } else if (bc_can_deliver_bg_ready() && g_files_ready_flag) {
             out_ev->kind = BC_EV_FILES_READY;
+            g_kept_row = g_selected > 0 && bc_has_selection() ? bc_row_identity((uint32_t)g_selected) : nil;
             out_ev->row_index = 0;
             g_files_ready_flag = 0;
         } else {

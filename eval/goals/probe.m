@@ -166,6 +166,7 @@ static void p_do(NSDictionary *c) {
             windowNumber:g_panel.windowNumber context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:55]];
     } else if ([op isEqual:@"held"]) p_held = [c[@"mods"] unsignedIntegerValue];
     else if ([op isEqual:@"news"]) bc_cartridge_news([c[@"name"] UTF8String], c[@"text"]);
+    else if ([op isEqual:@"walk"]) bc_ui_files_start((const uint8_t *)getenv("HOME"), strlen(getenv("HOME")));
     else if ([op isEqual:@"answer"]) bc_cartridge_answer([c[@"name"] UTF8String], c[@"text"]);
     else if ([op isEqual:@"news_then_return"]) {
         bc_cartridge_news([c[@"name"] UTF8String], c[@"text"]);

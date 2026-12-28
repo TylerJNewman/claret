@@ -26,14 +26,14 @@ def make_home(home, files):
 
 
 class Claret:
-    def __init__(self, dylib, home, config=None):
+    def __init__(self, dylib, home, config=None, more_env={}):
         self.home = str(home)
         self.sock = tempfile.mktemp(prefix="clp", dir="/tmp")
         if config is not None:
             c = Path(home) / ".config/claret"
             c.mkdir(parents=True, exist_ok=True)
             (c / "config.tsv").write_text(config)
-        env = {"HOME": self.home, "PATH": "/usr/bin:/bin", "CLARET_UI_DYLIB": str(dylib), "CLARET_PROBE": self.sock}
+        env = {"HOME": self.home, "PATH": "/usr/bin:/bin", "CLARET_UI_DYLIB": str(dylib), "CLARET_PROBE": self.sock, **more_env}
         self.p = subprocess.Popen([str(ROOT / "blood/claret"), "--ui", "--background"], env=env, stderr=subprocess.DEVNULL)
         for _ in range(100):
             if os.path.exists(self.sock):

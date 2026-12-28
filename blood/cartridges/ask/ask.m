@@ -99,7 +99,7 @@ static void ask_finish(uint64_t run, NSString *said, NSString *name) {
         }
         g_ask_task = nil;
         if (said.length == 0) {
-            bc_page_put([NSString stringWithFormat:@"%@ did not answer. Open it in Terminal once to check that you are signed in, then try again.", name]);
+            bc_page_put([NSString stringWithFormat:@"%@ did not answer. Open it in Terminal once to check that it is up to date and you are signed in, then try again.", name]);
         }
     });
 }
