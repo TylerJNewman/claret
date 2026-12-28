@@ -565,17 +565,20 @@ static void stop_at_once(NSWindow *w, NSPoint o, NSSize size) {
     SEL start = @selector(startCaptureWithCompletionHandler:), stop = @selector(stopCaptureWithCompletionHandler:), begin = @selector(recordingOutputDidStartRecording:);
     Method starts = class_getInstanceMethod(NSClassFromString(@"SCStream"), start), stops = class_getInstanceMethod(NSClassFromString(@"SCStream"), stop), begins = class_getInstanceMethod(RecordWatcher.class, begin);
     __block double running = 0, halted = 0;
-    __block BOOL late = NO;
+    __block BOOL late = NO, refused = NO;
     __block IMP real_start = NULL, real_stop = NULL, real_begin = NULL;
     real_start = method_setImplementation(starts, imp_implementationWithBlock(^(SCStream *self, void (^done)(NSError *)) {
         ((void (*)(id, SEL, id))real_start)(self, start, ^(NSError *error) {
             running = CACurrentMediaTime();
+            refused = error != nil;
             done(error);
         });
     }));
     real_stop = method_setImplementation(stops, imp_implementationWithBlock(^(SCStream *self, void (^done)(NSError *)) {
-        halted = halted > 0 ? halted : CACurrentMediaTime();
-        ((void (*)(id, SEL, id))real_stop)(self, stop, done);
+        ((void (*)(id, SEL, id))real_stop)(self, stop, ^(NSError *error) {
+            if (error == nil && halted == 0) halted = CACurrentMediaTime();
+            if (done != nil) done(error);
+        });
     }));
     real_begin = method_setImplementation(begins, imp_implementationWithBlock(^(id self, id output) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, late ? 1500 * NSEC_PER_MSEC : 0), dispatch_get_main_queue(), ^{
@@ -590,6 +593,7 @@ static void stop_at_once(NSWindow *w, NSPoint o, NSSize size) {
         [check_board() clearContents];
         [check_board() setString:@"before" forType:NSPasteboardTypeString];
         running = halted = 0;
+        refused = NO;
         late = time != ASKED && time != QUIT;
         record_start(@"on");
         record_begin();
@@ -611,23 +615,30 @@ static void stop_at_once(NSWindow *w, NSPoint o, NSSize size) {
         } else {
             record_stop(nil);
         }
-        double quit = CACurrentMediaTime() - asked;
-        BOOL draft = access(record_draft(folder).fileSystemRepresentation, F_OK) == 0;
-        BOOL ended = idle();
         double took = CACurrentMediaTime() - asked;
+        BOOL ended = took < 2.0, quits = time >= QUIT;
+        BOOL draft = quits && access(record_draft(folder).fileSystemRepresentation, F_OK) == 0;
+        if (!quits) {
+            ended = idle();
+            took = CACurrentMediaTime() - asked;
+            ended = ended && took < 4.0;
+        }
         BOOL there = [NSFileManager.defaultManager fileExistsAtPath:folder], saved = access(video.fileSystemRepresentation, R_OK) == 0;
         AVURLAsset *asset = [NSClassFromString(@"AVURLAsset") URLAssetWithURL:[NSURL fileURLWithPath:video] options:nil];
-        BOOL plays = saved && asset.duration.value > 0;
-        BOOL prompt = halted > 0 && halted - fmax(asked, running) < 0.3;
-        BOOL right = saved ? plays && [copied() containsString:record_quote(video)] : !there && [copied() isEqualToString:@"before"] && [g_said hasPrefix:@"Nothing was recorded"];
-        if (time >= QUIT) {
-            right = (saved ? plays : !there) && quit < 2.0 && !draft;
-            prompt = YES;
+        BOOL right = saved ? asset.duration.value > 0 : !there;
+        if (!quits) right = right && (saved ? [copied() containsString:record_quote(video)] : [copied() isEqualToString:@"before"] && [g_said hasPrefix:@"Nothing was recorded"]);
+        until(^{ return (BOOL)(halted > 0 || refused); }, 1);
+        BOOL prompt = refused || (halted > 0 && halted - fmax(asked, running) < 0.5);
+        if (quits) {
+            run(0.5);
+            right = right && !draft && access(record_draft(folder).fileSystemRepresentation, F_OK) != 0 && (saved || ![NSFileManager.defaultManager fileExistsAtPath:folder]);
         }
+        BOOL still = was_running(stream);
+        if (quits) record_end(@"", 0.1);
         char what[200];
-        snprintf(what, sizeof what, "stopping %s ends capture at once, and saves it or says there is nothing", times[time]);
-        printf("%s: capture ran from %.2f s, stopped at %.2f s, over at %.2f s, %s, said: %s\n", times[time], running - asked, halted - asked, took, saved ? "saved" : "nothing saved", g_said.UTF8String);
-        check(starting && ended && prompt && right && tidy() && !was_running(stream), what);
+        snprintf(what, sizeof what, "stopping %s ends capture at once, and leaves a video that plays or nothing", times[time]);
+        printf("%s: capture ran from %.2f s, really stopped at %.2f s, over at %.2f s, %s, said: %s\n", times[time], running - asked, halted - asked, took, saved ? "saved" : "nothing saved", g_said.UTF8String);
+        check(starting && ended && prompt && right && !still && tidy(), what);
     }
     method_setImplementation(starts, real_start);
     method_setImplementation(stops, real_stop);

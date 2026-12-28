@@ -35,6 +35,7 @@ typedef struct {
     CGDirectDisplayID display;
     CGRect bounds;
     double first;
+    _Atomic BOOL asked;
     BOOL running;
     BOOL early;
     BOOL finished;
@@ -366,21 +367,25 @@ static void record_close_late(RecordWatcher *watcher, double secs) {
 static void record_stop(NSString *note) {
     BOOL early = g_record_state == RECORD_STARTING;
     if (early) {
-        g_record_hurry = YES;
-        g_record_note = note;
-        g_record_watcher->early = !g_record_done;
+        if (!g_record_hurry) {
+            g_record_hurry = YES;
+            g_record_note = note;
+            g_record_watcher->early = !g_record_done;
+        }
+        g_record_watcher->asked = YES;
         g_record_time.label.stringValue = @"Stopping";
     }
     if (g_record_state != RECORD_ON && !(early && g_record_watcher->running)) {
         return;
     }
     g_record_state = RECORD_SAVING;
-    g_record_note = note;
+    g_record_note = early ? g_record_note : note;
     record_calm();
     g_record_time.label.stringValue = @"Saving";
     RecordWatcher *watcher = g_record_watcher;
+    watcher->asked = YES;
     [g_record_stream stopCaptureWithCompletionHandler:nil];
-    record_close_late(watcher, early ? RECORD_WAIT_SECS * 0.3 : RECORD_WAIT_SECS);
+    record_close_late(watcher, watcher->early ? RECORD_WAIT_SECS * 0.3 : RECORD_WAIT_SECS);
 }
 
 static CGPathRef record_comet(double now, CGPoint head, double secs) {
@@ -731,8 +736,11 @@ static void record_run(SCShareableContent *content, CGDirectDisplayID display, r
         if (error != nil || !added) {
             record_closed(watcher);
         }
+        if (watcher->asked) {
+            [stream stopCaptureWithCompletionHandler:nil];
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (watcher != g_record_watcher) {
+            if (watcher != g_record_watcher || g_record_state == RECORD_SAVING) {
                 [stream stopCaptureWithCompletionHandler:nil];
                 return;
             }
@@ -918,6 +926,7 @@ static int32_t record_start(NSString *request) {
 
 __attribute__((destructor)) static void record_quit(void) {
     if (g_record_state == RECORD_STARTING || g_record_state == RECORD_ON) {
+        g_record_watcher->asked = YES;
         [g_record_stream stopCaptureWithCompletionHandler:nil];
     }
     if (g_record_state == RECORD_ON || (g_record_state == RECORD_SAVING && !g_record_done)) {
