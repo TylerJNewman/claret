@@ -53,8 +53,10 @@ static NSArray *bc_describe_app(NSFileManager *fm, NSString *path) {
     NSDictionary *info = CFBridgingRelease(CFBundleCopyInfoDictionaryInDirectory((__bridge CFURLRef)[NSURL fileURLWithPath:path isDirectory:YES]));
     NSString *file = bc_clean_app_name(path.lastPathComponent) ?: @"";
     NSMutableArray<NSString *> *facts = [NSMutableArray array];
-    id bundle_id = info[@"CFBundleIdentifier"];
-    [facts addObject:bc_clean_app_name(bundle_id) != nil ? bundle_id : @""];
+    id raw_id = info[@"CFBundleIdentifier"];
+    NSString *bundle_id = [raw_id isKindOfClass:[NSString class]] ? raw_id : @"";
+    BOOL plain_id = [bundle_id rangeOfCharacterFromSet:[NSCharacterSet controlCharacterSet]].location == NSNotFound;
+    [facts addObject:plain_id ? bundle_id : @""];
     [facts addObject:bc_clean_app_name([fm displayNameAtPath:path]) ?: file];
     [facts addObject:bc_clean_app_name(info[@"CFBundleDisplayName"]) ?: @""];
     [facts addObject:bc_clean_app_name(info[@"CFBundleName"]) ?: @""];
@@ -67,7 +69,7 @@ static NSArray *bc_describe_app(NSFileManager *fm, NSString *path) {
             }
         }
     }
-    NSArray *entry = @[stamp, facts[0], [facts componentsJoinedByString:@"\t"]];
+    NSArray *entry = @[stamp, bundle_id, [facts componentsJoinedByString:@"\t"]];
     g_name_cache[path] = entry;
     return entry;
 }
