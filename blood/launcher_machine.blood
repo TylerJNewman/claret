@@ -735,7 +735,7 @@ priv fn refuse(mut state: LauncherState, why: str, mut out: Vec<LauncherEffect>)
 }
 
 priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out: Vec<LauncherEffect>) {
-    let cur_q = active_query_of(state.mode)
+    let cur_q = if state.mode is PanelMode.PickingFor { asks: true, .. } { "" } else { active_query_of(state.mode) }
     if row_action_of(row.kind, row.target) is .Some(act) {
         if cartridge_in(act) is .Some(id) && !id.starts_with("+") && !vec_contains_str(state.cfg.cartridges, id) {
             refuse(mut state, "That cartridge is off. Nothing was run.", mut out)
@@ -770,7 +770,7 @@ priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out:
                 out.push(LauncherEffect.RenderDeck)
             }
             ItemAction.OpenPage { id, request } => {
-                state.mode = PanelMode.Page { query: if state.mode is PanelMode.PickingFor { asks: true, .. } { "" } else { cur_q }, text: "" }
+                state.mode = PanelMode.Page { query: cur_q, text: "" }
                 out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
                 out.push(LauncherEffect.StartPage { id: id.clone(), request: request.clone(), title: row.name.clone() })
                 out.push(LauncherEffect.ShowPage { text: "" })
