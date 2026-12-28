@@ -51,9 +51,10 @@ priv fn writes_over(command: str) -> bool {
 }
 
 pub fn command_can_destroy(command: str) -> bool {
-    let words = terminal_words(command.replace("/", " "))
+    let words = terminal_words(std.text.join(command.split("/"), " "))
     let line = " ${std.text.join(words, " ")} "
-    let low = std.text.lower(line)
+    if line.contains("ſ") || line.contains("K") { return true }
+    let low = lower_ascii_str(line)
     let fetches = low.contains(" curl ") || low.contains(" wget ")
     let edits = low.contains(" sed ") || low.contains(" perl ") || low.contains(" ruby ")
     for w in low.split(" ") {
@@ -92,7 +93,7 @@ pub fn command_needs_terminal(command: str) -> bool {
 }
 
 priv fn clearly_command(command: str) -> bool {
-    let line = command.replace(" - ", " ")
+    let line = std.text.join(command.split(" - "), " ")
     for mark in " -, /, ~/, ./, ../,&&,|,;,>,$(".split(",") {
         if line.contains(mark) { return true }
     }
