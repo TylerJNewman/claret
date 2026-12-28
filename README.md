@@ -24,16 +24,30 @@ Claret (called BloodCast until v0.7.0) is a fast macOS launcher and Spotlight-fr
 
 ## Basic metrics
 
-Measured on Apple M4 Max (macOS 27.3, commit `9518bcb`) in interleaved head-to-head runs against release builds of `saghen/frizbee` (ARM64 NEON, 1-thread and 8-thread), `helix-editor/nucleo` (Rust), and `jhawthorn/fzy` (C):
+Measured on Apple M4 Max (macOS 27.3, commit `65e674b`, built with `--opt=z`):
 
-| Corpus | Claret (1 thread) | `frizbee` NEON 1t | `frizbee` NEON 8t | `nucleo` (Rust) | `fzy` (C) |
+| What | Result |
+|---|---:|
+| App and command search, 2.1k entries (`eval/corpus.tsv`, 40 q) | `0.33 us` p50, `5.9 us` p95 |
+| File search, 100k real files (`>`, 13 q) | `1.92 ms` p50, `4.12 ms` p95 |
+| Stripped CLI | `697.8 KiB`, `2.27 MiB` peak RSS, `4.72 ms` fresh process |
+| App binaries (`claret` and `libclaret_ui.dylib`) | `932,528` bytes |
+| Memory and CPU at idle | `19.0 MB`, `0.0%` |
+
+Claret scores `30/30 (100%)` Top-1 and `10/10 (100%)` negative specificity on the 40-query regression suite, and `60/60 (100%)` across the v2 cross-repo quality suite (diacritics, macOS NFD, ordering invariants, multi-term, noise files, Damerau-1 typos, and hard negatives).
+
+### Compared with other matchers (v0.4.0)
+
+These are v0.4.0 figures (commit `9518bcb`, built with `--opt=s`), from interleaved head-to-head runs against release builds of `saghen/frizbee` (ARM64 NEON, 1-thread and 8-thread), `helix-editor/nucleo` (Rust), and `jhawthorn/fzy` (C). They have not been repeated on the current build. File search does more matching now and is slower than it was then, so the last row no longer describes Claret:
+
+| Corpus | Claret v0.4.0 (1 thread) | `frizbee` NEON 1t | `frizbee` NEON 8t | `nucleo` (Rust) | `fzy` (C) |
 |---|---:|---:|---:|---:|---:|
 | 2.1k launcher (`eval/corpus.tsv`, 40 q) | **0.23 us** | 7.19 us | 35.47 us | 19.09 us | 66.53 us |
 | 13k UE4 paths (20 q) | **4.44 us** | 50.01 us | 86.69 us | 223.45 us | 404.97 us |
 | 47k Steam titles (20 q) | **34.69 us** | 352.94 us | 137.72 us | 1,561.14 us | 1,655.95 us |
 | 69k real files (`>` `FileIndex`, 13 q) | **37.56 us** | 979.44 us | 298.41 us | 3,288.88 us | 6,671.00 us |
 
-On the stripped CLI (`502.6 KiB`, `2.06 MiB` peak RSS, `5.81 ms` fresh process), Claret scores `30/30 (100%)` Top-1 and `10/10 (100%)` negative specificity on the 40-query regression suite (`0.2 us` p50 / `4.0 us` p95), and `60/60 (100%)` across the v2 cross-repo quality suite (diacritics, macOS NFD, ordering invariants, multi-term, noise files, Damerau-1 typos, and hard negatives). `Claret.app` idles at `26 MB` physical footprint and `0.0%` CPU without loading `WritingTools`. See [BENCHMARKS.md](BENCHMARKS.md) for the full 8-arm suite, v2 hill-climb trajectory, and reproducible commands.
+See [BENCHMARKS.md](BENCHMARKS.md) for the full 8-arm suite, how the build setting changes size and speed, v2 hill-climb trajectory, and reproducible commands.
 
 ## Install on macOS
 

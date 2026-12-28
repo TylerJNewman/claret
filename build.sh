@@ -19,7 +19,7 @@ cd "$ROOT_DIR/blood"
 "$BLOOD_BIN" pkg fetch --offline >/dev/null 2>&1 || "$BLOOD_BIN" pkg fetch
 "$BLOOD_BIN" check
 "$BLOOD_BIN" test
-"$BLOOD_BIN" build --release --opt=s --lto=full -o "$ROOT_DIR/blood/claret"
+"$BLOOD_BIN" build --release --opt=z --lto=full -o "$ROOT_DIR/blood/claret"
 if [[ "$(uname -s)" == "Darwin" ]]; then
   shopt -s nullglob
   CARTRIDGES=("$ROOT_DIR"/blood/cartridges/*/*.m)
