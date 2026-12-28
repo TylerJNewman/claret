@@ -65,6 +65,7 @@ python3 eval/test_concurrency.py blood/claret
 python3 eval/run_eval.py --passes 2 --iters 20 --include-test --arm blood-v4=blood/claret::--mode::v4
 python3 eval/run_eval_v2.py --variant check --passes 2 --no-report --flow-dir /tmp/bc-eval
 ruby -c Casks/claret.rb
+bash eval/command_check.sh
 bash eval/cartridges/check_removable.sh
 bash eval/cartridges/ask_check.sh
 bash eval/cartridges/mark_check.sh

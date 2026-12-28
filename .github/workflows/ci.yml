@@ -102,6 +102,9 @@ jobs:
           RECORD_CHECK_NOTHING_PRIVATE: "1"
         run: bash eval/cartridges/record_check.sh
 
+      - name: Check custom commands
+        run: bash eval/command_check.sh
+
       - name: Check the clipboard history and emoji
         run: |
           bash eval/cartridges/clips_check.sh
