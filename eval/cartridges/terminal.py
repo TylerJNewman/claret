@@ -112,8 +112,8 @@ def running(c, home, shot):
     res["run: seconds for 400,000 lines"] = round(time.time() - began, 1)
     s = run(c, "$ printf '\\033[31mred\\033[0m \\377\\n'", "red")
     res["run: colors are left out and odd bytes do not hide the text"] = any(t.startswith("red ") for t in s["text"])
-    s = run(c, "$ kill -9 $$", "signal")
-    s = c.key("return")
+    ask(c, "$ kill -9 $$")
+    go(c)
     s = wait_for(c, lambda s: "signal 9" in "".join(s["text"]))
     res["run: a command that was killed says so"] = "Ended by signal 9." in s["text"]
     return res

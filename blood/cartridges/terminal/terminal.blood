@@ -41,7 +41,7 @@ priv fn known_word(word: str, letters: str, names: str) -> bool {
     if !word.starts_with("-") || word == "-" { return word.is_empty() || !letters.starts_with("!") }
     for i in 1u64..word.len() {
         let b = word.byte(i)
-        if !(b >= 48u8 && b <= 57u8) && (b == 33u8 || !letters.contains(word[i..i + 1u64])) { return false }
+        if !(b >= 48u8 && b <= 57u8) && (b >= 128u8 || !letters.contains(word[i..i + 1u64])) { return false }
     }
     true
 }

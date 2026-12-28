@@ -265,3 +265,8 @@ test "nothing runs once Terminal is off, however it is asked for" {
         }
     }
 }
+
+test "an option in another alphabet asks" {
+    for c in ["ls -é", "ls --é", "git log -日本", "grep -🩸 x"] { assert !command_only_reads(c) }
+    assert command_only_reads("cat ünï")
+}
