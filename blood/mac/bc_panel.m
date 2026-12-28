@@ -1121,7 +1121,9 @@ static void bc_trigger_actions(uint32_t idx) {
     (void)session;
     (void)point;
     g_dragging = NO;
-    bc_cmd_changed([NSEvent modifierFlags]);
+    if (([NSEvent modifierFlags] & NSEventModifierFlagCommand) == 0u) {
+        bc_cmd_changed(0);
+    }
     if (operation != NSDragOperationNone) {
         bc_dismiss_panel_visual(BC_DISMISS_ACTIVATED, 1);
     } else if (!g_panel.isKeyWindow) {

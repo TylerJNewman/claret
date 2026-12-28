@@ -62,6 +62,12 @@ def dragging(c, home, shot):
     s = c.do()
     res["drag: a cancelled drag leaves the search as it was"] = s["visible"] and s["query"] == "lisbon plan"
     c.do("flags", mods=CMD, wait=0.5)
+    c.do("held", mods=CMD)
+    mouse(c, "down", i, 80, 20)
+    mouse(c, "move", i, 95, 25)
+    s = c._send("drop", {"as": 0})
+    res["drag: still holding Command after a drag keeps the numbers"] = len(shown_keys(s)) == len(s["rows"])
+    c.do("held", mods=0)
     mouse(c, "down", i, 80, 20)
     mouse(c, "move", i, 95, 25)
     s = c._send("drop", {"as": 0})
