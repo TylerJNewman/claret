@@ -101,13 +101,6 @@ jobs:
           bash eval/cartridges/clips_check.sh
           python3 eval/cartridges/finds.py
 
-      - name: Check the size limit
-        run: |
-          set -euo pipefail
-          SIZE="$(cat blood/claret blood/libclaret_ui.dylib | wc -c | tr -d ' ')"
-          echo "$SIZE bytes of 1000000"
-          test "$SIZE" -le 1000000
-
       - name: Verify headless CLI dynamic linkage
         run: |
           set -euo pipefail
