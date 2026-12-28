@@ -99,6 +99,7 @@ bash eval/cartridges/drop_in_check.sh
 python3 eval/cartridges/finds.py
 python3 eval/cartridges/confirm.py
 python3 eval/failed_searches_check.py
+python3 eval/scroll_check.py
 python3 eval/cartridges/drop_ins.py
 python3 eval/cartridges/drop_asks.py
 python3 eval/cartridges/run.py
