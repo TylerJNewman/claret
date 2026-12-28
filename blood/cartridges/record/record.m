@@ -35,6 +35,9 @@ typedef struct {
     CGDirectDisplayID display;
     CGRect bounds;
     double first;
+    _Atomic BOOL asked;
+    BOOL running;
+    BOOL early;
     BOOL finished;
 }
 @end
@@ -42,6 +45,7 @@ typedef struct {
 static record_state_t g_record_state = RECORD_IDLE;
 static RecordPanel *g_record_panel = nil;
 static CAShapeLayer *g_record_dim = nil;
+static CAShapeLayer *g_record_edge = nil;
 static CGPoint g_record_from;
 static bc_card_t g_record_card;
 static bc_card_t g_record_time;
@@ -151,6 +155,7 @@ static void record_unpick(void) {
     RecordPanel *panel = g_record_panel;
     g_record_panel = nil;
     g_record_dim = nil;
+    g_record_edge = nil;
     if (panel != nil) {
         record_hush();
         [NSCursor.arrowCursor set];
@@ -246,6 +251,11 @@ static NSData *record_look(CGImageRef image) {
 }
 
 static void record_broken(void) {
+    if (g_record_watcher->early) {
+        unlink(record_draft(g_record_folder).fileSystemRepresentation);
+        record_end(@"Nothing was recorded. The clipboard is unchanged", 3.0);
+        return;
+    }
     record_end(@"The video was cut off and may not play. The clipboard is unchanged", 4.0);
 }
 
@@ -348,27 +358,34 @@ static void record_closed(RecordWatcher *watcher) {
     });
 }
 
-static void record_close_late(RecordWatcher *watcher) {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(RECORD_WAIT_SECS * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+static void record_close_late(RecordWatcher *watcher, double secs) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(secs * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         record_closed(watcher);
     });
 }
 
 static void record_stop(NSString *note) {
-    if (g_record_state == RECORD_STARTING) {
-        g_record_hurry = YES;
+    BOOL early = g_record_state == RECORD_STARTING;
+    if (early) {
+        if (!g_record_hurry) {
+            g_record_hurry = YES;
+            g_record_note = note;
+            g_record_watcher->early = !g_record_done;
+        }
+        g_record_watcher->asked = YES;
         g_record_time.label.stringValue = @"Stopping";
     }
-    if (g_record_state != RECORD_ON) {
+    if (g_record_state != RECORD_ON && !(early && g_record_watcher->running)) {
         return;
     }
     g_record_state = RECORD_SAVING;
-    g_record_note = note;
+    g_record_note = early ? g_record_note : note;
     record_calm();
     g_record_time.label.stringValue = @"Saving";
     RecordWatcher *watcher = g_record_watcher;
+    watcher->asked = YES;
     [g_record_stream stopCaptureWithCompletionHandler:nil];
-    record_close_late(watcher);
+    record_close_late(watcher, watcher->early ? RECORD_WAIT_SECS * 0.3 : RECORD_WAIT_SECS);
 }
 
 static CGPathRef record_comet(double now, CGPoint head, double secs) {
@@ -541,6 +558,7 @@ static void record_make_glow(NSScreen *screen) {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     g_record_dim.path = path;
+    g_record_edge.path = path;
     [CATransaction commit];
     CGPathRelease(path);
 }
@@ -608,7 +626,7 @@ static void record_make_glow(NSScreen *screen) {
         g_record_began = began;
         g_record_glow.last = began;
         if (g_record_hurry) {
-            record_stop(nil);
+            record_stop(g_record_note);
             return;
         }
         g_record_link = [g_record_over.screen ?: NSScreen.mainScreen displayLinkWithTarget:self selector:@selector(tick:)];
@@ -640,7 +658,7 @@ static void record_make_glow(NSScreen *screen) {
             record_stop(@"The recording stopped early");
         }
     });
-    record_close_late(self);
+    record_close_late(self, RECORD_WAIT_SECS);
 }
 - (void)leave:(NSString *)note {
     if (self == g_record_watcher) {
@@ -718,9 +736,17 @@ static void record_run(SCShareableContent *content, CGDirectDisplayID display, r
         if (error != nil || !added) {
             record_closed(watcher);
         }
+        if (watcher->asked) {
+            [stream stopCaptureWithCompletionHandler:nil];
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (watcher != g_record_watcher) {
+            if (watcher != g_record_watcher || g_record_state == RECORD_SAVING) {
                 [stream stopCaptureWithCompletionHandler:nil];
+                return;
+            }
+            watcher->running = error == nil;
+            if (g_record_hurry && watcher->running && record_waits(watcher)) {
+                record_stop(g_record_note);
             }
         });
     }];
@@ -816,6 +842,7 @@ static void record_begin(void) {
     }
     g_record_state = RECORD_PICKING;
     g_record_panel = (RecordPanel *)record_window(RecordPanel.class, screen.frame, NSScreenSaverWindowLevel);
+    g_record_edge = record_layer(g_record_panel.contentView.layer, [NSColor colorWithWhite:0.0 alpha:0.7], 3.0);
     g_record_dim = record_layer(g_record_panel.contentView.layer, [NSColor colorWithWhite:1.0 alpha:0.9], 1.0);
     g_record_dim.fillRule = kCAFillRuleEvenOdd;
     g_record_dim.fillColor = [NSColor colorWithWhite:0.0 alpha:0.3].CGColor;
@@ -899,13 +926,21 @@ static int32_t record_start(NSString *request) {
 
 __attribute__((destructor)) static void record_quit(void) {
     if (g_record_state == RECORD_STARTING || g_record_state == RECORD_ON) {
+        g_record_watcher->asked = YES;
         [g_record_stream stopCaptureWithCompletionHandler:nil];
     }
     if (g_record_state == RECORD_ON || (g_record_state == RECORD_SAVING && !g_record_done)) {
         dispatch_semaphore_wait(g_record_watcher->closed, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC));
     }
-    if (g_record_state >= RECORD_ON && g_record_watcher->finished) {
+    BOOL early = g_record_state == RECORD_STARTING && g_record_stream != nil;
+    if (early) {
+        dispatch_semaphore_wait(g_record_watcher->closed, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC));
+    }
+    if ((early || g_record_state >= RECORD_ON) && g_record_watcher->finished) {
         record_keep(g_record_folder);
+    } else if (early || (g_record_state == RECORD_SAVING && g_record_watcher->early)) {
+        unlink(record_draft(g_record_folder).fileSystemRepresentation);
+        rmdir(g_record_folder.fileSystemRepresentation);
     }
 }
 
