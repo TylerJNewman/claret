@@ -2987,6 +2987,7 @@ void bc_ui_shutdown(void) {
     bc_stop_outside_click_watch();
     bc_actions_shutdown();
     bc_apps_shutdown();
+    bc_dropins_shutdown();
     if (g_hotkey_ref != NULL) {
         UnregisterEventHotKey(g_hotkey_ref);
         g_hotkey_ref = NULL;

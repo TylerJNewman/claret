@@ -1,0 +1,574 @@
+#import "mac/bc_internal.h"
+
+#import <CommonCrypto/CommonDigest.h>
+#import <dlfcn.h>
+#import <spawn.h>
+#import <sys/mount.h>
+#import <sys/wait.h>
+
+enum { BC_DROP_FILES = 500, BC_DROP_BYTES = 20 << 20, BC_DROP_LINE = 1 << 20, BC_DROP_ROWS = 8, BC_DROP_TEXT = 20000, BC_DROP_REQUEST = 4000, BC_DROP_NEWEST = 100 };
+
+static dispatch_queue_t g_disk_queue = nil;
+static dispatch_queue_t g_drop_queue = nil;
+
+static BOOL bc_drop_skips(NSString *path) {
+    return [@[ @".git", @".DS_Store" ] containsObject:path.lastPathComponent];
+}
+
+@interface BCDrop : NSObject {
+@public
+    NSString *name, *title, *about, *hash, *fault;
+    pid_t pid;
+    int input;
+    BOOL again;
+}
+@end
+@implementation BCDrop
+- (BOOL)fileManager:(NSFileManager *)files shouldCopyItemAtPath:(NSString *)from toPath:(NSString *)to {
+    (void)files;
+    (void)to;
+    return !bc_drop_skips(from);
+}
+@end
+
+static NSMutableDictionary<NSString *, BCDrop *> *g_drops = nil;
+static NSMutableDictionary<NSString *, NSString *> *g_allowed = nil;
+static NSString *g_drop_page = nil;
+static NSString *const BC_DROP_STOPPED = @"That cartridge stopped. Open Claret again to restart it.";
+static NSString *g_warned = nil;
+static NSString *g_unsaved = nil;
+static NSString *g_typed = @"";
+static NSString *g_sent = @"";
+static NSMutableDictionary<NSString *, NSString *> *g_said = nil;
+static atomic_bool g_any_on = NO;
+
+static NSString *bc_drop_home(void) {
+    const char *home = getenv("HOME");
+    return home != NULL ? @(home) : NSHomeDirectory();
+}
+
+static NSString *bc_drop_in(NSString *folder, NSString *name) {
+    return [NSString stringWithFormat:@"%@/%@/%@", bc_drop_home(), folder, name];
+}
+
+static NSString *bc_drop_dir(NSString *name) {
+    return bc_drop_in(@".config/claret/cartridges", name).stringByResolvingSymlinksInPath;
+}
+
+static NSString *bc_drop_copy(NSString *name) {
+    return bc_drop_in(@".local/state/claret/running", name);
+}
+
+static NSString *bc_allowed_path(void) {
+    return bc_drop_in(@".local/state/claret", @"allowed_cartridges.plist");
+}
+
+__attribute__((constructor)) static void bc_drop_ready(void) {
+    g_disk_queue = dispatch_queue_create("claret.dropins.disk", DISPATCH_QUEUE_SERIAL);
+    g_drop_queue = dispatch_queue_create("claret.dropins", DISPATCH_QUEUE_SERIAL);
+    dispatch_async(g_drop_queue, ^{
+        g_drops = [NSMutableDictionary dictionary];
+        g_allowed = [NSMutableDictionary dictionaryWithContentsOfFile:bc_allowed_path()] ?: [NSMutableDictionary dictionary];
+        atomic_store(&g_any_on, g_allowed.count > 0);
+    });
+}
+
+static NSString *bc_clean(id text, NSUInteger most, BOOL lines) {
+    if (![text isKindOfClass:NSString.class]) {
+        return @"";
+    }
+    NSMutableCharacterSet *bad = [NSCharacterSet.controlCharacterSet mutableCopy];
+    [bad addCharactersInString:@"\u2028\u2029"];
+    if (lines) {
+        [bad removeCharactersInString:@"\n\t"];
+    }
+    NSString *clean = [[text componentsSeparatedByCharactersInSet:bad] componentsJoinedByString:lines ? @"" : @" "];
+    return clean.length <= most ? clean : [clean substringToIndex:[clean rangeOfComposedCharacterSequenceAtIndex:most].location];
+}
+
+static NSString *bc_drop_query(void) {
+    return g_typed.length > 600 ? @"" : bc_clean(g_typed, 600, NO);
+}
+
+static NSString *bc_drop_hash(NSString *dir, NSString **fault) {
+    CC_SHA256_CTX sha;
+    CC_SHA256_Init(&sha);
+    struct statfs disk;
+    off_t bytes = statfs(dir.fileSystemRepresentation, &disk) == 0 && (disk.f_flags & MNT_LOCAL) != 0 ? 0 : -1;
+    NSMutableArray<NSString *> *paths = [NSMutableArray array];
+    NSDirectoryEnumerator<NSString *> *found = bytes < 0 ? nil : [NSFileManager.defaultManager enumeratorAtPath:dir];
+    for (NSString *path in found) {
+        if (bc_drop_skips(path)) {
+            [found skipDescendants];
+        } else {
+            [paths addObject:path];
+        }
+        if (paths.count > BC_DROP_FILES) {
+            bytes = BC_DROP_BYTES + 1;
+            break;
+        }
+    }
+    [paths sortUsingSelector:@selector(compare:)];
+    for (NSUInteger i = 0; i < paths.count && bytes >= 0 && bytes <= BC_DROP_BYTES; i++) {
+        @autoreleasepool {
+            NSString *full = [dir stringByAppendingPathComponent:paths[i]];
+            struct stat st = { 0 };
+            if (lstat(full.fileSystemRepresentation, &st) == 0 && S_ISDIR(st.st_mode)) {
+                continue;
+            }
+            bytes += st.st_size;
+            NSData *data = S_ISREG(st.st_mode) && (st.st_flags & SF_DATALESS) == 0 && bytes <= BC_DROP_BYTES ? [NSData dataWithContentsOfFile:full] : nil;
+            if (data == nil) {
+                bytes = bytes > BC_DROP_BYTES ? bytes : -1;
+                break;
+            }
+            const char *path = paths[i].UTF8String;
+            CC_SHA256_Update(&sha, path, (CC_LONG)strlen(path) + 1);
+            CC_SHA256_Update(&sha, &bytes, sizeof(bytes));
+            CC_SHA256_Update(&sha, data.bytes, (CC_LONG)data.length);
+        }
+    }
+    unsigned char sum[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256_Final(sum, &sha);
+    *fault = bytes < 0 ? @"Its files have to be real files on this Mac, not links" : bytes > BC_DROP_BYTES ? @"Its folder is too big. The limit is 500 files and 20 MB"
+        : access([dir stringByAppendingPathComponent:@"run"].fileSystemRepresentation, X_OK) != 0 ? @"It needs a file named run that can be started" : nil;
+    return *fault != nil ? *fault : [[NSData dataWithBytes:sum length:sizeof(sum)] base64EncodedStringWithOptions:0];
+}
+
+static void bc_drop_kill(BCDrop *drop) {
+    if (drop != nil && drop->pid != 0) {
+        kill(-drop->pid, SIGKILL);
+        kill(drop->pid, SIGKILL);
+    }
+}
+
+static void bc_drop_shut(BCDrop *drop) {
+    if (drop->input >= 0) {
+        close(drop->input);
+        drop->input = -1;
+    }
+}
+
+static void bc_drop_begin(NSString *name);
+
+static BOOL bc_drop_send(BCDrop *drop, NSDictionary *event) {
+    if (drop == nil || drop->input < 0) {
+        return NO;
+    }
+    NSMutableData *line = [[NSJSONSerialization dataWithJSONObject:event options:0 error:NULL] mutableCopy];
+    [line appendBytes:"\n" length:1];
+    if (write(drop->input, line.bytes, line.length) != (ssize_t)line.length) {
+        bc_drop_shut(drop);
+        bc_drop_kill(drop);
+        return NO;
+    }
+    return YES;
+}
+
+static void bc_drop_stop(BCDrop *drop) {
+    if (drop == nil || drop->pid == 0) {
+        return;
+    }
+    pid_t pid = drop->pid;
+    drop->again = NO;
+    bc_drop_send(drop, @{ @"event": @"off" });
+    bc_drop_shut(drop);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), g_drop_queue, ^{
+        if (drop->pid == pid) {
+            bc_drop_kill(drop);
+        }
+    });
+}
+
+static NSString *bc_drop_rows(NSString *name, NSDictionary *said) {
+    NSArray *rows = [said[@"rows"] isKindOfClass:NSArray.class] ? said[@"rows"] : @[];
+    NSArray<NSString *> *kinds = @[ @"copy", @"open", @"type", @"file", @"run", @"page" ];
+    NSArray<NSString *> *starts = @[ @"copy:", @"open:", @"query:", @"", @"run:+*:r", @"page:+*:p" ];
+    NSArray<NSString *> *keys = @[ @"Return to copy", @"Return to open", @"Return to type it", @"", @"Return to run", @"Return to see it" ];
+    NSMutableString *news = [NSMutableString stringWithString:bc_clean(said[@"query"], 600, NO)];
+    for (NSUInteger at = 0; at < MIN(rows.count, BC_DROP_ROWS); at++) {
+        NSDictionary *row = rows[at];
+        if (![row isKindOfClass:NSDictionary.class]) {
+            continue;
+        }
+        for (NSUInteger i = 0; i < kinds.count; i++) {
+            NSString *text = bc_clean(row[kinds[i]], BC_DROP_TEXT, i == 0);
+            NSString *start = [starts[i] stringByReplacingOccurrencesOfString:@"*" withString:name];
+            if (text.length > 0 && [row[kinds[i]] length] <= (i < 4 ? BC_DROP_TEXT : BC_DROP_REQUEST) && (start.length > 0 || [text hasPrefix:@"/"])) {
+                NSString *icon = bc_clean(row[@"icon"], 80, NO);
+                [news appendFormat:@"\x1e%@\x1f%@\x1f%@\x1f%@\x1f%@\x1f%@%@", [row[@"place"] isEqual:@"last"] ? @"last" : @"first", bc_clean(row[@"name"], 200, NO), bc_clean(row[@"detail"], 300, NO),
+                    [icon containsString:@"/"] ? @"" : icon, keys[i], start, text];
+                break;
+            }
+        }
+    }
+    return news;
+}
+
+static void bc_drop_say(NSString *name, NSArray<NSDictionary *> *said) {
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        if (said == nil && [g_drop_page hasPrefix:[name stringByAppendingString:@"\n"]]) {
+            bc_page_put(BC_DROP_STOPPED);
+        }
+        for (NSDictionary *each in g_drop_page != nil ? said : nil) {
+            if (each[@"page"] != nil && [g_drop_page isEqualToString:[NSString stringWithFormat:@"%@\n%@\n", name, each[@"request"]]]) {
+                bc_page_put(bc_clean(each[@"page"], BC_DROP_TEXT * 5, YES));
+                break;
+            }
+        }
+        g_said = g_said ?: [NSMutableDictionary dictionary];
+        NSString *typed = bc_drop_query();
+        g_said[name] = said == nil ? nil : g_said[name];
+        NSUInteger at = [[said valueForKey:@"query"] indexOfObject:typed];
+        if (typed.length > 0 && said != nil && at != NSNotFound) {
+            g_said[name] = bc_drop_rows(name, said[at]);
+        }
+        typed = [typed stringByAppendingString:@"\x1e"];
+        NSMutableString *all = [NSMutableString string];
+        for (NSString *each in [g_said.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+            NSString *rows = g_said[each];
+            if (typed.length > 1 && [rows hasPrefix:typed] && all.length + rows.length < 170000) {
+                [all appendString:[rows substringFromIndex:typed.length - 1]];
+            }
+        }
+        bc_cartridge_put(@"+", all.length > 0 ? [g_typed stringByAppendingString:all] : @"", NO);
+    });
+}
+
+static void bc_drop_listen(BCDrop *drop, pid_t pid, int output) {
+    NSString *name = drop->name;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSMutableData *left = [NSMutableData data];
+        NSFileHandle *from = [[NSFileHandle alloc] initWithFileDescriptor:output closeOnDealloc:YES];
+        BOOL more = YES;
+        while (more && left.length < BC_DROP_LINE) {
+            @autoreleasepool {
+                NSData *got = from.availableData;
+                more = got.length > 0;
+                [left appendData:got];
+                NSMutableArray<NSDictionary *> *rows = [NSMutableArray array];
+                const uint8_t *start = left.bytes;
+                const uint8_t *end = start + left.length;
+                const uint8_t *stop;
+                while ((stop = memchr(start, '\n', (size_t)(end - start))) != NULL) {
+                    NSDictionary *said = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:start length:(NSUInteger)(stop - start)] options:0 error:NULL];
+                    if ([said isKindOfClass:NSDictionary.class]) {
+                        [rows insertObject:said atIndex:0];
+                        if (rows.count > BC_DROP_NEWEST) {
+                            [rows removeLastObject];
+                        }
+                    }
+                    start = stop + 1;
+                }
+                [left replaceBytesInRange:NSMakeRange(0, (NSUInteger)(start - (const uint8_t *)left.bytes)) withBytes:NULL length:0];
+                if (rows.count > 0) {
+                    bc_drop_say(name, rows);
+                    usleep(20000);
+                }
+            }
+        }
+        bc_drop_say(name, nil);
+        dispatch_sync(g_drop_queue, ^{
+            bc_drop_kill(drop);
+            waitpid(pid, NULL, 0);
+            bc_drop_shut(drop);
+            drop->pid = 0;
+            if (drop->again) {
+                drop->again = NO;
+                bc_drop_begin(name);
+            }
+        });
+    });
+}
+
+static NSString *bc_drop_spawn(BCDrop *drop) {
+    int (*disclaim)(posix_spawnattr_t *, int) = dlsym(RTLD_DEFAULT, "responsibility_spawnattrs_setdisclaim");
+    pid_t (*responsible)(pid_t) = dlsym(RTLD_DEFAULT, "responsibility_get_pid_responsible_for_pid");
+    int in[2] = { -1, -1 };
+    int out[2] = { -1, -1 };
+    posix_spawnattr_t attr;
+    posix_spawn_file_actions_t files;
+    sigset_t none, all;
+    sigemptyset(&none);
+    sigfillset(&all);
+    posix_spawnattr_init(&attr);
+    posix_spawn_file_actions_init(&files);
+    NSString *dir = bc_drop_copy(drop->name);
+    const char *run = [dir stringByAppendingPathComponent:@"run"].fileSystemRepresentation;
+    pid_t pid = 0;
+    BOOL ready = disclaim != NULL && responsible != NULL && disclaim(&attr, 1) == 0;
+    BOOL started = NO;
+    if (ready && pipe(in) == 0 && pipe(out) == 0) {
+        posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_START_SUSPENDED | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
+        posix_spawnattr_setsigdefault(&attr, &all);
+        posix_spawnattr_setsigmask(&attr, &none);
+        posix_spawn_file_actions_adddup2(&files, in[0], 0);
+        posix_spawn_file_actions_adddup2(&files, out[1], 1);
+        posix_spawn_file_actions_addopen(&files, 2, "/dev/null", O_WRONLY, 0);
+        _Pragma("clang diagnostic push") _Pragma("clang diagnostic ignored \"-Wdeprecated-declarations\"")
+        posix_spawn_file_actions_addchdir_np(&files, dir.fileSystemRepresentation);
+        _Pragma("clang diagnostic pop")
+        const char *home = [@"HOME=" stringByAppendingString:bc_drop_home()].UTF8String;
+        const char *tmp = [@"TMPDIR=" stringByAppendingString:NSTemporaryDirectory()].UTF8String;
+        char *env[] = { (char *)home, (char *)tmp, "PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LANG=en_US.UTF-8", "PYTHONDONTWRITEBYTECODE=1", "PYTHONUNBUFFERED=1", NULL };
+        char *args[] = { (char *)run, NULL };
+        started = posix_spawn(&pid, run, &files, &attr, args, env) == 0;
+        if (started && responsible(pid) != pid) {
+            kill(pid, SIGKILL);
+            waitpid(pid, NULL, 0);
+            started = ready = NO;
+        }
+    }
+    posix_spawnattr_destroy(&attr);
+    posix_spawn_file_actions_destroy(&files);
+    close(in[0]);
+    close(out[1]);
+    if (!started) {
+        close(in[1]);
+        close(out[0]);
+        return ready ? @"Its run file would not start" : @"This version of macOS can’t keep it apart from Claret";
+    }
+    fcntl(in[1], F_SETFD, FD_CLOEXEC);
+    fcntl(out[0], F_SETFD, FD_CLOEXEC);
+    fcntl(in[1], F_SETFL, O_NONBLOCK);
+    fcntl(in[1], F_SETNOSIGPIPE, 1);
+    drop->pid = pid;
+    drop->input = in[1];
+    bc_drop_listen(drop, pid, out[0]);
+    kill(pid, SIGCONT);
+    return nil;
+}
+
+static BOOL bc_drop_allow(NSString *name, NSString *hash) {
+    NSString *old = g_allowed[name];
+    BOOL saved = YES;
+    if (old != hash) {
+        NSString *path = bc_allowed_path();
+        g_allowed[name] = hash;
+        [NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
+        saved = [g_allowed writeToURL:[NSURL fileURLWithPath:path] error:NULL];
+        g_allowed[name] = saved ? hash : old;
+        g_unsaved = saved ? nil : name;
+        atomic_store(&g_any_on, g_allowed.count > 0);
+    }
+    return saved;
+}
+
+static BOOL bc_drop_on(BCDrop *drop) {
+    return drop->fault == nil && [g_allowed[drop->name] isEqualToString:drop->hash];
+}
+
+static void bc_drop_show(void) {
+    BCDrop *warned = g_drops[g_warned ?: @""];
+    NSMutableString *list = [NSMutableString string];
+    if (warned != nil) {
+        [list appendFormat:@"\x1e" "warn\x1fKeep %@ Off\x1f" "Claret did not make or check it\x1fxmark.circle\x1fReturn to keep it off\x1ftoggle:+"
+                            "\x1e" "warn\x1fTurn On %@\x1fIt can use your files and the internet, and see what you type here\x1f" "exclamationmark.triangle\x1fReturn only if you trust who made it\x1ftoggle:+%@", warned->title, warned->title, warned->name];
+    } else {
+        for (NSString *name in [g_drops.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+            BCDrop *drop = g_drops[name];
+            BOOL on = bc_drop_on(drop);
+            [list appendFormat:@"\x1e" "first\x1f%@\x1f%@  ·  Added by you  ·  %@\x1f%@\x1f%@\x1ftoggle:+%@", drop->title, drop->fault ?: [g_unsaved isEqualToString:name] ? @"Claret couldn’t save this. Is the disk full?" : drop->about, on ? @"On" : @"Off",
+                on ? @"checkmark.circle.fill" : @"circle", on ? @"Return to turn off  ·  Esc to go back" : drop->fault == nil ? @"Return to turn on  ·  Esc to go back" : @"Esc to go back", name];
+        }
+    }
+    bc_cartridge_put(@"+list", list, NO);
+}
+
+static void bc_drop_show_soon(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_sync(g_drop_queue, ^{
+            bc_drop_show();
+        });
+    });
+}
+
+static void bc_drop_forget(NSString *name) {
+    bc_drop_stop(g_drops[name]);
+    bc_drop_allow(name, nil);
+}
+
+static BCDrop *bc_drop_look(NSString *name) {
+    NSString *dir = bc_drop_dir(name);
+    BCDrop *seen = [BCDrop new];
+    BOOL folder = NO;
+    seen->name = name;
+    seen->input = -1;
+    if ([NSFileManager.defaultManager fileExistsAtPath:dir isDirectory:&folder] && folder) {
+        NSString *fault = nil;
+        seen->hash = bc_drop_hash(dir, &fault);
+        NSArray<NSString *> *card = fault != nil ? nil : [[NSString stringWithContentsOfFile:[dir stringByAppendingPathComponent:@"card"] encoding:NSUTF8StringEncoding error:NULL] componentsSeparatedByString:@"\n"];
+        NSString *title = bc_clean(card.firstObject, 40, NO);
+        seen->title = title.length > 0 ? title : name;
+        seen->about = bc_clean(card.count > 1 ? card[1] : @"", 80, NO);
+        seen->fault = fault ?: title.length == 0 ? @"Its card file needs a name on the first line" : nil;
+    }
+    return seen;
+}
+
+static void bc_drop_seen(BCDrop *seen) {
+    NSString *name = seen->name;
+    BCDrop *drop = g_drops[name];
+    if (drop != nil && [seen->hash isEqualToString:drop->hash]) {
+        drop->fault = seen->fault;
+        return;
+    }
+    [g_allowed[name] isEqualToString:seen->hash] ? bc_drop_stop(drop) : bc_drop_forget(name);
+    g_warned = [g_warned isEqualToString:name] ? nil : g_warned;
+    if (seen->hash == nil) {
+        bc_drop_kill(drop);
+        g_drops[name] = nil;
+    } else if (drop == nil) {
+        g_drops[name] = seen;
+    } else {
+        drop->hash = seen->hash;
+        drop->title = seen->title;
+        drop->about = seen->about;
+        drop->fault = seen->fault;
+    }
+}
+
+static void bc_drops_list(void) {
+    NSArray<NSString *> *known = g_drops.allKeys;
+    dispatch_async(g_disk_queue, ^{
+        NSArray *found = [NSFileManager.defaultManager contentsOfDirectoryAtPath:bc_drop_dir(@"") error:NULL] ?: @[];
+        for (NSString *name in [NSSet setWithArray:[known arrayByAddingObjectsFromArray:found]]) {
+            if ([name rangeOfString:@"^[a-z][a-z0-9_-]{0,31}$" options:NSRegularExpressionSearch].location != NSNotFound) {
+                BCDrop *seen = bc_drop_look(name);
+                dispatch_sync(g_drop_queue, ^{
+                    bc_drop_seen(seen);
+                });
+            }
+        }
+        bc_drop_show_soon();
+    });
+}
+
+static void bc_drop_typed(BCDrop *drop) {
+    if (g_sent.length > 0) {
+        bc_drop_send(drop, @{ @"event": @"typed", @"query": g_sent, @"now": @((uint64_t)time(NULL)) });
+    }
+}
+
+static BOOL bc_drop_copied(BCDrop *seen) {
+    NSString *copy = bc_drop_copy(seen->name);
+    NSFileManager *files = [NSFileManager new];
+    files.delegate = (id)seen;
+    [files removeItemAtPath:copy error:NULL];
+    [files createDirectoryAtPath:copy.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
+    [files copyItemAtPath:bc_drop_dir(seen->name) toPath:copy error:NULL];
+    NSString *fault = nil;
+    return [bc_drop_hash(copy, &fault) isEqualToString:seen->hash];
+}
+
+static BOOL bc_drop_waits(NSString *name) {
+    BCDrop *drop = g_drops[name];
+    return drop != nil && drop->pid == 0 && bc_drop_on(drop);
+}
+
+static void bc_drop_begin(NSString *name) {
+    BCDrop *drop = g_drops[name];
+    siginfo_t gone = { 0 };
+    if (drop != nil && drop->pid != 0 && (waitid(P_PID, (id_t)drop->pid, &gone, WEXITED | WNOHANG | WNOWAIT) != 0 || gone.si_pid != 0 || !bc_drop_send(drop, @{ @"event": @"open" }))) {
+        bc_drop_kill(drop);
+        drop->again = YES;
+        return;
+    }
+    dispatch_async(g_disk_queue, ^{
+        BCDrop *seen = bc_drop_look(name);
+        __block BOOL start = NO;
+        dispatch_sync(g_drop_queue, ^{
+            bc_drop_seen(seen);
+            start = bc_drop_waits(name);
+        });
+        BOOL copied = start && bc_drop_copied(seen);
+        dispatch_sync(g_drop_queue, ^{
+            BCDrop *now = g_drops[name];
+            if (start && bc_drop_waits(name)) {
+                now->fault = copied ? bc_drop_spawn(now) : @"Claret couldn’t make its own copy to run";
+                if (now->fault != nil) {
+                    bc_drop_forget(name);
+                }
+            }
+            bc_drop_typed(now);
+            bc_drop_show_soon();
+        });
+    });
+}
+
+static void bc_drop_toggle(NSString *name) {
+    BCDrop *drop = g_drops[name];
+    BOOL sure = [g_warned isEqualToString:name];
+    g_warned = nil;
+    if (drop != nil && drop->fault == nil) {
+        if (bc_drop_on(drop)) {
+            bc_drop_forget(name);
+        } else if (!sure) {
+            g_warned = name;
+        } else if (bc_drop_allow(name, drop->hash)) {
+            bc_drop_begin(name);
+        }
+    }
+    bc_drop_show();
+}
+
+int32_t bc_dropin_start(NSString *id, NSString *request) {
+    NSString *name = [id substringFromIndex:1];
+    if ([request isEqualToString:@"toggle"]) {
+        dispatch_sync(g_drop_queue, ^{
+            bc_drop_toggle(name);
+            if (name.length == 0) {
+                bc_drops_list();
+            }
+        });
+        return 0;
+    }
+    if (name.length == 0) {
+        g_typed = request.length > 0 ? [request substringFromIndex:6] : g_typed;
+        NSString *typed = bc_drop_query();
+        if (atomic_load(&g_any_on)) {
+            dispatch_async(g_drop_queue, ^{
+                g_sent = typed;
+                for (NSString *each in g_allowed.allKeys) {
+                    request.length == 0 ? bc_drop_begin(each) : bc_drop_typed(g_drops[each]);
+                }
+            });
+        }
+        return 0;
+    }
+    if (request.length == 0) {
+        return 0;
+    }
+    BOOL page = [request hasPrefix:@"p"];
+    NSString *text = [request substringFromIndex:1];
+    uint64_t turn = bc_begin();
+    g_drop_page = page ? [NSString stringWithFormat:@"%@\n%@\n", name, text] : nil;
+    dispatch_async(g_drop_queue, ^{
+        BCDrop *drop = g_drops[name];
+        if (drop != nil && !bc_drop_send(drop, @{ @"event": page ? @"page" : @"run", @"request": text })) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                bc_fail(turn, BC_DROP_STOPPED);
+            });
+        }
+    });
+    return 0;
+}
+
+void bc_dropin_page_stop(void) {
+    NSString *name = [g_drop_page componentsSeparatedByString:@"\n"].firstObject;
+    g_drop_page = nil;
+    if (name != nil) {
+        dispatch_async(g_drop_queue, ^{
+            bc_drop_send(g_drops[name], @{ @"event": @"stop" });
+        });
+    }
+}
+
+void bc_dropins_shutdown(void) {
+    dispatch_sync(g_drop_queue, ^{
+        for (BCDrop *drop in g_drops.allValues) {
+            bc_drop_kill(drop);
+        }
+        g_allowed = nil;
+    });
+}

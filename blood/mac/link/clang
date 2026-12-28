@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/clang -Wno-unused-command-line-argument -Wl,-rename_section,__TEXT,__blood_blame,__DATA_CONST,__blood_blame "$@"

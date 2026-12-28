@@ -1,8 +1,94 @@
 # Make a cartridge
 
-A cartridge adds one job to Claret. It is a folder in `blood/cartridges/`. Drop the folder in, build, and it appears in the Cartridges list, switched off. Take the folder out and nothing of it is left. No other file changes.
+A cartridge adds one job to Claret. There are two kinds:
 
-## Start from the example
+| | Drop-in | Built-in |
+| --- | --- | --- |
+| Where it goes | `~/.config/claret/cartridges/<name>/` | `blood/cartridges/<name>/` |
+| To add it | Put the folder there | Put the folder there and build Claret |
+| Written in | Any language | Blood, and Objective-C if it needs macOS |
+| Runs | As its own program | Inside Claret, with Claret's permissions |
+| Can do | Rows as you type, pages of text, jobs | Also file actions, choosing an app or folder, and shortcuts |
+
+Both appear in the Cartridges list, switched off. Take the folder out and it is gone from Claret.
+
+## Make a drop-in
+
+```bash
+mkdir -p ~/.config/claret/cartridges
+cp -R docs/example-drop-in/count ~/.config/claret/cartridges/count
+```
+
+Open Claret, type `cartridges`, and turn on Count Words. Then type `count some words`. The example needs Python 3.
+
+The folder's name uses small letters, digits, `_` and `-`, starts with a letter, and has at most 32 characters. Two files are needed:
+
+- `card` is plain text. The first line is the name, and the second is the line shown in the Cartridges list.
+- `run` is the program. It can be a script with a `#!` line, or a compiled file, and has to be executable: `chmod +x run`.
+
+Claret starts `run` once and keeps it running. It writes one line of JSON to its input for each event, and reads one line of JSON at a time from its output.
+
+| Claret sends | When |
+| --- | --- |
+| `{"event":"typed","query":"count a b","now":1767000000}` | The person typed. `now` is the time in seconds since 1970 |
+| `{"event":"open"}` | Claret was opened while you were already running |
+| `{"event":"run","request":"…"}` | `Return` on your `run` row. Claret has closed |
+| `{"event":"page","request":"…"}` | `Return` on your `page` row. Claret shows a waiting page |
+| `{"event":"stop"}` | The page was closed |
+| `{"event":"off"}` | You are being switched off. Delete what you stored. You have one second |
+
+Answer `typed` with rows, and with the same `query`, so that Claret can drop an answer that comes too late:
+
+```json
+{"query": "count a b", "rows": [{"name": "2 words", "detail": "a b", "icon": "textformat.123", "copy": "2 words"}]}
+```
+
+Answer `page` with `{"request": "…", "page": "the text"}`, with the same `request`. Send it again to replace the text.
+
+Each row has a `name`, and can have a `detail` and an `icon`, which is an [SF Symbol](https://developer.apple.com/sf-symbols/) name. Add `"place": "last"` to put it below Claret's own results. It also has exactly one of these, which says what `Return` does:
+
+| Field | On `Return` |
+| --- | --- |
+| `copy` | Copies the text |
+| `open` | Opens a link, app, file or folder |
+| `type` | Puts the words in the search field |
+| `file` | Opens the file at this full path. The row gets everything files have, such as Quick Look and dragging |
+| `run` | Closes Claret and sends you the request |
+| `page` | Opens a page of text that you fill |
+
+Claret writes the line that says what `Return` does, so it is always true.
+
+Good to know:
+
+- Send each answer at once. In Python, use `print(…, flush=True)`.
+- Answer other words with no rows, and answer fast. If you are slow, read ahead and answer only the newest line.
+- You are sent nothing, and your rows are not shown, when the search is empty or longer than 600 characters. Your rows are also left out while someone types `cartridges`.
+- If you print faster than Claret reads, only your newest 100 lines are used each time.
+- Only the first 8 rows are read. A line can be 1 MB, a page 100,000 characters.
+- A row is left out if its text is empty or longer than 20,000 characters, or 4,000 for `run` and `page`.
+- The folder can hold 500 files and 20 MB, and no links inside it. The folder itself can be a link to where you keep it. It has to be on this Mac, not on a network disk. `.git` and `.DS_Store` are left out of the check and of the copy that runs. Save your own data somewhere else, because changing a file in the folder switches the drop-in off.
+- You start in a copy of your folder that is made again each time, with only `HOME`, `TMPDIR`, `PATH`, `LANG` and two Python settings in the environment. What you write to the error output is thrown away, so test in a terminal: `echo '{"event":"typed","query":"count a b","now":0}' | ./run`
+- If you exit, Claret starts you again the next time it is opened, and first ends anything you left running.
+
+### What keeps drop-ins safe
+
+A drop-in is someone else's program. Claret does not check what it does.
+
+- It never runs until the person turns it on. The first `Return` only shows a warning, with staying off selected.
+- Claret remembers the exact contents of the folder. If any file changes, even back to an earlier version, the drop-in is stopped, switched off, and warned about again. Claret looks when it opens and when the Cartridges list opens.
+- What runs is a private copy, checked after it is made, so a file that changes later is never run by accident.
+- It runs as its own program. macOS asks for it separately, so it can't use the permissions Claret has. If macOS can't keep them apart, Claret does not start it.
+- **It can still do what any program you start can do**: read and change ordinary files, use the internet, and see everything typed in Claret while it is on.
+- Turning it off, or quitting Claret, stops it and what it started. A program that sets out to stay running can get around this.
+- To remove it, turn it off and delete its folder. Claret forgets that it was allowed.
+
+The list of allowed drop-ins is in `~/.local/state/claret/allowed_cartridges.plist`.
+
+## Make a built-in
+
+The rest of this page is about cartridges that are built into Claret.
+
+### Start from the example
 
 ```bash
 cp -R docs/example-cartridge/count blood/cartridges/count
@@ -15,7 +101,7 @@ To make your own, copy the folder under a new name and change the name in three 
 
 To try it in the app, run `./install-app.sh`, open Claret, type `cartridges`, and turn yours on.
 
-## The two functions
+### The two functions
 
 Every cartridge has `<name>/<name>.blood`, which starts with `namespace cartridge.<name>` and has these two functions:
 
@@ -64,7 +150,7 @@ pub fn answer(question: cartridge.Question) -> cartridge.Answer
 
 `blood/cartridge.blood` has all of this, and four helpers: `lower`, `words_after`, `last_part` and `most_rows`, the number of rows Claret can show. `cartridge.typed(query, news)` makes a question for tests.
 
-## Native code
+### Native code
 
 Most cartridges don't need any. If yours has to ask macOS for something, add `<name>.m` to the folder. It can use what is in `blood/mac/bc_cartridge.h` and nothing else from Claret:
 
@@ -124,7 +210,7 @@ The turn number drops an answer that arrives after `off` or after a newer reques
 
 Make every function and variable `static`, and start their names with your cartridge's name. If macOS needs a reason for a permission, put that key in `<name>/Info.plist`.
 
-## Rules
+### Rules
 
 `bash build.sh` stops on these:
 
@@ -142,6 +228,6 @@ Reviewers look for these:
 
 Cartridges run inside Claret, with Claret's permissions, so read one before you build it.
 
-## Share it
+### Share it
 
 Open a pull request with the folder and a line in the README. The whole app has to stay under 1,000,000 bytes, so keep it small. `eval/cartridges/check_removable.sh` checks that Claret still builds without your cartridge, and that the example still works.
