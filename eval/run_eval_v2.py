@@ -231,44 +231,21 @@ def bench_file_index(blood_bin, files_cache, iters, passes):
         }
 
 
-def bench_ui_startup_and_footprint(dylib_path, reps=3):
-    script = """
-import ctypes, json, os, re, subprocess, sys, time
-dylib = sys.argv[1]
-lib = ctypes.CDLL(dylib)
-lib.bc_ui_init.argtypes = [ctypes.c_uint32]
-lib.bc_ui_init.restype = ctypes.c_int32
-lib.bc_ui_shutdown.argtypes = []
-t0 = time.perf_counter()
-rc = lib.bc_ui_init(0)
-dt_ms = (time.perf_counter() - t0) * 1000.0
-fp_out = subprocess.check_output(["footprint", "-p", str(os.getpid()), "-f", "bytes"], text=True)
-fp_bytes = 0
-for line in fp_out.splitlines():
-    if "Footprint:" in line:
-        m = re.search(r"Footprint:\\s*([0-9]+)", line)
-        if m:
-            fp_bytes = int(m.group(1))
-            break
-lib.bc_ui_shutdown()
-print(json.dumps({"rc": rc, "init_ms": dt_ms, "footprint_mib": fp_bytes / (1024.0 * 1024.0)}))
-"""
-    init_ms = []
-    fp_mib = []
-    for _ in range(reps):
-        out = subprocess.check_output([sys.executable, "-c", script, str(dylib_path)], text=True)
-        obj = json.loads(out.strip().splitlines()[-1])
-        if obj["rc"] != 0:
-            raise RuntimeError(f"bc_ui_init returned {obj['rc']}")
-        init_ms.append(obj["init_ms"])
-        fp_mib.append(obj["footprint_mib"])
-    return {
-        "reps": reps,
-        "init_ms_median": round(statistics.median(init_ms), 2),
-        "init_ms_range": [round(min(init_ms), 2), round(max(init_ms), 2)],
-        "footprint_mib_median": round(statistics.median(fp_mib), 2),
-        "footprint_mib_range": [round(min(fp_mib), 2), round(max(fp_mib), 2)],
-    }
+def bench_ui_startup_and_footprint(dylib_path, reps=11):
+    with tempfile.TemporaryDirectory(prefix="claret-startup") as tmp:
+        tool = Path(tmp) / "ui_startup"
+        subprocess.run(["clang", "-O2", "-Wall", "-Werror", str(ROOT / "eval/ui_startup.c"), "-o", str(tool)], check=True)
+        env = {"HOME": tmp, "PATH": "/usr/bin:/bin"}
+        runs = []
+        for _ in range(reps + 1):
+            out = subprocess.run([str(tool), str(Path(dylib_path).resolve())], env=env, stdout=subprocess.PIPE, text=True, timeout=30, check=True)
+            runs.append(json.loads(out.stdout))
+    result = {"reps": reps, "first_load_ms": round(runs[0]["load_ms"], 2), "first_init_ms": round(runs[0]["init_ms"], 2)}
+    for key in ("load_ms", "init_ms", "footprint_mib"):
+        values = [r[key] for r in runs[1:]]
+        result[f"{key}_median"] = round(statistics.median(values), 2)
+        result[f"{key}_range"] = [round(min(values), 2), round(max(values), 2)]
+    return result
 
 
 def summarize_splits(rows):
@@ -399,7 +376,7 @@ def main():
 
     ui_bench = None
     if not args.skip_ui and os.path.exists(args.dylib):
-        ui_bench = bench_ui_startup_and_footprint(args.dylib, reps=3)
+        ui_bench = bench_ui_startup_and_footprint(args.dylib)
 
     uptime_after = run_cmd_line(["uptime"])
     summary = {
