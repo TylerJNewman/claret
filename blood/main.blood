@@ -251,6 +251,53 @@ priv fn next_flag_value(args: Vec<str>, idx: u64, flag: str) -> str needs { std.
     val.clone()
 }
 
+priv fn is_repeated(seen: bool, flag: str) -> bool needs { std.sys.Stdio } {
+    if seen { std.sys.Stdio.eprintln("Duplicate ${flag}") }
+    seen
+}
+
+priv fn parse_number(raw: str, flag: str) -> Option<u64> needs { std.sys.Stdio } {
+    let n = (try std.num.parse_u64(raw)).ok()
+    if n is .None { std.sys.Stdio.eprintln("Invalid ${flag} value") }
+    n
+}
+
+priv fn read_queries(path: str, mut queries: Vec<JsonQuery>) -> bool needs { std.sys.Fs, std.sys.Stdio } {
+    let raw = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("Failed to read queries: ${path}")
+            return false
+        }
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("Invalid UTF-8 in queries: ${path}")
+            return false
+        }
+    }
+    for line in raw.lines() {
+        if !line.is_empty() {
+            if (try parse_jsonl_query(line)).ok() is .Some(q) {
+                queries.push(q)
+            } else {
+                std.sys.Stdio.eprintln("Invalid JSONL query line")
+                return false
+            }
+        }
+    }
+    true
+}
+
+priv fn push_result_head(mut out: std.bytes.Bytes, query: JsonQuery, ns: u64) {
+    out.push_str("{\"id\":\"")
+    push_json_escaped(mut out, query.id)
+    out.push_str("\",\"query\":\"")
+    push_json_escaped(mut out, query.query)
+    out.push_str("\",\"ns\":")
+    out.push_u64(ns)
+    out.push_str(",\"top\":[")
+}
+
 priv fn adopt_or_warn(home: str, own_frecency: bool) needs { std.sys.Fs, std.sys.Stdio } {
     if !adopt_bloodcast_files(home, own_frecency) {
         std.sys.Stdio.eprintln("claret: could not move all BloodCast settings and history")
@@ -293,54 +340,54 @@ pub fn run(args: Vec<str>, home: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
         } else if is_bundle && flag.starts_with("-psn_") {
             i += 1
         } else if flag == "--ui" {
-            if has_ui { std.sys.Stdio.eprintln("Duplicate --ui"); return 2u8 }
+            if is_repeated(has_ui, flag) { return 2u8 }
             has_ui = true
             i += 1
         } else if flag == "--background" {
-            if ui_background { std.sys.Stdio.eprintln("Duplicate --background"); return 2u8 }
+            if is_repeated(ui_background, flag) { return 2u8 }
             ui_background = true
             i += 1
         } else if flag == "--live" {
-            if live_mode { std.sys.Stdio.eprintln("Duplicate --live"); return 2u8 }
+            if is_repeated(live_mode, flag) { return 2u8 }
             live_mode = true
             i += 1
         } else if flag == "--corpus" {
-            if has_corpus { std.sys.Stdio.eprintln("Duplicate --corpus"); return 2u8 }
+            if is_repeated(has_corpus, flag) { return 2u8 }
             corpus_path = try { next_flag_value(args, i, "--corpus")? } catch { std.Malformed { .. } => return 2u8 }
             has_corpus = true
             i += 2
         } else if flag == "--files-cache" {
-            if has_files_cache { std.sys.Stdio.eprintln("Duplicate --files-cache"); return 2u8 }
+            if is_repeated(has_files_cache, flag) { return 2u8 }
             files_cache_path = try { next_flag_value(args, i, "--files-cache")? } catch { std.Malformed { .. } => return 2u8 }
             has_files_cache = true
             i += 2
         } else if flag == "--frecency" {
-            if has_frec { std.sys.Stdio.eprintln("Duplicate --frecency"); return 2u8 }
+            if is_repeated(has_frec, flag) { return 2u8 }
             frec_path = try { next_flag_value(args, i, "--frecency")? } catch { std.Malformed { .. } => return 2u8 }
             has_frec = true
             i += 2
         } else if flag == "--queries" {
-            if has_queries { std.sys.Stdio.eprintln("Duplicate --queries"); return 2u8 }
+            if is_repeated(has_queries, flag) { return 2u8 }
             queries_path = try { next_flag_value(args, i, "--queries")? } catch { std.Malformed { .. } => return 2u8 }
             has_queries = true
             i += 2
         } else if flag == "--query" {
-            if has_query { std.sys.Stdio.eprintln("Duplicate --query"); return 2u8 }
+            if is_repeated(has_query, flag) { return 2u8 }
             single_query = try { next_flag_value(args, i, "--query")? } catch { std.Malformed { .. } => return 2u8 }
             has_query = true
             i += 2
         } else if flag.starts_with("--query=") {
-            if has_query { std.sys.Stdio.eprintln("Duplicate --query"); return 2u8 }
+            if is_repeated(has_query, "--query") { return 2u8 }
             single_query = flag[8u64..flag.len()].clone()
             has_query = true
             i += 1
         } else if flag == "--record" {
-            if has_record { std.sys.Stdio.eprintln("Duplicate --record"); return 2u8 }
+            if is_repeated(has_record, flag) { return 2u8 }
             record_id = try { next_flag_value(args, i, "--record")? } catch { std.Malformed { .. } => return 2u8 }
             has_record = true
             i += 2
         } else if flag == "--mode" {
-            if has_mode { std.sys.Stdio.eprintln("Duplicate --mode"); return 2u8 }
+            if is_repeated(has_mode, flag) { return 2u8 }
             let mv = try { next_flag_value(args, i, "--mode")? } catch { std.Malformed { .. } => return 2u8 }
             if mv == "v0" {
                 mode = 0u8
@@ -357,20 +404,9 @@ pub fn run(args: Vec<str>, home: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
             has_mode = true
             i += 2
         } else if flag == "--iters" {
-            if has_iters { std.sys.Stdio.eprintln("Duplicate --iters"); return 2u8 }
+            if is_repeated(has_iters, flag) { return 2u8 }
             let iv = try { next_flag_value(args, i, "--iters")? } catch { std.Malformed { .. } => return 2u8 }
-            iters = try {
-                std.num.parse_u64(iv)?
-            } catch {
-                std.Malformed { .. } => {
-                    std.sys.Stdio.eprintln("Invalid --iters value")
-                    return 2u8
-                }
-                std.Overflow { .. } => {
-                    std.sys.Stdio.eprintln("Invalid --iters value")
-                    return 2u8
-                }
-            }
+            if parse_number(iv, flag) is .Some(n) { iters = n } else { return 2u8 }
             if iters == 0u64 {
                 std.sys.Stdio.eprintln("--iters must be positive")
                 return 2u8
@@ -378,21 +414,9 @@ pub fn run(args: Vec<str>, home: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
             has_iters = true
             i += 2
         } else if flag == "--now" {
-            if has_now { std.sys.Stdio.eprintln("Duplicate --now"); return 2u8 }
+            if is_repeated(has_now, flag) { return 2u8 }
             let nv = try { next_flag_value(args, i, "--now")? } catch { std.Malformed { .. } => return 2u8 }
-            let parsed = try {
-                std.num.parse_u64(nv)?
-            } catch {
-                std.Malformed { .. } => {
-                    std.sys.Stdio.eprintln("Invalid --now value")
-                    return 2u8
-                }
-                std.Overflow { .. } => {
-                    std.sys.Stdio.eprintln("Invalid --now value")
-                    return 2u8
-                }
-            }
-            now_override = .Some(parsed)
+            if parse_number(nv, flag) is .Some(n) { now_override = .Some(n) } else { return 2u8 }
             has_now = true
             i += 2
         } else {
@@ -518,69 +542,38 @@ pub fn run(args: Vec<str>, home: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
             let _ = try { std.sys.Stdio.write_out(out.view_of())? } catch { std.sys.IoError { .. } => return 1u8 }
             return 0u8
         }
-        let qraw_f = try {
-            std.sys.Fs.read_text(queries_path)?
-        } catch {
-            std.sys.IoError { .. } => {
-                std.sys.Stdio.eprintln("Failed to read queries: ${queries_path}")
-                return 2u8
-            }
-            std.Malformed { .. } => {
-                std.sys.Stdio.eprintln("Invalid UTF-8 in queries: ${queries_path}")
-                return 2u8
-            }
-        }
-        let qlines_f = qraw_f.lines()
+        let queries = Vec.new<JsonQuery>()
+        if !read_queries(queries_path, mut queries) { return 2u8 }
         let out_f = std.bytes.Bytes.with_capacity(8192)
-        let qi_f: u64 = 0
-        while qi_f < qlines_f.len() {
-            let clean = qlines_f[qi_f]
-            if !clean.is_empty() {
-                let parsed = try {
-                    parse_jsonl_query(clean)?
-                } catch {
-                    std.Malformed { .. } => {
-                        std.sys.Stdio.eprintln("Invalid JSONL query line")
-                        return 2u8
-                    }
-                }
-                let qid = parsed.id
-                let q = parsed.query
+        for query in queries {
+            let q = query.query
+            query_file_index(fi, empty_recent, boosts, q, 8, mut m, mut rows)
+            query_file_index(fi, empty_recent, boosts, q, 8, mut m, mut rows)
+            let t0 = std.sys.Clock.now()
+            let k: u64 = 0
+            while k < iters {
                 query_file_index(fi, empty_recent, boosts, q, 8, mut m, mut rows)
-                query_file_index(fi, empty_recent, boosts, q, 8, mut m, mut rows)
-                let t0 = std.sys.Clock.now()
-                let k: u64 = 0
-                while k < iters {
-                    query_file_index(fi, empty_recent, boosts, q, 8, mut m, mut rows)
-                    k += 1
-                }
-                let t1 = std.sys.Clock.now()
-                let elapsed_ns = (t1 - t0) / iters
-                out_f.push_str("{\"id\":\"")
-                push_json_escaped(mut out_f, qid)
-                out_f.push_str("\",\"query\":\"")
-                push_json_escaped(mut out_f, q)
-                out_f.push_str("\",\"ns\":")
-                out_f.push_u64(elapsed_ns)
-                out_f.push_str(",\"top\":[")
-                let j: u64 = 0
-                while j < rows.len() {
-                    if j > 0u64 { out_f.push_str(",") }
-                    let r = rows[j]
-                    out_f.push_str("{\"id\":\"")
-                    push_json_escaped_bytes(mut out_f, r.id)
-                    out_f.push_str("\",\"name\":\"")
-                    push_json_escaped_bytes(mut out_f, r.name)
-                    out_f.push_str("\",\"target\":\"")
-                    push_json_escaped_bytes(mut out_f, r.target)
-                    out_f.push_str("\",\"score\":")
-                    out_f.push_i64(r.score)
-                    out_f.push_str("}")
-                    j += 1
-                }
-                out_f.push_str("]}\n")
+                k += 1
             }
-            qi_f += 1
+            let t1 = std.sys.Clock.now()
+            let elapsed_ns = (t1 - t0) / iters
+            push_result_head(mut out_f, query, elapsed_ns)
+            let j: u64 = 0
+            while j < rows.len() {
+                if j > 0u64 { out_f.push_str(",") }
+                let r = rows[j]
+                out_f.push_str("{\"id\":\"")
+                push_json_escaped_bytes(mut out_f, r.id)
+                out_f.push_str("\",\"name\":\"")
+                push_json_escaped_bytes(mut out_f, r.name)
+                out_f.push_str("\",\"target\":\"")
+                push_json_escaped_bytes(mut out_f, r.target)
+                out_f.push_str("\",\"score\":")
+                out_f.push_i64(r.score)
+                out_f.push_str("}")
+                j += 1
+            }
+            out_f.push_str("]}\n")
         }
         let _ = try { std.sys.Stdio.write_out(out_f.view_of())? } catch { std.sys.IoError { .. } => return 1u8 }
         return 0u8
@@ -649,71 +642,40 @@ pub fn run(args: Vec<str>, home: str) -> u8 needs { std.sys.Fs, std.sys.Stdio, s
         return 0u8
     }
 
-    let qraw = try {
-        std.sys.Fs.read_text(queries_path)?
-    } catch {
-        std.sys.IoError { .. } => {
-            std.sys.Stdio.eprintln("Failed to read queries: ${queries_path}")
-            return 2u8
-        }
-        std.Malformed { .. } => {
-            std.sys.Stdio.eprintln("Invalid UTF-8 in queries: ${queries_path}")
-            return 2u8
-        }
-    }
-    let qlines = qraw.lines()
+    let queries = Vec.new<JsonQuery>()
+    if !read_queries(queries_path, mut queries) { return 2u8 }
     let out = std.bytes.Bytes.with_capacity(8192)
     let id_buf = std.bytes.Bytes.with_capacity(64)
-    let qi: u64 = 0
-    while qi < qlines.len() {
-        let clean = qlines[qi]
-        if !clean.is_empty() {
-            let parsed = try {
-                parse_jsonl_query(clean)?
-            } catch {
-                std.Malformed { .. } => {
-                    std.sys.Stdio.eprintln("Invalid JSONL query line")
-                    return 2u8
-                }
-            }
-            let qid = parsed.id
-            let q = parsed.query
+    for query in queries {
+        let q = query.query
+        query_index(index, q, 8, mode, mut m, mut scratch, mut top)
+        query_index(index, q, 8, mode, mut m, mut scratch, mut top)
+        let t0 = std.sys.Clock.now()
+        let k: u64 = 0
+        while k < iters {
             query_index(index, q, 8, mode, mut m, mut scratch, mut top)
-            query_index(index, q, 8, mode, mut m, mut scratch, mut top)
-            let t0 = std.sys.Clock.now()
-            let k: u64 = 0
-            while k < iters {
-                query_index(index, q, 8, mode, mut m, mut scratch, mut top)
-                k += 1
-            }
-            let t1 = std.sys.Clock.now()
-            let elapsed_ns = (t1 - t0) / iters
-            out.push_str("{\"id\":\"")
-            push_json_escaped(mut out, qid)
-            out.push_str("\",\"query\":\"")
-            push_json_escaped(mut out, q)
-            out.push_str("\",\"ns\":")
-            out.push_u64(elapsed_ns)
-            out.push_str(",\"top\":[")
-            let j: u64 = 0
-            while j < top.len() {
-                if j > 0u64 { out.push_str(",") }
-                let h = top[j]
-                let e = index.entries[h.idx]
-                id_buf.clear()
-                push_entry_id(mut id_buf, index, e)
-                out.push_str("{\"id\":\"")
-                push_json_escaped_bytes(mut out, id_buf.view_of())
-                out.push_str("\",\"name\":\"")
-                push_json_escaped_bytes(mut out, entry_name_slice(index, e))
-                out.push_str("\",\"score\":")
-                out.push_i64(h.score)
-                out.push_str("}")
-                j += 1
-            }
-            out.push_str("]}\n")
+            k += 1
         }
-        qi += 1
+        let t1 = std.sys.Clock.now()
+        let elapsed_ns = (t1 - t0) / iters
+        push_result_head(mut out, query, elapsed_ns)
+        let j: u64 = 0
+        while j < top.len() {
+            if j > 0u64 { out.push_str(",") }
+            let h = top[j]
+            let e = index.entries[h.idx]
+            id_buf.clear()
+            push_entry_id(mut id_buf, index, e)
+            out.push_str("{\"id\":\"")
+            push_json_escaped_bytes(mut out, id_buf.view_of())
+            out.push_str("\",\"name\":\"")
+            push_json_escaped_bytes(mut out, entry_name_slice(index, e))
+            out.push_str("\",\"score\":")
+            out.push_i64(h.score)
+            out.push_str("}")
+            j += 1
+        }
+        out.push_str("]}\n")
     }
     let _ = try { std.sys.Stdio.write_out(out.view_of())? } catch { std.sys.IoError { .. } => return 1u8 }
     0u8
