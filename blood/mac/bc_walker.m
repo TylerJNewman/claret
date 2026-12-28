@@ -41,21 +41,21 @@ void bc_ui_set_walk_config(
     pthread_mutex_unlock(&g_files_mu);
 }
 
-static const char *BC_SKIP_DIRS[] = {
+static const char BC_SKIP_DIRS[][13] = {
     "Library", "node_modules", "target", "dist", "build", "Pods",
     "DerivedData", "vendor", "venv", "__pycache__", "Applications",
-    "Caches", "Cache", NULL
+    "Caches", "Cache", ""
 };
 
-static const char *BC_PKG_EXTS[] = {
+static const char BC_PKG_EXTS[][15] = {
     ".app", ".framework", ".bundle", ".plugin", ".kext", ".xcodeproj",
     ".xcworkspace", ".xcassets", ".playground", ".photoslibrary",
     ".musiclibrary", ".tvlibrary", ".lproj", ".noindex", ".pkg", ".rtfd",
-    ".pages", ".numbers", ".key", ".appex", ".xpc", NULL
+    ".pages", ".numbers", ".key", ".appex", ".xpc", ""
 };
 
 static int bc_is_skip_dir_ex(const char *name, const char *const *extra_skips, int n_extra_skips) {
-    for (int i = 0; BC_SKIP_DIRS[i] != NULL; i++) {
+    for (int i = 0; BC_SKIP_DIRS[i][0] != 0; i++) {
         if (strcmp(name, BC_SKIP_DIRS[i]) == 0) return 1;
     }
     for (int i = 0; i < n_extra_skips; i++) {
@@ -89,7 +89,7 @@ static int bc_is_media_library(const char *name, size_t len) {
 }
 
 static int bc_is_pkg_dir(const char *name, size_t len) {
-    for (int i = 0; BC_PKG_EXTS[i] != NULL; i++) {
+    for (int i = 0; BC_PKG_EXTS[i][0] != 0; i++) {
         size_t elen = strlen(BC_PKG_EXTS[i]);
         if (len > elen && strcasecmp(name + len - elen, BC_PKG_EXTS[i]) == 0) return 1;
     }

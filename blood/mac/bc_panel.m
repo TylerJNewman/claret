@@ -422,7 +422,7 @@ static void bc_theme_apply_text(bc_theme_t *t) {
 
 typedef struct {
     const char *symbol;
-    CGFloat r, g, b;
+    uint8_t r, g, b;
 } bc_look_t;
 
 static const bc_look_t BC_LOOKS[10] = {
