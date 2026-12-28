@@ -124,8 +124,12 @@ static NSTextField *g_opens_label = nil;
 static NSTextField *g_heading = nil;
 static NSTextField *g_legend = nil;
 static CGFloat g_heading_h = 0.0;
+static NSTextField *g_whole = nil;
+static CGFloat g_whole_h = 0.0;
+static double g_careful_until = 0.0;
 static CGFloat g_footer_h = 0.0;
 static NSString *g_note = @"";
+static BOOL g_note_is_new = NO;
 static NSView *g_divider_bottom = nil;
 static NSMutableArray<NSString *> *g_result_keys = nil;
 static NSScrollView *g_page = nil;
@@ -340,8 +344,25 @@ void bc_cartridge_event(void) {
     bc_wake_app();
 }
 
+static BOOL bc_too_soon(void) {
+    return g_page_busy || ((g_mode_flags & BC_MODE_CAREFUL) != 0u && CACurrentMediaTime() < g_careful_until);
+}
+
+static void bc_hold_for_reading(void) {
+    g_careful_until = CACurrentMediaTime() + 0.4;
+    uint32_t kept = 0;
+    for (uint32_t i = 0; i < g_ev_count; i++) {
+        __typeof__(g_ev_q[0]) ev = g_ev_q[(g_ev_head + i) % BC_EV_Q_CAP];
+        if (ev.kind != BC_EV_ACTIVATE && ev.kind != BC_EV_REVEAL) {
+            g_ev_q[(g_ev_head + kept++) % BC_EV_Q_CAP] = ev;
+        }
+    }
+    g_ev_count = kept;
+    g_ev_tail = (g_ev_head + kept) % BC_EV_Q_CAP;
+}
+
 static void bc_trigger_activate(uint32_t idx) {
-    if (idx >= g_result_count) {
+    if (idx >= g_result_count || bc_too_soon()) {
         return;
     }
     if ((g_result_caps[idx] & BC_CAP_DISMISS_ON_ACTIVATE) != 0u) {
@@ -350,8 +371,14 @@ static void bc_trigger_activate(uint32_t idx) {
     bc_emit_event(BC_EV_ACTIVATE, idx);
 }
 
+static void bc_pick(uint32_t idx) {
+    if ((g_mode_flags & BC_MODE_CAREFUL) == 0u) {
+        bc_trigger_activate(idx);
+    }
+}
+
 static void bc_trigger_path_action(uint32_t ev, uint32_t idx) {
-    if (idx >= g_result_count) {
+    if (idx >= g_result_count || bc_too_soon()) {
         return;
     }
     uint32_t cap = g_result_caps[idx];
@@ -363,7 +390,9 @@ static void bc_trigger_path_action(uint32_t ev, uint32_t idx) {
     if (need == 0u || (cap & need) == 0u) {
         return;
     }
-    bc_dismiss_panel_visual(BC_DISMISS_ACTIVATED, 0);
+    if (ev != BC_EV_REVEAL || (cap & BC_CAP_OTHER_STAYS) == 0u) {
+        bc_dismiss_panel_visual(BC_DISMISS_ACTIVATED, 0);
+    }
     bc_emit_event(ev, idx);
 }
 
@@ -1086,7 +1115,7 @@ static void bc_trigger_actions(uint32_t idx) {
 - (void)activate {
     if (self.rowIndex < g_result_count) {
         g_selected = (int32_t)self.rowIndex;
-        bc_trigger_activate(self.rowIndex);
+        bc_pick(self.rowIndex);
     }
 }
 
@@ -1256,7 +1285,7 @@ static void bc_layout_footer(void) {
         CGFloat ow = bc_label_width(g_opens_label);
         g_opens_label.frame = bc_label_frame(g_opens_label, right - ow, midY, ow);
     }
-    g_hint_label.stringValue = bc_is_opening() ? @"Type “help” for tips" : g_note;
+    g_hint_label.stringValue = bc_is_opening() ? @"Type “help” for tips" : (g_mode_flags & BC_MODE_CAREFUL) != 0u ? @"" : g_note;
     CGFloat hw = bc_label_width(g_hint_label);
     g_hint_label.frame = footer
         ? bc_label_frame(g_hint_label, BC_EDGE, midY, hw)
@@ -1368,15 +1397,18 @@ static void bc_apply_placeholder(void) {
     g_title_waits = g_search_field.stringValue.length > 0;
 }
 
-static void bc_position_panel_for_height(CGFloat totalH) {
+static NSScreen *bc_target_screen(void) {
     NSPoint mouse = [NSEvent mouseLocation];
-    NSScreen *targetScreen = [NSScreen mainScreen];
     for (NSScreen *s in [NSScreen screens]) {
         if (NSPointInRect(mouse, s.frame)) {
-            targetScreen = s;
-            break;
+            return s;
         }
     }
+    return [NSScreen mainScreen];
+}
+
+static void bc_position_panel_for_height(CGFloat totalH) {
+    NSScreen *targetScreen = bc_target_screen();
     if (targetScreen == nil) {
         return;
     }
@@ -1419,7 +1451,9 @@ static void bc_position_panel_for_height(CGFloat totalH) {
         g_divider_bottom.frame = NSMakeRect(BC_EDGE, BC_FOOTER_H, pw - 2 * BC_EDGE, 1);
     }
 
-    CGFloat listTop = headerY - BC_LIST_PAD - g_heading_h;
+    CGFloat listTop = headerY - BC_LIST_PAD - g_heading_h - g_whole_h;
+    g_whole.hidden = g_whole_h == 0.0;
+    g_whole.frame = NSMakeRect(BC_EDGE, listTop + 4.0, pw - 2 * BC_EDGE, MAX(0.0, g_whole_h - 4.0));
     g_heading.hidden = g_legend.hidden = g_heading_h == 0.0;
     g_heading.frame = bc_label_frame(g_heading, BC_EDGE, listTop + 13.0, 200);
     g_legend.frame = bc_label_frame(g_legend, pw - BC_EDGE - 100.0 + 2.0 * BC_LABEL_INSET, listTop + 13.0, 100);
@@ -1685,6 +1719,9 @@ static void bc_capture_key(NSEvent *event) {
         bc_capture_key(event);
         return;
     }
+    if (event.type == NSEventTypeKeyDown && event.isARepeat && (event.keyCode == 36 || event.keyCode == 76)) {
+        return;
+    }
     [super sendEvent:event];
 }
 
@@ -1738,6 +1775,9 @@ static void bc_capture_key(NSEvent *event) {
     );
     NSString *chars = event.charactersIgnoringModifiers;
     if (mods == NSEventModifierFlagCommand && (event.keyCode == 36 || event.keyCode == 76)) {
+        if (event.isARepeat) {
+            return YES;
+        }
         if (bc_has_selection()) {
             bc_trigger_path_action(BC_EV_REVEAL, (uint32_t)g_selected);
             return YES;
@@ -1747,7 +1787,9 @@ static void bc_capture_key(NSEvent *event) {
         unichar ch = [chars characterAtIndex:0];
         if (ch == 'o' || ch == 'O') {
             if (bc_has_selection()) {
-                bc_trigger_path_action(BC_EV_REVEAL, (uint32_t)g_selected);
+                if ((g_mode_flags & BC_MODE_CAREFUL) == 0u) {
+                    bc_trigger_path_action(BC_EV_REVEAL, (uint32_t)g_selected);
+                }
                 return YES;
             }
         }
@@ -1779,10 +1821,13 @@ static void bc_capture_key(NSEvent *event) {
             idx = event.keyCode == digits[i] ? i : idx;
         }
         if (idx != UINT32_MAX) {
+            if (event.isARepeat) {
+                return YES;
+            }
             if (idx < g_result_count) {
                 g_selected = (int32_t)idx;
                 bc_refresh_selection_visuals();
-                bc_trigger_activate(idx);
+                bc_pick(idx);
                 return YES;
             }
         }
@@ -2079,6 +2124,7 @@ static void bc_apply_theme_to_views(void) {
         g_keys_label.textColor = g_empty_label.textColor;
         g_opens_label.textColor = g_empty_label.textColor;
         g_heading.textColor = g_empty_label.textColor;
+        g_whole.textColor = bc_rgba(g_theme.txt_pri_r, g_theme.txt_pri_g, g_theme.txt_pri_b, g_theme.txt_pri_a);
         bc_layout_footer();
     }
     if (g_droplet_view != nil) {
@@ -2351,6 +2397,11 @@ static void bc_build_panel(void) {
     g_heading.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium];
     g_heading.hidden = YES;
     [vev addSubview:g_heading];
+    g_whole = [NSTextField wrappingLabelWithString:@""];
+    g_whole.lineBreakMode = NSLineBreakByCharWrapping;
+    g_whole.selectable = NO;
+    g_whole.hidden = YES;
+    [vev addSubview:g_whole];
     g_legend = [NSTextField labelWithString:@""];
     g_legend.alignment = NSTextAlignmentRight;
     g_legend.hidden = YES;
@@ -2803,12 +2854,29 @@ static void bc_refresh_row_icons(void) {
     }
 }
 
+static CGFloat bc_whole_height(CGFloat listH) {
+    if ((g_mode_flags & BC_MODE_CAREFUL) == 0u) {
+        return 0.0;
+    }
+    g_whole.stringValue = g_note;
+    CGFloat room = bc_target_screen().visibleFrame.size.height - 40.0 - BC_HEADER_H - BC_FOOTER_H - listH, height = 0.0;
+    for (CGFloat size = 13.0; size == 13.0 || (height > room && size >= 9.0); size -= 1.0) {
+        g_whole.font = [NSFont monospacedSystemFontOfSize:size weight:NSFontWeightRegular];
+        height = ceil([g_whole.cell cellSizeForBounds:NSMakeRect(0, 0, g_panel_w - 2 * BC_EDGE, CGFLOAT_MAX)].height) + 10.0;
+    }
+    return height;
+}
+
 void bc_ui_render_results(uint32_t mode_flags) {
     @autoreleasepool {
         bc_set_capture(0);
         g_page_keys = nil;
         g_page.hidden = YES;
         g_mode_flags = mode_flags;
+        if (g_note_is_new && (mode_flags & BC_MODE_CAREFUL) != 0u) {
+            bc_hold_for_reading();
+        }
+        g_note_is_new = NO;
         bc_reselect_kept_row();
         if (g_selected >= (int32_t)g_result_count) {
             g_selected = 0;
@@ -2833,12 +2901,13 @@ void bc_ui_render_results(uint32_t mode_flags) {
                 : @"Nothing found. Check the spelling, or type just part of the name.";
         }
         g_heading_h = bc_is_welcome() && (g_result_caps[0] & BC_CAP_RUNNING) != 0u ? 22.0 : 0.0;
-        CGFloat footerH = bc_is_welcome() || g_result_count == 0 || (!bc_is_opening() && g_note.length > 0) ? BC_FOOTER_H : 0.0;
+        g_whole_h = bc_whole_height(listH);
+        CGFloat footerH = bc_is_welcome() || (g_mode_flags & BC_MODE_CAREFUL) != 0u || g_result_count == 0 || (!bc_is_opening() && g_note.length > 0) ? BC_FOOTER_H : 0.0;
         if (footerH != g_footer_h) {
             g_footer_h = footerH;
             g_laid_out_h = 0.0;
         }
-        bc_position_panel_for_height(BC_HEADER_H + g_footer_h + listH + g_heading_h);
+        bc_position_panel_for_height(BC_HEADER_H + g_footer_h + listH + g_heading_h + g_whole_h);
         [g_droplet_view setNeedsDisplay:YES];
         g_scroll_thumb.hidden = g_total <= g_result_count;
         if (!g_scroll_thumb.hidden) {
@@ -2858,6 +2927,7 @@ void bc_ui_render_results(uint32_t mode_flags) {
 void bc_ui_set_note(const uint8_t *note_ptr, size_t note_len, uint32_t first, uint32_t total) {
     g_first = first;
     g_total = total;
+    g_note_is_new = YES;
     @autoreleasepool {
         g_note = (note_ptr != NULL && note_len > 0)
             ? ([[NSString alloc] initWithBytes:note_ptr length:note_len encoding:NSUTF8StringEncoding] ?: @"")

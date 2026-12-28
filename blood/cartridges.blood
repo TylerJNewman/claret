@@ -71,11 +71,20 @@ priv fn target_of(id: str, does: cartridge.Does) -> str {
         .Pick(file) => "pick:${id}:${file}",
         .Run(request) => "run:${id}:${request}",
         .Page(request) => "page:${id}:${request}",
+        .Confirm(text) => "sure:${id}:${text}",
+    }
+}
+
+priv fn other_target_of(id: str, other: Option<cartridge.Does>) -> str {
+    if other is .Some(does) {
+        if does is .File(path) { "open:${path}" } else { target_of(id, does) }
+    } else {
+        ""
     }
 }
 
 priv fn ui_row_of(id: str, r: cartridge.Row) -> UiRow {
-    UiRow { kind: if r.does is .File(_) { 2u8 } else { 4u8 }, name: r.name.clone(), target: target_of(id, r.does), id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: r.detail.clone(), icon: r.icon.clone(), keys: r.keys.clone() }
+    UiRow { kind: if r.does is .File(_) { 2u8 } else { 4u8 }, name: r.name.clone(), target: target_of(id, r.does), id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: r.detail.clone(), icon: r.icon.clone(), keys: r.keys.clone(), other: other_target_of(id, r.other) }
 }
 
 priv fn add_ui_rows(id: str, from: Vec<cartridge.Row>, mut rows: Vec<UiRow>) {
@@ -98,18 +107,28 @@ pub fn add_cartridge_actions(mut deck: Deck, row: UiRow, now: u64, mut rows: Vec
     }
 }
 
-pub fn pick_rows(mut deck: Deck, id: str, file: str, query: str, now: u64, found: Vec<UiRow>, mut rows: Vec<UiRow>) -> str {
-    rows.clear()
-    if !vec_contains_str(deck.on, id) { return "" }
+priv fn picking_question(asks: bool, picked: str, query: str, now: u64, found: Vec<UiRow>) -> cartridge.Question {
     let question = cartridge.typed(query, "")
     question.now = now
-    question.file = file.clone()
+    if asks {
+        question.confirming = picked.clone()
+        return question
+    }
+    question.file = picked.clone()
     question.picking = true
     for r in found {
         question.places.push(cartridge.Place { name: r.name.clone(), path: r.target.clone(), detail: r.detail.clone(), is_app: r.kind == 0u8 })
     }
+    question
+}
+
+pub fn pick_rows(mut deck: Deck, id: str, asks: bool, picked: str, query: str, now: u64, found: Vec<UiRow>, mut rows: Vec<UiRow>) -> str {
+    rows.clear()
+    if !vec_contains_str(deck.on, id) { return "" }
+    let question = picking_question(asks, picked, query, now, found)
     let answer = answer_of(mut deck, id, mut question)
     add_ui_rows(id, answer.first, mut rows)
+    if asks && picked.len() > 300u64 { rows.truncate(4u64) }
     answer.title.clone()
 }
 
@@ -234,7 +253,8 @@ pub fn cartridge_action_of(target: str) -> Option<ItemAction> {
         return if split == 0u64 { .None } else { .Some(ItemAction.OpenWithApp { app: target[5u64..split].clone(), path: target[split + 1u64..target.len()].clone() }) }
     }
     let page = target.starts_with("page:")
-    let pick = target.starts_with("pick:")
+    let asks = target.starts_with("sure:")
+    let pick = asks || target.starts_with("pick:")
     if !page && !pick && !target.starts_with("run:") {
         return .None
     }
@@ -245,6 +265,6 @@ pub fn cartridge_action_of(target: str) -> Option<ItemAction> {
     }
     let id = target[start..split].clone()
     let request = target[split + 1u64..target.len()].clone()
-    if pick { return .Some(ItemAction.PickFor { id: id, file: request }) }
+    if pick { return .Some(ItemAction.PickFor { id: id, file: request, asks: asks }) }
     .Some(if page { ItemAction.OpenPage { id: id, request: request } } else { ItemAction.RunCartridge { id: id, request: request } })
 }

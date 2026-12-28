@@ -148,6 +148,11 @@ int main(int argc, char **argv) {
         check([state(@"spy") containsString:@"Off"], "Return turns it off");
         check(until(3, ^{ return (BOOL)(!alive(@"spy.pid") && !alive(@"spy.kid")); }), "off ends it and what it started, even if it ignores being asked");
         check([text(@"spy.log") containsString:@"\"off\""], "it is told first");
+        for (NSString *request in @[ @"rlate", @"plate" ]) {
+            g_failed_with = nil;
+            bc_dropin_start(@"+spy", request);
+            check(until(1, ^{ return [g_failed_with containsString:@"cartridge stopped"]; }) && ![text(@"spy.log") containsString:@"late"] && !alive(@"spy.pid"), "a row still showing after that is refused");
+        }
 
         NSString *run = [bc_drop_dir(@"count") stringByAppendingPathComponent:@"helper.py"];
         [@"x = 1\n" writeToFile:run atomically:NO encoding:NSUTF8StringEncoding error:NULL];

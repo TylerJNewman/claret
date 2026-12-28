@@ -51,8 +51,11 @@ A cartridge is a folder in namespace `cartridge.<name>` with two pure functions,
 
 - `plug.sh` runs at the start of every build. It checks each folder and writes `blood/plugged.blood`, the only place that names cartridges. That file is not in git, so two new cartridges never conflict.
 - Cartridges are asked in name order. An answer can't see or change another one's rows.
-- `Does` is a type, so a row can't be malformed, and `cartridges.blood` adds the cartridge's id to `Run`, `Page` and `Pick`. A row can only reach the cartridge that made it.
+- `Does` is a type, so a row can't be malformed, and `cartridges.blood` adds the cartridge's id to `Run`, `Page`, `Pick` and `Confirm`. A row can only reach the cartridge that made it.
 - Claret's other private items can't be named from a cartridge's namespace. `plug.sh` refuses the public ones, other cartridges, and any header from `mac/` but `bc_cartridge.h`.
+- Nothing reaches a cartridge that is off, not even from a row that was already showing. `ui.blood` reads the saved list again before it acts on a row. Drop-ins are not in that list: `bc_dropins.m` only sends to one that is on and running.
+- A `Confirm` text that can't be shown in full is refused in `launcher_machine.blood`. While the question is open, its rows stay as they were first shown. `launcher_machine.blood` decides which rows ask. `bc_panel.m` then holds `Return` for 0.4 seconds, and drops clicks and held keys, because it closes the panel before the state machine hears about a key.
+- A row's `other` goes through the same step as what it `does`. What was typed is not kept once a question was answered.
 - `blood/mac/link/clang` is only used to link `blood/claret`. It moves the table of crash locations into space that would be empty, which saves 16 KB.
 - Cartridge rows carry no id, so what they show is never saved in usage or search history.
 - A drop-in is a separate program with its own process group, a small environment and none of Claret's open files. It is started suspended with `responsibility_spawnattrs_setdisclaim`, and only runs once macOS says it is responsible for itself. That call is private, so it is looked up when needed, and drop-ins are refused without it.
@@ -94,6 +97,7 @@ bash eval/cartridges/record_check.sh --full
 bash eval/cartridges/clips_check.sh
 bash eval/cartridges/drop_in_check.sh
 python3 eval/cartridges/finds.py
+python3 eval/cartridges/confirm.py
 python3 eval/failed_searches_check.py
 python3 eval/cartridges/drop_ins.py
 python3 eval/cartridges/run.py
