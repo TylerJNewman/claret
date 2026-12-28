@@ -88,6 +88,7 @@ def jobs(c, home, shots):
     res["news: what arrives while a question is open does not change it"] = did() == ["early news"]
 
     rows("this")
+    c.key("down")
     c.key("return", CMD)
     time.sleep(0.5)
     res["other: Command Return on a plain row does the second action"] = did() == ["second this"]
