@@ -138,7 +138,7 @@ static void quit_show(NSString *mac, NSDictionary<NSNumber *, NSString *> *uses,
 static void quit_measure(NSString *asked) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(QUIT_LATE_SECS * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (g_quit_waited == asked) {
-            quit_show([asked stringByAppendingString:@"\t1\t100\t0"], nil, nil);
+            quit_show([asked stringByAppendingString:@"\t1\t\t0"], nil, nil);
         }
     });
     if (g_quit_looking) {
