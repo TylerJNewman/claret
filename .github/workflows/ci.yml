@@ -196,8 +196,12 @@ jobs:
 
       - name: Compare sizes
         run: |
-          set -euo pipefail
-          sizes() { cat blood/claret blood/libclaret_ui.dylib | wc -c; stat -f '%N %z' blood/claret blood/libclaret_ui.dylib; size -m blood/claret | grep -E 'Section|Segment'; }
-          bash build.sh >/dev/null; echo "SIZE new"; sizes
-          git fetch -q --depth 1 origin main; git checkout -q FETCH_HEAD
-          bash build.sh >/dev/null; echo "SIZE main"; sizes
+          git fetch -q --unshallow origin; git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'
+          git config user.name x; git config user.email x@x
+          mine="$(git rev-parse HEAD)"
+          for v in "main" "$mine" "drop-in-cartridges" "drop-in-cartridges $mine" "drop-in-cartridges cartridge-confirm" "drop-in-cartridges cartridge-confirm $mine"; do
+            echo "SIZE $v"; set -- $v; git checkout -qf "$(git rev-parse -q --verify "origin/$1" || echo "$1")"; shift
+            for b in "$@"; do git merge -q --no-edit -X ours "$(git rev-parse -q --verify "origin/$b" || echo "$b")" || echo "CONFLICT"; done
+            bash build.sh 2>&1 | grep -iE "error|failed=" ; stat -f 'ZZ %N %z' blood/claret blood/libclaret_ui.dylib
+            size -m -l blood/claret | grep -E '__TEXT|__text|_cstring|__const|blame|unwind' | sed 's/^/ZZ /'
+          done

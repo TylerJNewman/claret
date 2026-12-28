@@ -139,12 +139,6 @@ cmd	Notes	open	~/Documents/Notes
 cmd	Sleep Display	shell	pmset displaysleepnow
 ```
 
-### Searches that failed
-
-With `failed_searches	on`, Claret keeps a list of searches you cleared with `Esc` or closed without opening anything, and what was shown first, in `~/.local/state/claret/failed_searches.tsv`. It is off unless you turn it on. The list stays on your Mac, only your account can read it, and it holds the last 500. It can contain anything you typed in the search box, except what a cartridge answered. Delete the file to clear it. Turning the setting off stops adding to the list and keeps the file.
-
-From a copy of the source, `python3 eval/failed_searches.py` shows the list, `add` saves one as a private test in `~/.local/share/claret-evals`, and `run` tries those tests on the current build. Neither file is in this repository. To add a real search to the public tests, write it there by hand with invented names.
-
 ## Cartridges
 
 Cartridges are extras you can add. They are all off until you turn them on: type `cartridges`, press `Return`, and pick from the list. To make your own, see [Make a cartridge](docs/cartridges.md).
@@ -183,6 +177,12 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 | `Cmd+W` / `Cmd+Q` | Close the window. Claret keeps running; quit it from the menu bar icon |
 
 Type `help` or `?` to see how to use Claret.
+
+## Searches that failed
+
+With `failed_searches	on`, Claret keeps a list of searches you cleared with `Esc` or closed without opening anything, and what was shown first, in `~/.local/state/claret/failed_searches.tsv`. It is off unless you turn it on. The list stays on your Mac, only your account can read it, and it holds the last 500. It can contain anything you typed in the search box, except what a cartridge answered. Delete the file to clear it. Turning the setting off stops adding to the list and keeps the file.
+
+From a copy of the source, `python3 eval/failed_searches.py` shows the list, `add` saves one as a private test in `~/.local/share/claret-evals`, and `run` tries those tests on the current build. Neither file is in this repository. To add a real search to the public tests, write it there by hand with invented names.
 
 ## License
 

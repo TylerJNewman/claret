@@ -868,13 +868,13 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             }
         }
         LauncherEvent.QueryChanged { raw } => {
+            if raw.len() <= 1u64 {
+                note_failed_search(state, rows, mut out)
+            }
             if state.mode is PanelMode.PickingFor { query, id, file, .. } {
                 out.push(LauncherEffect.RenderPick { id: id.clone(), file: file.clone(), query: raw.clone() })
                 state.mode = PanelMode.PickingFor { query: query.clone(), id: id.clone(), file: file.clone(), typed: raw.clone() }
             } else {
-                if raw.len() <= 1u64 {
-                    note_failed_search(state, rows, mut out)
-                }
                 state.mode = PanelMode.Visible { query: raw.clone() }
                 state.scroll = 0u64
                 out.push(LauncherEffect.RenderQuery { query: raw.clone() })
