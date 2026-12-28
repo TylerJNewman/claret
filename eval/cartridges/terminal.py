@@ -31,9 +31,21 @@ def ask(c, text):
     return c.do("type", text=text)
 
 
+def confirming(s):
+    return "Run this command?" in s["text"]
+
+
+def go(c):
+    s = c.key("return")
+    if confirming(s):
+        time.sleep(0.5)
+        s = c.key("return")
+    return s
+
+
 def run(c, text, want, secs=8):
     ask(c, text)
-    c.key("return")
+    go(c)
     return wait_for(c, lambda s: want in "\n".join(s["text"]), secs)
 
 
@@ -112,7 +124,7 @@ def stopping(c, home, shot):
 
     def left(name, command, mark, leave):
         ask(c, command)
-        c.key("return")
+        go(c)
         began = started(mark)
         leave()
         res[name] = began and gone(mark) or (False if began else "never started")
@@ -130,7 +142,7 @@ def stopping(c, home, shot):
     s = run(c, "$ read -r x; echo \"got[$x]\"; cat; echo end", "end")
     res["stop: a command that asks for input gets none, and ends"] = "got[]\nend\n" in s["text"] and time.time() - began < 3
     ask(c, f"$ sleep {T}7")
-    c.key("return")
+    go(c)
     began = started(f"sleep {T}7")
     c.close()
     res["stop: quitting Claret stops it"] = began and gone(f"sleep {T}7")
@@ -140,7 +152,7 @@ def stopping(c, home, shot):
 def killed(c, home, shot):
     res = {}
     ask(c, f"$ (trap '' TERM HUP PIPE; sleep {T}9) & while :; do echo {T}9; done")
-    c.key("return")
+    go(c)
     began = started(f"sleep {T}9")
     os.kill(c.p.pid, signal.SIGKILL)
     c.p.wait()
@@ -169,6 +181,8 @@ def private(c, home, shot):
 def twice(c, home, shot):
     res = {}
     ask(c, f"$ echo x >> {home}/count; sleep 1")
+    c.key("return")
+    time.sleep(0.5)
     c.key_now("return")
     c.key_now("return")
     time.sleep(2.5)
@@ -176,7 +190,7 @@ def twice(c, home, shot):
     time.sleep(1)
     res["twice: Return pressed twice quickly runs it once"] = (home / "count").read_text() == "x\n"
     ask(c, f"$ echo y >> {home}/again")
-    c.key("return")
+    go(c)
     time.sleep(1)
     c.do("click_away")
     c.do("open")
@@ -189,10 +203,10 @@ def asking(c, home, shot):
     res = {}
     s = ask(c, "$ kill -l")
     shot("risky")
-    res["ask: a risky command has one row, and Command Return does nothing"] = [n for n in names(s) if "Run" in n or "Open in" in n] == ["Run kill -l"] and c.key("return", CMD)["visible"]
+    res["ask: a command that asks has one row, and Command Return does nothing"] = [n for n in names(s) if "Run" in n or "Open in" in n] == ["Run kill -l"] and c.key("return", CMD)["visible"]
     s = c.key("return")
     shot("risky-check")
-    res["ask: the first Return only asks"] = "This can delete or change things for good" in s["text"] and not any("HUP" in t for t in s["text"]) and names(s)[0] == "Run kill -l"
+    res["ask: the first Return only asks"] = confirming(s) and not any("HUP" in t for t in s["text"]) and names(s)[0] == "Run kill -l"
     c.do("repeat", on=True)
     s = c.key("return")
     s = c.do(wait=0.4)
@@ -210,8 +224,15 @@ def asking(c, home, shot):
     c.do("click", row=0, count=2)
     s = c.do(wait=0.4)
     res["ask: a double click is not a second Return"] = names(s)[:1] == ["Run kill -l"] and not any("HUP" in t for t in s["text"])
-    s = c.do("type", text="other words")
-    res["ask: typing there does not change the command"] = names(s)[0] == "Run kill -l"
+    res["ask: it says how to go back"] = any("Return to run" in t and "Esc to go back" in t for t in s["text"])
+    time.sleep(0.5)
+    s = c.do("type", text="ls")
+    res["ask: typing there closes the question"] = not confirming(s) and s["query"] == "ls" and names(s)[-1] == "Run ls"
+    c.key("return")
+    time.sleep(0.6)
+    res["ask: and Return no longer runs the first command"] = not any("HUP" in t for t in c.do()["text"])
+    ask(c, "$ kill -l")
+    c.key("return")
     s = c.key("esc")
     res["ask: Esc goes back without running it"] = s["query"] == "$ kill -l"
     c.key("return")
@@ -247,10 +268,6 @@ def whole(c, home, shot):
     return res
 
 
-def confirming(s):
-    return any(t in s["text"] for t in ("This can delete or change things for good", "Run this as a command?"))
-
-
 def words(c, home, shot):
     res = {}
     ask(c, "tee zqx")
@@ -276,7 +293,7 @@ def words(c, home, shot):
 def reading(c, home, shot):
     res = {}
     ask(c, f"$ echo one; sleep {T}11; echo two")
-    c.key("return")
+    go(c)
     s = wait_for(c, lambda s: "one" in "".join(s["text"]))
     shot("still-running")
     s = c.key("return")
@@ -348,16 +365,17 @@ def hurry(c, home, shot):
     res["hurry: a Return after a moment does"] = ran(wait_for(c, ran))
     ask(c, "$ kill -l")
     c.do("click", row=0)
-    time.sleep(0.6)
-    c.do("click", row=0, count=2)
-    res["clicks: a quick click on a new list counts"] = ran(wait_for(c, ran, 3))
-    ask(c, "cartridges")
+    for count in (1, 2, 1):
+        time.sleep(0.6)
+        c.do("click", row=0, count=count)
+    c.do("key", code=18, mods=CMD, ch="1")
+    s = c.do(wait=0.4)
+    res["clicks: neither a click nor Command 1 ever answers the question"] = confirming(s) and not ran(s)
     c.key("return")
-    before = c.do()["text"]
-    c.do("click", row=0)
-    once = c.do()["text"]
-    c.do("click", row=0, count=2)
-    res["clicks: a repeat on the same list does not"] = before != once and c.do()["text"] == once
+    res["clicks: Return still does"] = ran(wait_for(c, ran, 3))
+    ask(c, "$ pwd")
+    s = c.do("click", row=0)
+    res["clicks: a click runs a command that only reads"] = any(home.name in t for t in wait_for(c, lambda s: any(home.name in t for t in s["text"]), 3)["text"])
     return res
 
 
@@ -375,13 +393,22 @@ def hosts(c, home, shot):
 
 
 def switching(c, home, shot):
-    ask(c, f"$ echo up; sleep {T}13")
+    ask(c, f"$ touch {home}/late")
     c.key("return")
+    time.sleep(0.5)
+    (home / ".config/claret/config.tsv").write_text("hotkey\tnone\n")
+    c.key("return")
+    time.sleep(1)
+    refused = not (home / "late").exists()
+    (home / ".config/claret/config.tsv").write_text("hotkey\tnone\ncartridges\tterminal\n")
+    time.sleep(2.5)
+    ask(c, f"$ echo up; sleep {T}13")
+    go(c)
     began = started(f"sleep {T}13")
     (home / ".config/claret/config.tsv").write_text("hotkey\tnone\n")
     ended = gone(f"sleep {T}13")
     s = c.do()
-    return {"off: turning it off in the config file stops the command": began and ended, "off: and the page says so": "turned off" in "".join(s["text"])}
+    return {"off: a question still open when it is turned off runs nothing": refused, "off: turning it off in the config file stops the command": began and ended, "off: and the page says so": "turned off" in "".join(s["text"])}
 
 
 def path(c, home, shot):
