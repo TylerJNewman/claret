@@ -117,12 +117,15 @@ static void check_script(void) {
         lines = given(bad[what]);
         check(lines != nil && lines.count == 0, [@"an ask row is left out: " stringByAppendingString:what].UTF8String);
     }
-    for (NSString *other in @[ @"{}", @"5", @"null", @"\"run\"", @"{\"run\":\"\"}", @"{\"run\":\"a\",\"copy\":\"b\"}", asks(@"t"), @"{\"file\":\"relative\"}" ]) {
+    for (NSString *other in @[ @"{}", @"5", @"null", @"\"run\"", @"{\"run\":\"\"}", @"{\"run\":\"a\",\"copy\":\"b\"}", asks(@"t"), @"{\"file\":\"relative\"}", @"{\"run\":\"a\",\"ask\":{\"text\":\"t\",\"rows\":[{\"name\":\"d\",\"run\":\"b\"}]}}", @"{\"run\":\"a\",\"ask\":null}", @"{\"run\":\"a\",\"other\":{\"run\":\"b\"}}" ]) {
         lines = given([NSString stringWithFormat:@"{\"name\":\"a\",\"run\":\"go\",\"other\":%@}", other]);
         check(lines != nil && lines.count == 0, [@"a row is left out for its second action: " stringByAppendingString:other].UTF8String);
+        lines = given([NSString stringWithFormat:@"{\"name\":\"a\",\"ask\":{\"text\":\"t\",\"rows\":[{\"name\":\"d\",\"run\":\"go\",\"other\":%@}]}}", other]);
+        check(lines != nil && lines.count == 0, [@"and inside a question: " stringByAppendingString:other].UTF8String);
     }
     check([given(@"{\"name\":\"a\",\"copy\":\"c\",\"other\":{\"file\":\"/tmp/x\"}}").firstObject isEqualToString:@"first\x1f" "a\x1f\x1f\x1fReturn to copy  ·  ⌘Return to open\x1f" "copy:c\x1fopen:/tmp/x"], "the line about the keys names both");
-    check([given(@"{\"name\":\"a\",\"file\":\"/tmp/x\",\"other\":{\"run\":\"go\"}}").firstObject isEqualToString:@"first\x1f" "a\x1f\x1f\x1fReturn to open  ·  ⌘Return to run\x1f/tmp/x\x1frun:+script:rgo"], "also for a file");
+    check([given(@"{\"name\":\"a\",\"file\":\"/tmp/x\",\"other\":{\"run\":\"go\"}}").firstObject isEqualToString:@"first\x1f" "a\x1f\x1f\x1fReturn to open  ·  ⌘Return to run\x1fopen:/tmp/x\x1frun:+script:rgo"], "also for a file, which then opens as a plain row");
+    check([given(@"{\"name\":\"a\",\"ask\":{\"text\":\"t\",\"rows\":[{\"name\":\"d\",\"file\":\"/tmp/x\"}]}}").firstObject isEqualToString:@"+script:t\x1f" "d\x1f\x1f\x1fReturn to open  ·  Esc to go back\x1fopen:/tmp/x\x1f"], "and for a file inside a question");
     check([given(@"{\"name\":\"a\",\"file\":\"/tmp/x\"}").firstObject isEqualToString:@"first\x1f" "a\x1f\x1f\x1f\x1f/tmp/x\x1f"], "a plain file keeps its usual line");
     check(given(@"{\"name\":\"a\",\"run\":\"go\",\"copy\":\"c\"}").count == 0, "a row with two actions is left out");
 

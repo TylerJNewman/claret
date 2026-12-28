@@ -163,7 +163,7 @@ def main():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(json.dumps(res, indent=1, ensure_ascii=False))
-    sys.exit(any(v is False for v in res.values()))
+    sys.exit(any(v is not True for v in res.values()))
 
 
 if __name__ == "__main__":

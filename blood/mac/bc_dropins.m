@@ -207,9 +207,9 @@ static NSString *bc_drop_row(NSString *name, NSDictionary *row, NSString *asked)
     }
     NSString *does = nil, *does_too = nil, *keys = nil, *inside = @"";
     NSString *target = bc_drop_does(name, row, &does);
-    NSString *second = bc_drop_does(name, row[@"other"], &does_too);
-    NSDictionary *ask = row[@"ask"];
-    if (ask != nil && asked == nil && does == nil && row[@"other"] == nil && [ask isKindOfClass:NSDictionary.class]) {
+    NSDictionary *ask = row[@"ask"], *other = row[@"other"];
+    NSString *second = bc_drop_does(name, other, &does_too);
+    if (ask != nil && asked == nil && does == nil && other == nil && [ask isKindOfClass:NSDictionary.class]) {
         NSString *text = bc_clean(ask[@"text"], BC_DROP_ASK * 2, NO);
         NSArray *rows = ask[@"rows"];
         BOOL blank = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].length == 0;
@@ -226,14 +226,14 @@ static NSString *bc_drop_row(NSString *name, NSDictionary *row, NSString *asked)
         }
         target = [@"sure:" stringByAppendingString:whose];
         does = @"check first";
-    } else if (ask != nil || target == nil || (row[@"other"] != nil && second == nil)) {
+    } else if (ask != nil || target == nil || (other != nil && (second == nil || other[@"ask"] != nil || other[@"other"] != nil))) {
         return nil;
     }
     BOOL file = asked == nil && second == nil && row[@"file"] != nil;
     keys = file ? @"" : [NSString stringWithFormat:@"Return to %@%@%@%@", does, second != nil ? @"  ·  ⌘Return to " : @"", does_too ?: @"", asked != nil ? @"  ·  Esc to go back" : @""];
     NSString *icon = bc_clean(row[@"icon"], 80, NO);
     return [inside stringByAppendingFormat:@"\x1e%@\x1f%@\x1f%@\x1f%@\x1f%@\x1f%@\x1f%@", asked ?: [row[@"place"] isEqual:@"last"] ? @"last" : @"first", bc_clean(row[@"name"], 200, NO), bc_clean(row[@"detail"], 300, NO),
-        [icon containsString:@"/"] ? @"" : icon, keys, row[@"file"] != nil ? [target substringFromIndex:5] : target, second ?: @""];
+        [icon containsString:@"/"] ? @"" : icon, keys, file ? [target substringFromIndex:5] : target, second ?: @""];
 }
 
 static NSString *bc_drop_rows(NSString *name, NSDictionary *said) {

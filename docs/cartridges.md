@@ -54,7 +54,7 @@ Each row has a `name`, and can have a `detail` and an `icon`, which is an [SF Sy
 | `copy` | Copies the text |
 | `open` | Opens a link, app, file or folder |
 | `type` | Puts the words in the search field |
-| `file` | Opens the file at this full path. The row gets everything files have, such as Quick Look and dragging |
+| `file` | Opens the file at this full path. The row gets everything files have, such as Quick Look and dragging, but not if it has an `other` or is inside an `ask` |
 | `run` | Closes Claret and sends you the request |
 | `page` | Opens a page of text that you fill |
 | `ask` | Asks first. See below |
@@ -76,7 +76,7 @@ Claret writes the line that says what the keys do, so it is always true.
 ]}}
 ```
 
-`Return` shows the whole text above those rows, and only a second `Return` or `Cmd+Return` does something. Put everything that will happen in the text, because your requests are not shown. Claret has the rows already, so it never waits for you, and what you send later does not change an open question. The rows can have an `other`, but can't ask again. A row with `ask` has no other action and no `other` of its own.
+`Return` shows the whole text above those rows, and only a second `Return` or `Cmd+Return` does something. Put everything that will happen in the text, because your requests are not shown. Claret has the rows already, so it never waits for you, and what you send later does not change an open question. The rows can have an `other`, but can't ask again. A row with `ask` has no other action and no `other` of its own, and an `other` can't have an `ask` or an `other`.
 
 Good to know:
 
