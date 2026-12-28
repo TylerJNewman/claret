@@ -134,7 +134,7 @@ pub fn answer(question: cartridge.Question) -> cartridge.Answer
 | `title` | The heading while `picking` or `confirming` |
 | `ask` | A request for your native code. It is sent once each time it changes, and `answer` is called again when the news arrives. Leaving it empty does not reset it. To ask again for the same thing, add the time: `"look ${question.now}"` |
 
-**`Row`** has a `name`, a grey `detail`, an `icon`, a `keys` line that says what `Return` does, and what it `does`. The icon is an [SF Symbol](https://developer.apple.com/sf-symbols/) name, or the path of an app or file to show its icon.
+**`Row`** has a `name`, a grey `detail`, an `icon`, a `keys` line that says what `Return` does, and what it `does`. Set `alert: true` to show the detail in color, for something the person should act on. The icon is an [SF Symbol](https://developer.apple.com/sf-symbols/) name, or the path of an app or file to show its icon.
 
 | `does` | On `Return` |
 | --- | --- |

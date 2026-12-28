@@ -1053,6 +1053,9 @@ static void bc_trigger_actions(uint32_t idx) {
         self.titleLabel.textColor = bc_rgba(g_theme.txt_sec_r, g_theme.txt_sec_g, g_theme.txt_sec_b, g_theme.txt_sec_a);
         self.pathLabel.textColor = bc_rgba(g_theme.txt_mut_r, g_theme.txt_mut_g, g_theme.txt_mut_b, g_theme.txt_mut_a);
     }
+    if (self.rowIndex < g_result_count && (g_result_caps[self.rowIndex] & BC_CAP_ALERT) != 0u) {
+        self.pathLabel.textColor = selected ? self.titleLabel.textColor : bc_rgba(g_theme.acc_r, g_theme.acc_g, g_theme.acc_b, 1.0);
+    }
     CGFloat textX = BC_TEXT_X - BC_LIST_PAD, right = rowW - (BC_EDGE - BC_LIST_PAD) + BC_LABEL_INSET;
     if (selected || keyed) {
         CGFloat hintW = bc_label_width(self.returnHint);

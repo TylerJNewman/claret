@@ -131,6 +131,7 @@ pub fn cap_tabbable() -> u32 { 16u32 }
 
 pub fn cap_running() -> u32 { 32u32 }
 pub fn cap_shows_hotkey() -> u32 { 64u32 }
+pub fn cap_alert() -> u32 { 32768u32 }
 pub fn cap_file() -> u32 { 128u32 }
 pub fn cap_draggable() -> u32 { 8192u32 }
 pub fn cap_other_stays() -> u32 { 16384u32 }
@@ -571,6 +572,7 @@ pub fn clone_ui_row(r: UiRow) -> UiRow {
         icon: r.icon.clone(),
         keys: r.keys.clone(),
         other: r.other.clone(),
+        alert: r.alert,
     }
 }
 

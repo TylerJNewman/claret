@@ -84,7 +84,7 @@ priv fn other_target_of(id: str, other: Option<cartridge.Does>) -> str {
 }
 
 priv fn ui_row_of(id: str, r: cartridge.Row) -> UiRow {
-    UiRow { kind: if r.does is .File(_) { 2u8 } else { 4u8 }, name: r.name.clone(), target: target_of(id, r.does), id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: r.detail.clone(), icon: r.icon.clone(), keys: r.keys.clone(), other: other_target_of(id, r.other) }
+    UiRow { kind: if r.does is .File(_) { 2u8 } else { 4u8 }, name: r.name.clone(), target: target_of(id, r.does), id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: r.detail.clone(), icon: r.icon.clone(), keys: r.keys.clone(), other: other_target_of(id, r.other), alert: r.alert }
 }
 
 priv fn add_ui_rows(id: str, from: Vec<cartridge.Row>, mut rows: Vec<UiRow>) {

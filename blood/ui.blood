@@ -115,7 +115,7 @@ priv fn push_ui_rows(rows: Vec<UiRow>, recent_apps: Vec<str>, previous_first: bo
     while i < rows.len() {
         let r = rows[i]
         let running = row_is_running(r, recent_apps)
-        let caps = row_caps_of(r.kind, r.target) | (if running { cap_running() } else { 0u32 }) | (if file_actions { cap_file() } else { 0u32 }) | other_caps_of(r.other)
+        let caps = row_caps_of(r.kind, r.target) | (if running { cap_running() } else { 0u32 }) | (if file_actions { cap_file() } else { 0u32 }) | other_caps_of(r.other) | (if r.alert { cap_alert() } else { 0u32 })
         if browsing && r.kind == 3u8 && (caps & cap_dismiss_on_activate()) != 0u32 {
             caps -= cap_dismiss_on_activate()
         }
