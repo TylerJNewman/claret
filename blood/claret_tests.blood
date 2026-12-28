@@ -327,6 +327,41 @@ priv fn push_file_rec_test(mut b: std.bytes.Bytes, parent: u32, depth: u8, is_di
     b.push_str(name)
 }
 
+priv fn said_rows(rows: Vec<UiRow>) -> str {
+    let out = Vec.new<str>()
+    for r in rows { out.push("${r.kind} ${r.name} ${r.id} ${r.score}") }
+    std.text.join(out, "\n")
+}
+
+test "a file opened before is found by name, by folder and in the empty search, unless it was deleted" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        std.sys.Fs.make_dir_all("/w/Plans/Budget Notes")?
+        std.sys.Fs.write("/w/Plans/budget march.txt", std.bytes.of_str("a"))?
+        std.sys.Fs.write("/w/Plans/budget april.txt", std.bytes.of_str("b"))?
+        let blob = std.bytes.Bytes.with_capacity(256u64)
+        push_u32_le_test(mut blob, 3u32)
+        push_file_rec_test(mut blob, 0xFFFFFFFFu32, 0u8, 1u8, 0u64, "/w")
+        push_file_rec_test(mut blob, 0u32, 1u8, 1u8, 0u64, "Plans")
+        push_file_rec_test(mut blob, 1u32, 2u8, 1u8, 0u64, "Budget Notes")
+        let fi = parse_file_index_blob(blob.view_of())
+        let none = empty_file_index()
+        let opened = Map.new<str, FrecencyStat>()
+        opened.insert("file:/w/Plans/budget april.txt", FrecencyStat { count: 3u64, last_ts: 1798145000u64 })
+        opened.insert("file:/w/Plans/budget march.txt", FrecencyStat { count: 10u64, last_ts: 1798145000u64 })
+        opened.insert("file:/w/Plans/Budget Notes", FrecencyStat { count: 1u64, last_ts: 1798145000u64 })
+        opened.insert("file:/w/Plans/budget deleted.txt", FrecencyStat { count: 90u64, last_ts: 1798145000u64 })
+        let boosts = make_boost_lookup(opened, 1798145000u64)
+        let m = fuzzy.Matcher.new(.Insensitive)
+        let rows = Vec.with_capacity<UiRow>(8u64)
+        query_file_index(fi, none, boosts, "> budget", 8u64, mut m, mut rows)
+        assert said_rows(rows) == "3 Budget Notes file:/w/Plans/Budget Notes 786\n2 budget march.txt file:/w/Plans/budget march.txt 695\n2 budget april.txt file:/w/Plans/budget april.txt 635"
+        query_file_index(fi, none, boosts, "> plans/budget", 8u64, mut m, mut rows)
+        assert said_rows(rows) == "2 budget march.txt file:/w/Plans/budget march.txt 832\n2 budget april.txt file:/w/Plans/budget april.txt 772\n3 Budget Notes file:/w/Plans/Budget Notes 717"
+        query_file_index(fi, none, boosts, ">", 8u64, mut m, mut rows)
+        assert said_rows(rows) == "2 budget march.txt file:/w/Plans/budget march.txt 1000000000263\n2 budget april.txt file:/w/Plans/budget april.txt 1000000000203\n3 Budget Notes file:/w/Plans/Budget Notes 1000000000161\n3 Plans file:/w/Plans 9"
+    }
+}
+
 test "file index blob parsing, > search, path-aware > dir/file, and ~/ browsing" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed } {
         std.sys.Fs.make_dir_all("/home/u/Downloads")?
@@ -1165,6 +1200,18 @@ test "a long folder scrolls one row at a time, and typing goes back to the top" 
     assert rows.len() == 8u64
     assert rows[0].name == "f3"
     assert rows[7].name == "f10"
+}
+
+test "an alert row adds its own capability and changes no other" {
+    let calm = UiRow { kind: 4u8, name: "Quit Notes", target: "run:quit:x", id: "", score: 0, entry_idx: 0u64, mtime: 0u64, other: "page:quit:x" }
+    let alert = clone_ui_row(calm)
+    assert extra_caps_of(calm) == other_caps_of(calm.other)
+    alert.alert = true
+    assert extra_caps_of(alert) == other_caps_of(calm.other) | cap_alert()
+    assert clone_ui_row(alert).alert
+    let taken = cap_dismiss_on_activate() | cap_revealable() | cap_copyable() | cap_quicklookable() | cap_tabbable() | cap_running() | cap_shows_hotkey() | cap_file() | cap_draggable() | cap_other_stays() | (31u32 << 8u32)
+    assert (taken & cap_alert()) == 0u32
+    assert (cap_look(0u32) & cap_alert()) == 0u32
 }
 
 test "saving the config file reloads it once and redraws an open search" {

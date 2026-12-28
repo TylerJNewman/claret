@@ -97,6 +97,11 @@ jobs:
           python3 eval/cartridges/finds.py
           python3 eval/cartridges/confirm.py
 
+      - name: Check what quit puts first
+        run: |
+          bash eval/cartridges/quit_check.sh
+          python3 eval/cartridges/quit_list.py
+
       - name: Check saving failed searches
         run: python3 eval/failed_searches_check.py
 

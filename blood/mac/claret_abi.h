@@ -51,6 +51,7 @@ enum {
     BC_CAP_FILE = 1u << 7,
     BC_CAP_DRAGGABLE = 1u << 13,
     BC_CAP_OTHER_STAYS = 1u << 14,
+    BC_CAP_ALERT = 1u << 15,
 };
 
 enum {

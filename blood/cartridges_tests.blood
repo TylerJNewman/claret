@@ -250,6 +250,23 @@ test "a file row's other thing is done too, and the panel stays when it has more
     }
 }
 
+test "cartridges hear when a file search, a path or help replaces their words, and show nothing there" {
+    let deck = make_deck(["quit"])
+    let news = "5\t10\t20\t50\n7\t1\t0\t\t/A/Notes.app\tNotes\t0\t0\t0\t0\t"
+    deck.news.insert("quit", news)
+    for q in [">notes", "~/", "?", "help"] {
+        if deck.on.is_empty() { return }
+        let rows = Vec.new<UiRow>()
+        add_cartridge_rows(mut deck, "quit", 100u64, mut rows)
+        assert deck.asked.lookup("quit") == .Some("look 100")
+        rows.clear()
+        deck.asks.clear()
+        add_cartridge_rows(mut deck, q, 100u64, mut rows)
+        assert rows.is_empty()
+        assert deck.asks.len() == 1u64 && deck.asks[0].id == "quit" && deck.asks[0].request == "away"
+    }
+}
+
 test "a row that asks first needs a second Return" {
     let st = demo_state()
     let none = Vec.new<UiRow>()
