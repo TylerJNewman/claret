@@ -53,7 +53,7 @@ A cartridge is a folder in namespace `cartridge.<name>` with two pure functions,
 - Cartridges are asked in name order. An answer can't see or change another one's rows.
 - `Does` is a type, so a row can't be malformed, and `cartridges.blood` adds the cartridge's id to `Run`, `Page`, `Pick` and `Confirm`. A row can only reach the cartridge that made it.
 - Claret's other private items can't be named from a cartridge's namespace. `plug.sh` refuses the public ones, other cartridges, and any header from `mac/` but `bc_cartridge.h`.
-- Nothing reaches a cartridge that is off, not even from a row that was already showing. `ui.blood` reads the saved list again before it acts on a row. Drop-ins are not in that list: `bc_dropins.m` only sends to one that is on and running.
+- Nothing reaches a cartridge that is off, not even from a row that was already showing. `ui.blood` reads the saved list again before it acts on a row. Drop-ins are not in that list: `bc_dropins.m` only sends to one that is on and running. A drop-in's `ask` becomes the same `Confirm`, and its rows travel in the same news as the row that asks, so the program is never waited for.
 - A `Confirm` text that can't be shown in full is refused in `launcher_machine.blood`. While the question is open, its rows stay as they were first shown. `launcher_machine.blood` decides which rows ask. `bc_panel.m` then holds `Return` for 0.4 seconds, and drops clicks and held keys, because it closes the panel before the state machine hears about a key.
 - A row's `other` goes through the same step as what it `does`. What was typed is not kept once a question was answered.
 - `blood/mac/link/clang` is only used to link `blood/claret`. It moves the table of crash locations into space that would be empty, which saves 16 KB.
@@ -100,6 +100,7 @@ python3 eval/cartridges/finds.py
 python3 eval/cartridges/confirm.py
 python3 eval/failed_searches_check.py
 python3 eval/cartridges/drop_ins.py
+python3 eval/cartridges/drop_asks.py
 python3 eval/cartridges/run.py
 python3 eval/cartridges/run.py --jobs
 for part in drag keys send disks heartbeat speed; do python3 eval/cartridges/moves.py $part; done

@@ -124,6 +124,10 @@ priv fn picking_question(asks: bool, picked: str, query: str, now: u64, found: V
 
 pub fn pick_rows(mut deck: Deck, id: str, asks: bool, picked: str, query: str, now: u64, found: Vec<UiRow>, mut rows: Vec<UiRow>) -> str {
     rows.clear()
+    if id.starts_with("+") {
+        drop_in_rows(deck.news.lookup("+") ?? "", "${id}:${picked}", mut rows)
+        return "Do this?"
+    }
     if !vec_contains_str(deck.on, id) { return "" }
     let question = picking_question(asks, picked, query, now, found)
     let answer = answer_of(mut deck, id, mut question)

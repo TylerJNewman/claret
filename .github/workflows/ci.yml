@@ -104,6 +104,7 @@ jobs:
         run: |
           bash eval/cartridges/drop_in_check.sh
           python3 eval/cartridges/drop_ins.py
+          python3 eval/cartridges/drop_asks.py
 
       - name: Check that a signed update is still the same app
         run: bash eval/signing_check.sh

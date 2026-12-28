@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+import json, shutil, sys, tempfile, time
+from pathlib import Path
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE.parent / "goals"))
+sys.path.insert(0, str(HERE))
+from claret_probe import CMD, Claret, build_probe, make_home
+from drop_ins import names, reach
+
+
+def asking(s):
+    return "Do this?" in s["text"]
+
+
+def jobs(c, home, shots):
+    res = {}
+
+    def shot(name):
+        if shots:
+            c.do("shot", path=str((shots / f"{name}.png").resolve()))
+
+    def did():
+        path = home / "did"
+        lines = path.read_text().splitlines() if path.exists() else []
+        path.unlink(missing_ok=True)
+        return lines
+
+    def rows(text):
+        did()
+        c.fresh()
+        s = c.do("type", text=f"zip {text}")
+        for _ in range(30):
+            if f"Ask {text}" in names(s):
+                break
+            s = c.do(wait=0.1)
+        return s
+
+    def question(text):
+        rows(text)
+        s = c.key("return")
+        time.sleep(0.6)
+        return s
+
+    def settled(done, secs=4):
+        s = c.do()
+        end = time.time() + secs
+        while not done(s) and time.time() < end:
+            s = c.do(wait=0.1)
+        return s
+
+    c.fresh()
+    c.do("type", text="cartridges")
+    c.key("return")
+    reach(c, "Zip")
+    c.key("return")
+    c.key("down")
+    c.key("return")
+    time.sleep(1)
+
+    s = rows("this")
+    shot("rows")
+    res["rows: a question that is too long or broken is left out"] = names(s)[:2] == ["Ask this", "Both this"] and not {"Too long", "Broken"} & set(names(s))
+    s = question("this")
+    shot("question")
+    res["ask: one Return only asks, with the whole text"] = asking(s) and s["whole"] == "this" and s["whole_fits"] and names(s) == ["Do this", "See it"] and did() == []
+    c.key("return")
+    time.sleep(0.5)
+    res["ask: a second Return does it, once"] = did() == ["early this"]
+    question("this")
+    c.key("return", CMD)
+    time.sleep(0.5)
+    res["ask: Command Return does the row's second action"] = did() == ["other early this"]
+    rows("this")
+    c._send("burst", {"n": 3})
+    time.sleep(0.6)
+    res["ask: three Returns at the same moment only ask"] = asking(c.do()) and did() == []
+    s = c.key("esc")
+    res["ask: Esc goes back and does nothing"] = not asking(s) and s["query"] == "zip this" and did() == []
+    s = question("most")
+    shot("most")
+    res["ask: the longest text is shown to its end, on the screen"] = s["whole"] == "🩸" * 600 and s["whole_fits"] and s["on_screen"]
+
+    question("news")
+    time.sleep(3.3)
+    c.key("return")
+    time.sleep(0.5)
+    res["news: what arrives while a question is open does not change it"] = did() == ["early news"]
+
+    rows("this")
+    c.key("return", CMD)
+    time.sleep(0.5)
+    res["other: Command Return on a plain row does the second action"] = did() == ["second this"]
+
+    rows("fail")
+    c.key("down")
+    c.key("return")
+    s = settled(lambda s: any("The zip is stuck" in t for t in s["text"]))
+    shot("failed")
+    res["failed: Claret opens and says what failed"] = s["visible"] and any("The zip is stuck" in t for t in s["text"])
+    rows("slow")
+    c.key("down")
+    c.key("return")
+    time.sleep(0.3)
+    c.fresh()
+    s = c.do(wait=2)
+    res["failed: it is dropped once the person moved on"] = did() == ["first slow"] and not any("Too late" in t for t in s["text"])
+
+    def open_page(text):
+        question(text)
+        c.key("down")
+        c.key("return")
+        return settled(lambda s: "half" in s["text"])
+
+    s = open_page("work")
+    shot("busy")
+    began = "half" in s["text"]
+    s = c.key("return")
+    res["busy: Return waits while the work runs"] = began and s["visible"] and "half" in s["text"] and not s["did"]
+    (home / "finish").touch()
+    settled(lambda s: "whole" in s["text"])
+    s = c.key("return")
+    (home / "finish").unlink()
+    res["busy: Return copies once it is done"] = not s["visible"] and s["did"] == ["copy_text:whole"]
+    open_page("work")
+    s = c.key("esc")
+    res["busy: Esc closes it at once"] = "half" not in s["text"]
+    (home / "finish").touch()
+    time.sleep(0.5)
+    open_page("die")
+    s = settled(lambda s: any("cartridge stopped" in t for t in s["text"]))
+    shown = any("cartridge stopped" in t for t in s["text"])
+    s = c.key("return")
+    res["busy: a program that stops ends it"] = shown and not s["visible"]
+    c.fresh()
+    time.sleep(1.5)
+
+    question("stuck")
+    time.sleep(0.5)
+    s = c.do()
+    res["stuck: the question is there while the program is stuck"] = asking(s) and names(s) == ["Do stuck", "See it"] and did() == []
+    c.key("return")
+    time.sleep(0.5)
+    res["stuck: and nothing ran on its own"] = did() == []
+    return res
+
+
+def main():
+    shots = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    if shots:
+        shots.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix="claret-asks", dir="/private/tmp"))
+    try:
+        build_probe(tmp / "probe.dylib")
+        home = tmp / "home"
+        make_home(home, [["Documents/Notes.txt", 1]])
+        shutil.copytree(HERE / "ask_first", home / ".config/claret/cartridges/zip")
+        c = Claret(tmp / "probe.dylib", home, "hotkey\tnone\n")
+        try:
+            res = jobs(c, home, shots)
+        finally:
+            c.close()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print(json.dumps(res, indent=1, ensure_ascii=False))
+    sys.exit(any(v is False for v in res.values()))
+
+
+if __name__ == "__main__":
+    main()

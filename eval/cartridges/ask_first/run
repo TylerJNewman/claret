@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+import json
+import os
+import sys
+import threading
+import time
+
+HOME = os.environ["HOME"]
+LOCK = threading.Lock()
+
+
+def say(answer):
+    with LOCK:
+        print(json.dumps(answer), flush=True)
+
+
+def note(words):
+    with open(HOME + "/did", "a") as f:
+        f.write(words + "\n")
+
+
+def later(secs, answer):
+    timer = threading.Timer(secs, say, [answer])
+    timer.daemon = True
+    timer.start()
+
+
+def rows_for(query, text, when):
+    ways = [{"name": f"Do {text}", "run": f"{when} {text}", "other": {"run": f"other {when} {text}"}}, {"name": "See it", "page": f"see {text}"}]
+    rows = [{"name": f"Ask {text}", "ask": {"text": "🩸" * 600 if text == "most" else text, "rows": ways}},
+            {"name": f"Both {text}", "run": f"first {text}", "other": {"run": f"second {text}"}},
+            {"name": "Too long", "ask": {"text": "x" * 601, "rows": ways}},
+            {"name": "Broken", "run": f"broken {text}", "ask": {"text": "a\nb", "rows": ways}}]
+    return {"query": query, "rows": rows}
+
+
+def page_for(request):
+    word = request.split()[-1]
+    if word == "work":
+        say({"request": request, "page": "half", "busy": True})
+        for _ in range(100):
+            if os.path.exists(HOME + "/finish"):
+                break
+            time.sleep(0.1)
+        say({"request": request, "page": "whole"})
+    elif word == "die":
+        say({"request": request, "page": "half", "busy": True})
+        time.sleep(0.8)
+        os._exit(0)
+    else:
+        say({"request": request, "page": f"seen {word}"})
+
+
+for line in sys.stdin:
+    event = json.loads(line)
+    kind, request = event["event"], event.get("request", "")
+    if kind == "typed":
+        query = event["query"]
+        first, _, text = query.partition(" ")
+        if first == "zip" and text:
+            say(rows_for(query, text, "early"))
+            if text == "news":
+                later(3, rows_for(query, text, "late"))
+            if text == "stuck":
+                time.sleep(0.5)
+                os.kill(os.getpid(), 17)
+        else:
+            say({"query": query, "rows": []})
+    if kind == "run":
+        note(request)
+        if request.endswith("fail"):
+            say({"request": request, "failed": "The zip is stuck"})
+        if request.endswith("slow"):
+            later(1.5, {"request": request, "failed": "Too late to say"})
+    if kind == "page":
+        threading.Thread(target=page_for, args=[request], daemon=True).start()
