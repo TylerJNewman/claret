@@ -172,7 +172,6 @@ pub fn terminal_cartridge(mut deck: Deck) {
     let news = cartridge_news(deck, "terminal")
     if deck.picking {
         deck.title = "Run this command?"
-        deck.careful = true
         deck.first = command_rows(deck.file, news, true)
         return
     }
@@ -186,7 +185,7 @@ pub fn terminal_cartridge(mut deck: Deck) {
     let clear = forced || clearly_command(command)
     let rows = Vec.new<CartridgeRow>()
     if !command_only_reads(command) || !(forced || reads_like_a_command(words)) {
-        rows.push(CartridgeRow { name: "Run ${command}", detail: "Asks before it runs", icon: "terminal", keys: "Return to check before it runs", target: "pick:terminal:${command}" })
+        rows.push(CartridgeRow { name: "Run ${command}", detail: "Asks before it runs", icon: "terminal", keys: "Return to check before it runs", target: "sure:terminal:${command}" })
     } else {
         rows = command_rows(command, news, clear)
     }

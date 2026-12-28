@@ -62,7 +62,7 @@ test "a leading dollar sign puts the command first, with every place it can run"
     assert terminal_names(deck.first) == "Run ls x / Open in Rex / Open in Two / Run on devbox"
     assert deck.first[2].target == "run:terminal:Two\t\tls x"
     assert deck.first[3].target == "run:terminal:Rex\th1\tls x"
-    assert terminal_target("$ not-installed x", terminal_news()) == "pick:terminal:not-installed x"
+    assert terminal_target("$ not-installed x", terminal_news()) == "sure:terminal:not-installed x"
     assert terminal_names(terminal_deck("$$ ls", "ls\n").first) == "Run ls"
     assert terminal_deck("$$ ls", "ls\n").first[0].other.is_empty()
 }
@@ -103,7 +103,7 @@ test "a dollar sign that starts a variable is part of the line" {
         assert terminal_deck(q, terminal_news()).first.is_empty()
         assert terminal_deck(q, terminal_news()).last.is_empty()
     }
-    assert terminal_deck("$$ $$HOME/bin/x", terminal_news()).first[0].target == "pick:terminal:$$HOME/bin/x"
+    assert terminal_deck("$$ $$HOME/bin/x", terminal_news()).first[0].target == "sure:terminal:$$HOME/bin/x"
 }
 
 test "a saved host is only ever used with Rex" {
@@ -144,7 +144,7 @@ test "commands that need a real terminal open in one" {
     for c in ["which vim", "echo top", "python3 x.py", "ls", "git log", "brew install tmux"] {
         assert !command_needs_terminal(c)
     }
-    assert terminal_target("$ vim x", terminal_news()) == "pick:terminal:vim x"
+    assert terminal_target("$ vim x", terminal_news()) == "sure:terminal:vim x"
     let asked = terminal_asked("vim x", terminal_news())
     assert asked.len() == 3u64
     assert asked[0].target == "run:terminal:Rex\t\tvim x"
@@ -191,13 +191,13 @@ test "only commands known to read run on one Return" {
 test "words that could be anything ask, even when the command only reads" {
     let news = "app\tRex\t/A/Rex.app\nsplit\ntee\nmake\nopen\ntime\ngit\nbrew\nbun\ncargo\nsort\ncat\ndate\nhead\necho\nls\nless\n\n"
     for q in ["split bill", "tee time", "make dinner", "open notes", "time off", "sort bills", "sort bills; pay rent", "cat food", "date", "head east", "brew day", "bun recipe", "cargo pants", "less is more", "sort - by date", "open", "make", "git", "open ~/Desktop", "brew install jq"] {
-        assert terminal_target(q, news) == "pick:terminal:${q}"
+        assert terminal_target(q, news) == "sure:terminal:${q}"
     }
     for q in ["git status", "ls", "echo hello", "sort -u x", "sort --unique x", "cat ./x", "cat ~/x", "brew info jq"] {
         assert terminal_target(q, news) == "once:terminal:\t\t${q}"
     }
     assert terminal_target("$ cat food", news) == "once:terminal:\t\tcat food"
-    assert terminal_target("$ split bill", news) == "pick:terminal:split bill"
+    assert terminal_target("$ split bill", news) == "sure:terminal:split bill"
 }
 
 test "a command that asks needs a second Return" {
@@ -205,7 +205,7 @@ test "a command that asks needs a second Return" {
     cfg.cartridges.push("terminal")
     let deck = terminal_deck("rm x:y", terminal_news())
     assert deck.last[0].other.is_empty()
-    assert deck.last[0].target == "pick:terminal:rm x:y"
+    assert deck.last[0].target == "sure:terminal:rm x:y"
     assert terminal_deck("$ rm x", terminal_news()).first.len() == 1u64
     let st = make_launcher_state("/home/u", move cfg, 0u64, 100u64, 1000u64)
     let none = Vec.new<UiRow>()
@@ -217,8 +217,23 @@ test "a command that asks needs a second Return" {
     let shown = Vec.new<UiRow>()
     pick_rows(mut deck, "terminal", "rm x:y", "", Vec.new<UiRow>(), mut shown)
     assert deck.title == "Run this command?"
-    assert deck.careful
     assert shown[0].target == "once:terminal:\t\trm x:y"
     let ran = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, shown)
     assert ran[1] is LauncherEffect.StartPage { .. }
+}
+
+test "any edit closes the question, and Return then runs what was typed" {
+    let cfg = default_config()
+    cfg.cartridges.push("terminal")
+    let st = make_launcher_state("/home/u", move cfg, 0u64, 100u64, 1000u64)
+    let none = Vec.new<UiRow>()
+    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "rm x" }, none)
+    let rows: Vec<UiRow> = [ui_row_of(terminal_deck("rm x", terminal_news()).last[0])]
+    let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
+    let still = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "" }, none)
+    assert still[0] is LauncherEffect.RenderPick { .. }
+    let typed = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "ls" }, none)
+    assert typed[0] is LauncherEffect.RenderQuery { query: "ls" }
+    assert st.mode is PanelMode.Visible { query: "ls" }
 }

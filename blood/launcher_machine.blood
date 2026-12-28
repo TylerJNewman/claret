@@ -17,7 +17,7 @@ pub enum ItemAction {
     RunCartridge { id: str, request: str },
     OpenPage { id: str, request: str },
     OpenWithApp { path: str, app: str },
-    PickFor { id: str, file: str },
+    PickFor { id: str, file: str, asks: bool },
 }
 
 @derive(Copy)
@@ -47,7 +47,7 @@ pub enum PanelMode {
     PickingLook,
     PickingCartridges,
     Page { query: str, text: str },
-    PickingFor { query: str, id: str, file: str },
+    PickingFor { query: str, id: str, file: str, asks: bool },
 }
 
 pub struct LauncherState {
@@ -735,8 +735,8 @@ priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out:
                 out.push(LauncherEffect.StartPage { id: id.clone(), request: request.clone(), title: row.name.clone() })
                 out.push(LauncherEffect.ShowPage { text: "" })
             }
-            ItemAction.PickFor { id, file } => {
-                state.mode = PanelMode.PickingFor { query: cur_q, id: id.clone(), file: file.clone() }
+            ItemAction.PickFor { id, file, asks } => {
+                state.mode = PanelMode.PickingFor { query: cur_q, id: id.clone(), file: file.clone(), asks: asks }
                 out.push(LauncherEffect.SyncQuery { query: "", select_all: false })
                 out.push(LauncherEffect.RenderPick { id: id.clone(), file: file.clone(), query: "" })
             }
@@ -867,7 +867,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             }
         }
         LauncherEvent.QueryChanged { raw } => {
-            if state.mode is PanelMode.PickingFor { id, file, .. } {
+            if state.mode is PanelMode.PickingFor { id, file, asks, .. } && (!asks || raw.is_empty()) {
                 out.push(LauncherEffect.RenderPick { id: id.clone(), file: file.clone(), query: raw.clone() })
             } else {
                 if raw != state.ran { state.ran = "" }
