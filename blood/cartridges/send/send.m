@@ -2,6 +2,8 @@
 #import <copyfile.h>
 #import <fts.h>
 
+static const time_t SEND_CLOCK_SECS = 3;
+
 static dispatch_queue_t g_send_queue = nil;
 static NSString *g_send_at = nil;
 static NSString *g_send_from = nil;
@@ -46,7 +48,7 @@ static NSString *send_why(int code, NSString *name, NSString *folder) {
     return [NSString stringWithFormat:@"%@ could not be moved to %@.", name, place];
 }
 
-static NSSet<NSData *> *send_contents(NSString *path) {
+static NSSet<NSData *> *send_contents(NSString *path, NSString *copy, time_t began) {
     char *roots[] = { (char *)path.fileSystemRepresentation, NULL };
     FTS *tree = fts_open(roots, FTS_PHYSICAL | FTS_NOCHDIR, NULL);
     if (tree == NULL) {
@@ -69,11 +71,23 @@ static NSSet<NSData *> *send_contents(NSString *path) {
         if (kind != S_IFDIR) {
             [item appendBytes:&e->fts_statp->st_size length:sizeof e->fts_statp->st_size];
             [item appendBytes:&e->fts_statp->st_mtimespec length:sizeof e->fts_statp->st_mtimespec];
+            if (copy != nil && kind == S_IFREG && e->fts_statp->st_mtimespec.tv_sec >= began - SEND_CLOCK_SECS) {
+                NSString *twin = [copy stringByAppendingString:@(e->fts_path + skip)];
+                if (![[NSFileManager defaultManager] contentsEqualAtPath:@(e->fts_path) andPath:twin]) {
+                    whole = NO;
+                    break;
+                }
+            }
         }
         [items addObject:item];
     }
     fts_close(tree);
     return whole ? items : nil;
+}
+
+static BOOL send_is(int file, const char *path) {
+    struct stat a, b;
+    return fstat(file, &a) == 0 && lstat(path, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
 }
 
 static int send_rename(const char *from, const char *to) {
@@ -83,20 +97,18 @@ static int send_rename(const char *from, const char *to) {
     if (errno != ENOTSUP || mkdir(to, 0700) != 0) {
         return errno;
     }
-    if (rename(from, to) == 0) {
-        return 0;
+    int held = open(to, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    int code = held < 0 || !send_is(held, to) ? EEXIST : rename(from, to) != 0 ? errno : 0;
+    if (code != 0 && held >= 0 && send_is(held, to)) {
+        rmdir(to);
     }
-    int code = errno;
-    rmdir(to);
+    if (held >= 0) {
+        close(held);
+    }
     return code;
 }
 
-static BOOL send_is(int file, const char *path) {
-    struct stat a, b;
-    return fstat(file, &a) == 0 && lstat(path, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
-}
-
-static int send_copy_new(NSString *source, const char *to, NSSet<NSData *> *before) {
+static int send_copy_new(NSString *source, const char *to, NSSet<NSData *> *before, time_t began) {
     int in = open(source.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (in < 0) {
         return errno;
@@ -108,7 +120,7 @@ static int send_copy_new(NSString *source, const char *to, NSSet<NSData *> *befo
         return code;
     }
     int code = fcopyfile(in, out, NULL, COPYFILE_ALL) != 0 || fsync(out) != 0 ? errno : 0;
-    if (code == 0 && ![before isEqual:send_contents(source)]) {
+    if (code == 0 && ![before isEqual:send_contents(source, @(to), began)]) {
         code = EBUSY;
     }
     if (!send_is(out, to)) {
@@ -130,16 +142,17 @@ static NSString *send_across(NSString *from, NSString *folder, NSString *to, BOO
     NSFileManager *files = [NSFileManager defaultManager];
     NSString *part = direct ? to : [folder stringByAppendingPathComponent:[@".claret-" stringByAppendingString:NSUUID.UUID.UUIDString]];
     const char *half = part.fileSystemRepresentation;
-    NSSet<NSData *> *before = send_contents(from);
+    time_t began = time(NULL);
+    NSSet<NSData *> *before = send_contents(from, nil, began);
     int code = 0;
     if (direct) {
-        code = send_copy_new(from, half, before);
+        code = send_copy_new(from, half, before, began);
     } else if (copyfile(from.fileSystemRepresentation, half, NULL, COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_NOFOLLOW_SRC | COPYFILE_EXCL) != 0) {
         code = errno;
     }
     if (!direct) {
         if (code == 0) {
-            code = before != nil && [before isEqual:send_contents(from)] ? send_rename(half, to.fileSystemRepresentation) : EBUSY;
+            code = before != nil && [before isEqual:send_contents(from, part, began)] ? send_rename(half, to.fileSystemRepresentation) : EBUSY;
         }
         if (code != 0) {
             [files removeItemAtPath:part error:nil];
@@ -152,7 +165,7 @@ static NSString *send_across(NSString *from, NSString *folder, NSString *to, BOO
     if (![files trashItemAtURL:[NSURL fileURLWithPath:from] resultingItemURL:&trashed error:nil]) {
         return [NSString stringWithFormat:@"%@ was copied to %@, but the original could not be removed.", name, folder.lastPathComponent];
     }
-    if (trashed != nil && ![before isEqual:send_contents(trashed.path)]) {
+    if (trashed != nil && ![before isEqual:send_contents(trashed.path, to, began)]) {
         return [NSString stringWithFormat:@"%@ changed as it was moved. The newest version is in the Trash.", name];
     }
     return nil;

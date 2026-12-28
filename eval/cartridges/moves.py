@@ -283,8 +283,15 @@ def cpu_secs(pid):
     return sum(float(x) * m for x, m in zip(t[::-1], (1, 60, 3600)))
 
 
+def idle_use(c):
+    a = cpu_secs(c.p.pid)
+    time.sleep(8)
+    return round((cpu_secs(c.p.pid) - a) / 8 * 100, 2)
+
+
 def heartbeat(c, tmp, shots):
     res = {}
+    rest = idle_use(c)
     apps = {"Fasttest": ("NSTerminateNow", 0), "Slowtest": ("NSTerminateNow", 1_500_000), "Staytest": ("NSTerminateCancel", 0), "Calmtest": ("NSTerminateNow", 700_000), "Backtest": ("NSTerminateNow", 1_500_000)}
     built = {n: test_app(tmp, n, QUITTER.replace("REPLY", r).replace("LINGER", str(us))) for n, (r, us) in apps.items()}
     built["Frozentest"] = test_app(tmp, "Frozentest", STUCK)
@@ -339,9 +346,8 @@ def heartbeat(c, tmp, shots):
     res["heartbeat: opening Claret again clears it"] = was and after == {}
     c.do("toggle")
     time.sleep(2)
-    a = cpu_secs(c.p.pid)
-    time.sleep(8)
-    used = round((cpu_secs(c.p.pid) - a) / 8 * 100, 2)
+    used = idle_use(c)
+    res["heartbeat: processor use before, percent"] = rest
     res["heartbeat: processor use afterwards, percent"] = used
     res["heartbeat: nothing keeps running afterwards"] = used <= 0.5 and c.do()["card"] == {}
     for n, pid in pids.items():
@@ -422,6 +428,20 @@ def disks(c, home):
     stop.set()
     saver.join()
     res["disks: a folder that is being changed stays where it is"] = says(s, "changed while it was being copied") and page.exists() and not (two / "Box").exists() and not [p for p in two.iterdir() if p.name.startswith(".claret")]
+    stop.clear()
+
+    def keep_saving_quietly():
+        n = 0
+        while not stop.is_set():
+            n += 1
+            page.write_text(f"{n:09d}" * 300)
+            os.utime(page, (time.time() // 2 * 2,) * 2)
+    saver = threading.Thread(target=keep_saving_quietly)
+    saver.start()
+    s = go("~/Stickone/Bo", "~/Sticktwo")
+    stop.set()
+    saver.join()
+    res["disks: a change that keeps the size and the clock is noticed too"] = says(s, "changed while it was being copied") and page.exists() and not (two / "Box").exists()
     page.write_text("map" * 1000)
     go("~/Stickone/Bo", "~/Sticktwo")
     res["disks: a folder moves whole to another disk"] = (two / "Box/Harbor Map.txt").exists() and (two / "Box/Long Film.txt").stat().st_size == 9_000_000 and not (one / "Box").exists()
