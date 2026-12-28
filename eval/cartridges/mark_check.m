@@ -6,7 +6,34 @@ static NSPasteboard *check_board(void);
 @interface NSPasteboard (Check)
 + (NSPasteboard *)pasteboardForCheck;
 @end
+static BOOL g_allowed = YES;
+static int g_asked = 0;
+static BOOL g_old = NO;
+@interface NSProcessInfo (Check)
+- (BOOL)isNewEnoughForCheck:(NSOperatingSystemVersion)version;
+@end
+@implementation NSProcessInfo (Check)
+- (BOOL)isNewEnoughForCheck:(NSOperatingSystemVersion)version { return !g_old && [self isOperatingSystemAtLeastVersion:version]; }
+@end
+#define isOperatingSystemAtLeastVersion isNewEnoughForCheck
+static Class g_shots = Nil;
+static NSString *g_said = nil;
+static BOOL check_allowed(void) { return g_allowed; }
+static BOOL check_ask(void) { g_asked++; return NO; }
+static Class check_class(NSString *name) { return [name isEqualToString:@"SCScreenshotManager"] ? g_shots : NSClassFromString(name); }
+#define CGPreflightScreenCaptureAccess check_allowed
+#define CGRequestScreenCaptureAccess check_ask
+#define NSClassFromString check_class
 #include "../../blood/cartridges/mark/mark.m"
+#undef NSClassFromString
+#undef isOperatingSystemAtLeastVersion
+
+static void (^g_shot)(CGImageRef, NSError *) = nil;
+@interface CheckShots : NSObject
+@end
+@implementation CheckShots
++ (void)captureImageInRect:(CGRect)rect completionHandler:(void (^)(CGImageRef, NSError *))done { (void)rect; g_shot = done; }
+@end
 
 static NSPasteboard *check_board(void) {
     static NSPasteboard *board = nil;
@@ -27,10 +54,11 @@ static NSPasteboard *check_board(void) {
 
 uint64_t g_launch_gen = 0;
 BOOL g_cartridge_answer = NO;
-void bc_fail(uint64_t gen, NSString *message) { (void)gen; fprintf(stderr, "fail: %s\n", message.UTF8String); }
+void bc_fail(uint64_t gen, NSString *message) { (void)gen; g_said = message; }
 void bc_announce(NSWindow *from, NSString *words) { (void)from; (void)words; }
 void bc_cartridge_add(bc_cartridge_t cartridge) { (void)cartridge; }
-void bc_cartridge_news(const char *name, NSString *news) { (void)name; (void)news; }
+static NSString *g_news = nil;
+void bc_cartridge_news(const char *name, NSString *news) { (void)name; g_news = news; }
 bc_card_t bc_card(CGFloat width, CGFloat height) {
     NSPanel *window = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, width, height) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
     window.releasedWhenClosed = NO;
@@ -130,6 +158,13 @@ int main(int argc, char **argv) {
         check(g_mark_panel == nil && copied() == nil, "Esc cancels and leaves the clipboard alone");
 
         mark_open(image, screen);
+        drag(cx - 160, cy, cx - 30, cy);
+        box = CGPathGetPathBoundingBox(g_mark_done);
+        circle(cx - 30, cy, 18);
+        check(!CGRectEqualToRect(box, CGPathGetPathBoundingBox(g_mark_done)), "a circle round the tip of an arrow is kept");
+        key(kVK_Escape);
+
+        mark_open(image, screen);
         mouse(NSEventTypeLeftMouseDown, cx, cy);
         mouse(NSEventTypeLeftMouseUp, cx, cy);
         run(1.3);
@@ -138,6 +173,65 @@ int main(int argc, char **argv) {
         run(1.4);
         rep = copied();
         check(rep.pixelsWide == 1280 && rep.pixelsHigh == 840, "a mark in the corner stays inside the screen");
+
+        [check_board() clearContents];
+        mark_open(image, screen);
+        circle(cx, cy, 60);
+        [g_mark_panel resignKeyWindow];
+        run(1.3);
+        check(g_mark_panel == nil && copied() == nil, "clicking another display or app lets go of the screen and copies nothing");
+
+        g_allowed = NO;
+        mark_start(@"launch");
+        mark_start(@"");
+        mark_begin();
+        check(g_asked == 0 && g_mark_panel == nil && [g_said containsString:@"can't see your screen"], "without permission it says so, asks for nothing and freezes nothing");
+        mark_start(@"on");
+        check(g_asked == 1 && [g_news isEqualToString:@"no"], "it asks for permission only when it is turned on");
+        g_allowed = YES;
+
+        g_old = YES;
+        g_allowed = NO;
+        g_said = nil;
+        mark_start(@"on");
+        mark_begin();
+        check(g_asked == 1 && g_mark_panel == nil && !g_mark_waiting && [g_news isEqualToString:@"old"] && [g_said containsString:@"15.2"], "on macOS 15.0 and 15.1 it says what it needs, and does not ask for permission");
+        g_old = NO;
+        g_allowed = YES;
+
+        g_shots = CheckShots.class;
+        g_said = nil;
+        mark_begin();
+        g_shot(NULL, nil);
+        run(0.1);
+        check(g_mark_panel == nil && !g_mark_waiting && [g_said containsString:@"could not take a picture"], "a picture that fails leaves the screen alone");
+        mark_begin();
+        mark_begin();
+        g_shot(image, nil);
+        run(0.1);
+        check(g_mark_panel != nil, "pressing the shortcut twice quickly opens it once");
+        key(kVK_Escape);
+        check(g_mark_panel == nil && g_mark_escape == NULL, "and one Esc closes it, and gives Esc back to other apps");
+        mark_begin();
+        g_shot(image, nil);
+        run(0.1);
+        EventRef press = NULL;
+        CreateEvent(NULL, kEventClassKeyboard, kEventHotKeyPressed, 0, kEventAttributeNone, &press);
+        SetEventParameter(press, kEventParamDirectObject, typeEventHotKeyID, sizeof(EventHotKeyID), &(EventHotKeyID){'MARK', 2});
+        BOOL held = g_mark_panel != nil && g_mark_escape != NULL;
+        mark_pressed(NULL, press, NULL);
+        ReleaseEvent(press);
+        check(held && g_mark_panel == nil, "Esc closes it even when another app has the keyboard");
+        mark_begin();
+        g_shot(image, nil);
+        run(0.1);
+        mark_begin();
+        check(g_mark_panel == nil, "the shortcut also closes it");
+        mark_begin();
+        mark_start(@"off");
+        g_shot(image, nil);
+        run(0.1);
+        check(g_mark_panel == nil, "turning it off while it takes the picture leaves the screen alone");
     }
     return g_failed != 0;
 }

@@ -6,7 +6,7 @@ priv fn mark_row(news: str) -> CartridgeRow {
     }
     CartridgeRow {
         name: "Mark Up the Screen",
-        detail: if news == "busy" { "Circle or point at something, then paste it" } else { "Circle or point at something, then paste it  ·  ⌃⌥M" },
+        detail: if news == "old" { "Needs macOS 15.2 or later" } else if news == "busy" { "Circle or point at something, then paste it" } else { "Circle or point at something, then paste it  ·  ⌃⌥M" },
         icon: "pencil.tip.crop.circle",
         keys: "Return to start drawing",
         target: "run:mark:draw",

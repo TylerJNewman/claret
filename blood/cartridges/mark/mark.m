@@ -20,6 +20,7 @@ static CAShapeLayer *g_mark_edge = nil;
 static CAShapeLayer *g_mark_line = nil;
 static bc_card_t g_mark_card;
 static EventHotKeyRef g_mark_key = NULL;
+static EventHotKeyRef g_mark_escape = NULL;
 static BOOL g_mark_waiting = NO;
 static uint64_t g_mark_step = 0;
 
@@ -50,8 +51,20 @@ static void mark_say(NSString *words, NSScreen *screen) {
     bc_announce(window, words);
 }
 
+static BOOL mark_hotkey(UInt32 key, UInt32 with, UInt32 number, EventHotKeyRef *ref) {
+    return RegisterEventHotKey(key, with, (EventHotKeyID){'MARK', number}, GetApplicationEventTarget(), 0, ref) == noErr;
+}
+
+static void mark_unhook(EventHotKeyRef *ref) {
+    if (*ref != NULL) {
+        UnregisterEventHotKey(*ref);
+        *ref = NULL;
+    }
+}
+
 static void mark_close(void) {
     g_mark_step++;
+    mark_unhook(&g_mark_escape);
     MarkPanel *panel = g_mark_panel;
     g_mark_panel = nil;
     mark_hush();
@@ -204,8 +217,9 @@ static void mark_show_path(void) {
     }
     const mark_point_t *points = g_mark_points.bytes;
     size_t n = g_mark_points.length / sizeof(mark_point_t);
-    if (mark_length(points, n) >= 12.0 && !mark_is_head(points, n, g_mark_last)) {
-        g_mark_last = mark_shape(points, n);
+    mark_shape_t shape = mark_shape(points, n);
+    if (mark_length(points, n) >= 12.0 && (shape.kind == MARK_ROUND || !mark_is_head(points, n, g_mark_last))) {
+        g_mark_last = shape;
         if (g_mark_last.kind == MARK_ROUGH) {
             CGPathAddPath(g_mark_done, NULL, g_mark_stroke);
         } else {
@@ -262,13 +276,18 @@ static void mark_open(CGImageRef image, NSScreen *screen) {
     g_mark_panel = panel;
     [panel setFrame:screen.frame display:YES];
     [panel makeKeyAndOrderFront:nil];
+    mark_hotkey(kVK_Escape, 0, 2, &g_mark_escape);
     [panel disableCursorRects];
     [NSCursor.crosshairCursor set];
     mark_say(@"Circle something, or drag an arrow to it  ·  Esc to cancel", screen);
 }
 
+static BOOL mark_too_old(void) {
+    return ![NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){15, 2, 0}];
+}
+
 static void mark_tell(void) {
-    bc_cartridge_news("mark", !CGPreflightScreenCaptureAccess() ? @"no" : g_mark_key == NULL ? @"busy" : @"ok");
+    bc_cartridge_news("mark", mark_too_old() ? @"old" : !CGPreflightScreenCaptureAccess() ? @"no" : g_mark_key == NULL ? @"busy" : @"ok");
 }
 
 static void mark_begin(void) {
@@ -280,7 +299,11 @@ static void mark_begin(void) {
         return;
     }
     mark_hush();
-    uint64_t gen = ++g_launch_gen;
+    uint64_t gen = ++g_launch_gen, step = ++g_mark_step;
+    if (mark_too_old()) {
+        bc_fail(gen, @"Marking up the screen needs macOS 15.2 or later.");
+        return;
+    }
     if (!CGPreflightScreenCaptureAccess()) {
         mark_tell();
         bc_fail(gen, @"Claret can't see your screen yet. Type mark to fix it.");
@@ -288,10 +311,6 @@ static void mark_begin(void) {
     }
     [[NSBundle bundleWithPath:@"/System/Library/Frameworks/ScreenCaptureKit.framework"] load];
     Class shots = NSClassFromString(@"SCScreenshotManager");
-    if (![shots respondsToSelector:@selector(captureImageInRect:completionHandler:)]) {
-        bc_fail(gen, @"Marking up the screen needs macOS 15.2 or later.");
-        return;
-    }
     NSScreen *screen = NSScreen.mainScreen;
     for (NSScreen *each in NSScreen.screens) {
         if (NSMouseInRect(NSEvent.mouseLocation, each.frame, NO)) {
@@ -306,6 +325,10 @@ static void mark_begin(void) {
                 CGImageRetain(image);
                 dispatch_async(dispatch_get_main_queue(), ^{
                     g_mark_waiting = NO;
+                    if (step != g_mark_step) {
+                        CGImageRelease(image);
+                        return;
+                    }
                     if (image == NULL) {
                         bc_fail(gen, @"Claret could not take a picture of the screen.");
                     } else {
@@ -323,24 +346,25 @@ static OSStatus mark_pressed(EventHandlerCallRef next, EventRef event, void *dat
     if (key.signature != 'MARK') {
         return eventNotHandledErr;
     }
-    mark_begin();
+    if (key.id == 2) {
+        mark_close();
+    } else {
+        mark_begin();
+    }
     return noErr;
 }
 
 static void mark_listen(BOOL on) {
     static EventHandlerRef handler = NULL;
     if (!on) {
-        if (g_mark_key != NULL) {
-            UnregisterEventHotKey(g_mark_key);
-            g_mark_key = NULL;
-        }
+        mark_unhook(&g_mark_key);
         return;
     }
     if (handler == NULL) {
         EventTypeSpec pressed = {kEventClassKeyboard, kEventHotKeyPressed};
         InstallEventHandler(GetApplicationEventTarget(), mark_pressed, 1, &pressed, NULL, &handler);
     }
-    if (g_mark_key == NULL && RegisterEventHotKey(kVK_ANSI_M, controlKey | optionKey, (EventHotKeyID){'MARK', 1}, GetApplicationEventTarget(), 0, &g_mark_key) != noErr) {
+    if (g_mark_key == NULL && !mark_hotkey(kVK_ANSI_M, controlKey | optionKey, 1, &g_mark_key)) {
         g_mark_key = NULL;
     }
 }
@@ -358,7 +382,7 @@ static int32_t mark_start(NSString *request) {
         });
         return 0;
     }
-    if ([request isEqualToString:@"on"] && !CGPreflightScreenCaptureAccess()) {
+    if ([request isEqualToString:@"on"] && !mark_too_old() && !CGPreflightScreenCaptureAccess()) {
         CGRequestScreenCaptureAccess();
     }
     mark_tell();
