@@ -72,7 +72,7 @@ priv fn calc_question(text: str) -> str {
 }
 
 priv fn calc_height(s: str) -> str {
-    let marks = s.replace("'", " ft ").replace("\"", " in ")
+    let marks = std.text.join(std.text.join(s.split("'"), " ft ").split("\""), " in ")
     let words = Vec.new<str>()
     for w in marks.split(" ") { if !w.is_empty() { words.push(w.clone()) } }
     if words.len() < 6 || (words[1] != "ft" && words[1] != "feet" && words[1] != "foot") { return s.clone() }
