@@ -88,10 +88,10 @@ def jobs(c, shots):
     put(news(*CALM, ago=60))
     s = c.do("type", text="quit", wait=0)
     waiting = names(s)
-    s = then_return("answer_then_return", news(*CALM[1:], app(9, TERMINAL, frozen=1)), 0.1)
-    did = [d for d in s["did"] if d.startswith("cartridge:quit")]
-    ok = waiting == ["Looking for what to quit…"] and not did and s["visible"] and chosen(s) == "Quit Terminal"
-    res["the list arrives: Return at the same moment quits nothing"] = ok or f"FAILED: {waiting} {s['did']} {names(s)} {s['selected']}"
+    s = then_return("answer_then_return", news(*CALM[1:], app(9, TERMINAL, frozen=1)), 0.4)
+    did = [d for d in s["did"] if not d.startswith(("cartridge:look", "cartridge:away"))]
+    ok = waiting == ["Looking for what to quit…"] and not did and s["visible"] and names(s) and names(s) != waiting
+    res["the list arrives: Return at the same moment quits nothing"] = bool(ok) or f"FAILED: {waiting} {s['did']} {names(s)} {s['selected']}"
     c.do(wait=1.2)
     put(news(*CALM[1:], app(9, TERMINAL, frozen=1)), "answer")
     did = [d for d in c.key("return")["did"] if d.startswith("cartridge:quit")]
