@@ -99,10 +99,12 @@ priv fn is_digit_byte(b: u8) -> bool {
     b >= 48u8 && b <= 57u8
 }
 
+@inline(always)
 priv fn is_word_byte(b: u8) -> bool {
     b >= 128u8 || is_alnum_ascii(b)
 }
 
+@inline(always)
 priv fn apostrophe_len(s: [u8], i: u64) -> u64 {
     if s[i] == 39u8 {
         return 1u64
@@ -206,10 +208,12 @@ priv fn split_name_words(name: [u8], is_dir: bool, mut w: NameWords) {
     }
 }
 
+@inline(always)
 priv fn bytes_at(hay: [u8], at: u64, want: [u8]) -> bool {
     at + want.len <= hay.len && bytes_eq(hay[at..at + want.len], want)
 }
 
+@inline(always)
 priv fn word_start_of(w: NameWords, k: u64) -> u64 {
     if k == 0u64 { 0u64 } else { w.ends[k - 1u64] }
 }
