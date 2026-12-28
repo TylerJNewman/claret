@@ -116,11 +116,13 @@ static NSDictionary *p_state(void) {
     [p_log removeAllObjects];
     return @{@"card": card, @"hint": p_hint(), @"visible": @(g_panel.isVisible), @"query": g_search_field.stringValue ?: @"", @"selected": @(g_selected), @"rows": rows,
              @"text": text, @"pasteboard": [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString] ?: @"", @"ax": ax, @"did": log, @"hotkey": g_hotkey_label ?: @"", @"stopping": @(atomic_load(&g_should_stop) != 0),
+             @"whole": g_whole.hidden ? @"" : g_whole.stringValue, @"whole_fits": @([g_whole.cell cellSizeForBounds:NSMakeRect(0, 0, g_whole.frame.size.width, CGFLOAT_MAX)].height <= g_whole.frame.size.height && NSContainsRect(g_whole.superview.bounds, g_whole.frame) && NSMinY(g_whole.frame) >= NSMaxY(g_row_views[0].frame)),
              @"open_ms": @(p_open_ms), @"type_ms": @(p_type_ms)};
 }
+static BOOL p_repeat = NO;
 static void p_key(unsigned short code, NSEventModifierFlags f, NSString *ch) {
     NSEvent *e = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:f timestamp:NSProcessInfo.processInfo.systemUptime
-        windowNumber:g_panel.windowNumber context:nil characters:ch charactersIgnoringModifiers:ch isARepeat:NO keyCode:code];
+        windowNumber:g_panel.windowNumber context:nil characters:ch charactersIgnoringModifiers:ch isARepeat:p_repeat keyCode:code];
     if ((f & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) && [g_panel performKeyEquivalent:e]) return;
     [g_panel sendEvent:e];
 }
@@ -147,11 +149,12 @@ static void p_do(NSDictionary *c) {
     else if ([op isEqual:@"type"]) {
         NSText *ed = bc_focus_search_editor(nil, NO, YES, NO);
         [(NSTextView *)ed insertText:c[@"text"] replacementRange:NSMakeRange(0, ed.string.length)];
-    } else if ([op isEqual:@"key"]) p_key([c[@"code"] unsignedShortValue], [c[@"mods"] unsignedIntegerValue], c[@"ch"] ?: @"");
+    } else if ([op isEqual:@"repeat"]) p_repeat = [c[@"on"] boolValue];
+    else if ([op isEqual:@"key"]) p_key([c[@"code"] unsignedShortValue], [c[@"mods"] unsignedIntegerValue], c[@"ch"] ?: @"");
     else if ([op isEqual:@"click"]) {
         ClaretRowView *r = g_row_views[[c[@"row"] unsignedIntegerValue]];
         NSEvent *e = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:[r convertPoint:NSMakePoint(60, 20) toView:nil] modifierFlags:0
-            timestamp:0 windowNumber:g_panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
+            timestamp:0 windowNumber:g_panel.windowNumber context:nil eventNumber:0 clickCount:[c[@"count"] ?: @1 integerValue] pressure:1];
         [r mouseDown:e];
         [r mouseUp:e];
     } else if ([op isEqual:@"send_click"]) {

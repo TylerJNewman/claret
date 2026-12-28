@@ -11,6 +11,7 @@ priv fn plug_in_cartridges(mut deck: Deck) {
     record_cartridge(mut deck)
     clips_cartridge(mut deck)
     emoji_cartridge(mut deck)
+    terminal_cartridge(mut deck)
 }
 
 pub struct CartridgeCard {
@@ -25,6 +26,7 @@ pub struct CartridgeRow {
     icon: str,
     keys: str,
     target: str,
+    other: str = "",
 }
 
 pub struct CartridgeAsk {
@@ -109,7 +111,7 @@ pub fn ask_cartridge_for(mut deck: Deck, id: str, request: str) {
 }
 
 priv fn ui_row_of(r: CartridgeRow) -> UiRow {
-    UiRow { kind: if r.target.starts_with("/") { 2u8 } else { 4u8 }, name: r.name.clone(), target: r.target.clone(), id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: r.detail.clone(), icon: r.icon.clone(), keys: r.keys.clone() }
+    UiRow { kind: if r.target.starts_with("/") { 2u8 } else { 4u8 }, name: r.name.clone(), target: r.target.clone(), id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: r.detail.clone(), icon: r.icon.clone(), keys: r.keys.clone(), other: r.other.clone() }
 }
 
 priv fn ask_deck(mut deck: Deck, query: str) {

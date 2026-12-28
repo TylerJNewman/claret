@@ -120,6 +120,7 @@ priv fn push_ui_rows(rows: Vec<UiRow>, recent_apps: Vec<str>, previous_first: bo
             caps -= cap_dismiss_on_activate()
         }
         if r.kind == 4u8 {
+            if !r.other.is_empty() { caps |= cap_revealable() }
             MacUI.push_result(r.kind, caps, r.name, r.icon, r.detail, r.keys, 0i64)
             i += 1
             continue

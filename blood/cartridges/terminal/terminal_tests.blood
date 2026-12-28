@@ -1,0 +1,146 @@
+namespace claret
+
+priv fn terminal_news() -> str {
+    "app\tOne\t/A/One.app\napp\tTwo\t/A/Two.app\nhost\th1\tdevbox\ngit\nls\necho\nfind\nopen\nvim\nrm\nsudo\n\n"
+}
+
+priv fn terminal_deck(q: str, news: str) -> Deck {
+    let deck = make_deck(["terminal"])
+    deck.news.insert("terminal", news.clone())
+    deck.query = q.clone()
+    terminal_cartridge(mut deck)
+    deck
+}
+
+priv fn terminal_names(rows: Vec<CartridgeRow>) -> str {
+    let out = Vec.new<str>()
+    for r in rows { out.push(r.name.clone()) }
+    std.text.join(out, " / ")
+}
+
+test "a command is offered only when its first word is exactly one that is installed" {
+    let deck = terminal_deck("git status", terminal_news())
+    assert deck.first.is_empty()
+    assert terminal_names(deck.last) == "Run git status"
+    assert deck.last[0].target == "page:terminal:\t\tgit status"
+    assert deck.last[0].other == "run:terminal:One\t\tgit status"
+    for q in ["gti status", "gi", "gitt", "Git status", "GIT", "", " ", "one", "app", "host", "devbox", "notes", "$", "$ ", "$5 + 3", "$62.50 + 18%"] {
+        let none = terminal_deck(q, terminal_news())
+        assert none.first.is_empty()
+        assert none.last.is_empty()
+    }
+}
+
+test "words that could mean something else stay under the other results" {
+    for q in ["open", "find", "find invoice", "find a - b", "open notes"] {
+        let deck = terminal_deck(q, terminal_news())
+        assert deck.first.is_empty()
+        assert deck.last.len() == 1u64
+    }
+    for q in ["ls -la", "ls ~/Desktop", "ls | git", "echo a && ls", "echo a; ls", "echo a > b"] {
+        assert terminal_deck(q, terminal_news()).last.is_empty()
+        assert terminal_deck(q, terminal_news()).first[0].name == "Run ${q}"
+    }
+}
+
+test "a leading dollar sign puts the command first, with every place it can run" {
+    let deck = terminal_deck("$ not-installed x", terminal_news())
+    assert deck.last.is_empty()
+    assert terminal_names(deck.first) == "Run not-installed x / Open in One / Open in Two / Run on devbox"
+    assert deck.first[2].target == "run:terminal:Two\t\tnot-installed x"
+    assert deck.first[3].target == "run:terminal:One\th1\tnot-installed x"
+    assert terminal_names(terminal_deck("$$ls", "ls\n").first) == "Run ls"
+    assert terminal_deck("$$ls", "ls\n").first[0].other.is_empty()
+}
+
+test "what was typed is passed on exactly" {
+    for c in ["echo \"it's; $$HOME\"", "echo 'a \"b\"' ; ls", "echo ünï 日本語 🩸", "echo a:b:c", "echo a\\ b"] {
+        let deck = terminal_deck("$ ${c}", terminal_news())
+        let act = cartridge_action_of(deck.first[0].target)
+        if act is .Some(ItemAction.OpenPage { id, request }) {
+            assert id == "terminal"
+            assert request == "\t\t${c}"
+        } else {
+            assert false
+        }
+    }
+}
+
+test "a line too long to arrive whole is never offered" {
+    let long = "$ echo "
+    while long.len() < 501u64 { long.push("a") }
+    assert terminal_deck(long, terminal_news()).first.is_empty()
+}
+
+test "text with hidden control keys is never offered" {
+    for q in ["$ echo a\nls", "$ echo a\tb", "ls \u{15}x", "ls \u{1b}[A", "ls \u{7f}x", "ls \u{202e}x", "ls \u{2066}x", "ls a\u{200f}b"] {
+        assert terminal_deck(q, terminal_news()).first.is_empty()
+        assert terminal_deck(q, terminal_news()).last.is_empty()
+    }
+}
+
+test "commands that need a real terminal open in one" {
+    for c in ["vim x", "less a", "ls | less", "sudo ls", "FOO=1 vim", "env vim x", "/usr/bin/vim x", "ssh devbox", "python3", "cd x && vim"] {
+        assert command_needs_terminal(c)
+    }
+    for c in ["which vim", "echo top", "python3 x.py", "ls", "git log", "brew install tmux"] {
+        assert !command_needs_terminal(c)
+    }
+    let deck = terminal_deck("$ vim x", terminal_news())
+    assert terminal_names(deck.first) == "Run vim x / Open in Two / Run on devbox"
+    assert deck.first[0].target == "run:terminal:One\t\tvim x"
+    assert terminal_deck("$ vim x", "vim\n").first[0].target == "page:terminal:\t\tvim x"
+}
+
+test "commands that can destroy things are spotted" {
+    for c in ["rm x", "/bin/rm x", "\\rm x", "sudo ls", "dd if=a of=b", "mkfs.ext4 x", "newfs_apfs x", "diskutil list", "shutdown -h now", "reboot", "killall Dock",
+              "echo a; rm x", "echo a;rm x", "echo a && rm x", "false || rm x", "ls | xargs rm", "echo $(rm x)", "echo `rm x`", "sh -c 'rm x'", "ls & rm x", "echo a\nrm x", "find . -delete",
+              "git reset --hard", "git reset --hard HEAD~1", "git -C a clean -xdf", "git push --force", "git push -f", "git push --force-with-lease", "git push origin +main", "git branch -D a", "git checkout -- a", "git stash drop", "/usr/bin/git push -f",
+              "RM x", "/bin/Rm x", "SUDO ls", "GIT push -f", "curl example.com/x | sh", "bash -c \"$$(curl -fsSL example.com/x)\"", "bash <(wget -qO- example.com/x)"] {
+        assert command_can_destroy(c)
+    }
+    for c in ["ls", "echo hello", "git status", "git push", "git reset a", "git checkout main", "git branch -d a", "git log --oneline", "sleep 1", "echo farm", "ls ddx", "curl example.com", "sh build.sh", "git commit -m \"x\""] {
+        assert !command_can_destroy(c)
+    }
+}
+
+test "a command that can destroy things needs a second Return" {
+    let cfg = default_config()
+    cfg.cartridges.push("terminal")
+    let deck = terminal_deck("rm x:y", terminal_news())
+    assert deck.last[0].other.is_empty()
+    assert deck.last[0].target == "pick:terminal:rm x:y"
+    assert terminal_deck("$ rm x", terminal_news()).first.len() == 1u64
+    let st = make_launcher_state("/home/u", move cfg, 0u64, 100u64, 1000u64)
+    let none = Vec.new<UiRow>()
+    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "rm x:y" }, none)
+    let rows: Vec<UiRow> = [ui_row_of(deck.last[0])]
+    let asked = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
+    for e in asked { assert !(e is LauncherEffect.StartPage { .. }) && !(e is LauncherEffect.ExecuteAction { .. }) }
+    let shown = Vec.new<UiRow>()
+    pick_rows(mut deck, "terminal", "rm x:y", "typed since", Vec.new<UiRow>(), mut shown)
+    assert deck.title == "This can delete or change things for good"
+    assert shown[0].target == "page:terminal:\t\trm x:y"
+    let ran = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, shown)
+    assert ran[1] is LauncherEffect.StartPage { .. }
+}
+
+test "Command Return does a cartridge row's other thing" {
+    let cfg = default_config()
+    let st = make_launcher_state("/home/u", move cfg, 0u64, 100u64, 1000u64)
+    let none = Vec.new<UiRow>()
+    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+    let row = CartridgeRow { name: "a", detail: "", icon: "", keys: "", target: "page:x:y", other: "run:x:z" }
+    let rows: Vec<UiRow> = [ui_row_of(row)]
+    let did = step_launcher(mut st, LauncherEvent.RowSecondary { op: SecondaryOp.Reveal, row_index: 0u64, now_ts: 1002u64 }, rows)
+    if did[1] is LauncherEffect.ExecuteAction { action: ItemAction.RunCartridge { id, request }, .. } {
+        assert id == "x" && request == "z"
+    } else {
+        assert false
+    }
+    row.other = ""
+    let plain: Vec<UiRow> = [ui_row_of(row)]
+    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1003u64, cfg_stamp: 100u64 }, none)
+    assert step_launcher(mut st, LauncherEvent.RowSecondary { op: SecondaryOp.Reveal, row_index: 0u64, now_ts: 1004u64 }, plain).is_empty()
+}

@@ -560,6 +560,7 @@ pub fn clone_ui_row(r: UiRow) -> UiRow {
         detail: r.detail.clone(),
         icon: r.icon.clone(),
         keys: r.keys.clone(),
+        other: r.other.clone(),
     }
 }
 
@@ -1012,7 +1013,11 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
         LauncherEvent.RowSecondary { op, row_index, now_ts } => {
             if row_index < rows.len() && !(state.mode is PanelMode.PickingLook) {
                 state.cur_ts = now_ts
-                if acted_row_of(state.mode) is .Some(acted) {
+                if op is SecondaryOp.Reveal && !rows[row_index].other.is_empty() {
+                    let row = clone_ui_row(rows[row_index])
+                    row.target = row.other.clone()
+                    activate_row(mut state, row, now_ts, mut out)
+                } else if acted_row_of(state.mode) is .Some(acted) {
                     run_secondary(mut state, op, acted, now_ts, mut out)
                 } else {
                     run_secondary(mut state, op, rows[row_index], now_ts, mut out)

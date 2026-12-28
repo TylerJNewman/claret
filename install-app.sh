@@ -138,7 +138,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
     <key>CFBundleShortVersionString</key>
     <string>0.11.0</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Claret uses this to switch between light and dark mode when you ask it to.</string>
+    <string>Claret uses this to control another app only when you ask it to, such as switching to dark mode or opening a command in your terminal app.</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>

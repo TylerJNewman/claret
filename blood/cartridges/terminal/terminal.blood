@@ -1,0 +1,151 @@
+namespace claret
+
+priv fn starts_command(b: u8) -> bool { b == 10u8 || b == 38u8 || b == 40u8 || b == 59u8 || b == 96u8 || b == 124u8 }
+
+priv fn ends_word(b: u8) -> bool {
+    b <= 32u8 || b == 34u8 || b == 36u8 || b == 39u8 || b == 41u8 || b == 60u8 || b == 62u8 || b == 92u8 || b == 123u8 || b == 125u8
+}
+
+priv fn terminal_words(command: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let from: u64 = 0u64
+    for i in 0..command.len() + 1u64 {
+        let b = if i < command.len() { command.byte(i) } else { 32u8 }
+        if starts_command(b) || ends_word(b) {
+            if i > from { out.push(command[from..i].clone()) }
+            if starts_command(b) { out.push("") }
+            from = i + 1u64
+        }
+    }
+    out
+}
+
+priv fn terminal_leaf(word: str) -> str {
+    let parts = word.split("/")
+    parts[parts.len() - 1u64].clone()
+}
+
+priv fn one_of(word: str, list: str) -> bool {
+    !word.is_empty() && list.contains(" ${word} ")
+}
+
+priv fn risky_git() -> str {
+    "reset --hard,clean ,restore ,rm ,push -f,push -uf,push --force,push -d,push --delete,push --mirror,push +,branch -D,stash drop,stash clear,checkout -- ,checkout . ,checkout -f,switch -f,switch --discard"
+}
+
+pub fn command_can_destroy(command: str) -> bool {
+    let words = terminal_words(command.replace("/", " "))
+    let line = " ${std.text.join(words, " ")} "
+    let low = std.text.lower(line)
+    let shell = low.contains(" sh ") || low.contains(" bash ") || low.contains(" zsh ")
+    if shell && (low.contains(" curl ") || low.contains(" wget ")) { return true }
+    for w in words {
+        if one_of(std.text.lower(w), " rm rmdir unlink srm sudo doas su dd fdisk diskutil shutdown reboot halt kill killall pkill shred truncate -delete --delete ") { return true }
+    }
+    if low.contains(" mkfs") || low.contains(" newfs") { return true }
+    if !low.contains(" git ") { return false }
+    for rule in risky_git().split(",") {
+        let at = rule.find(" ") ?? 0u64
+        if line.contains(" ${rule[0u64..at]} ") && line.contains(rule[at..rule.len()]) { return true }
+    }
+    false
+}
+
+pub fn command_needs_terminal(command: str) -> bool {
+    let words = terminal_words(command)
+    let leads = true
+    for w in words {
+        let leaf = terminal_leaf(w)
+        if w.is_empty() {
+            leads = true
+        } else if leads && !w.contains("=") && !one_of(leaf, " env command exec nohup time nice ") {
+            if one_of(leaf, " vim nvim vi view emacs nano pico less more top htop btop ssh mosh sftp ftp telnet sudo doas su login passwd tmux screen zellij fzf lazygit ") {
+                return true
+            }
+            if words.len() == 1u64 && one_of(leaf, " sh bash zsh fish python python3 node irb psql mysql sqlite3 claude codex ") {
+                return true
+            }
+            leads = false
+        }
+    }
+    false
+}
+
+priv fn clearly_command(command: str) -> bool {
+    let line = command.replace(" - ", " ")
+    for mark in " -, /, ~/, ./, ../,&&,|,;,>,$(".split(",") {
+        if line.contains(mark) { return true }
+    }
+    false
+}
+
+priv fn has_control_key(text: str) -> bool {
+    for i in 0..text.len() {
+        if text.byte(i) < 32u8 || text.byte(i) == 127u8 { return true }
+        if text.byte(i) == 226u8 && i + 2u64 < text.len() {
+            let a = text.byte(i + 1u64)
+            let b = text.byte(i + 2u64)
+            if (a == 128u8 && ((b >= 142u8 && b <= 143u8) || (b >= 168u8 && b <= 174u8))) || (a == 129u8 && b >= 160u8 && b <= 175u8) { return true }
+        }
+    }
+    false
+}
+
+priv fn news_of(news: str, kind: str) -> Vec<Vec<str>> {
+    let out = Vec.new<Vec<str>>()
+    for line in news.lines() {
+        let p = line.split("\t")
+        if p.len() == 3u64 && p[0] == kind { out.push(p) }
+    }
+    out
+}
+
+priv fn away_row(name: str, app: Vec<str>, icon: str, host: str, command: str) -> CartridgeRow {
+    CartridgeRow { name: name.clone(), detail: if host.is_empty() { "In a new window" } else { "Opens in ${app[1]}" }, icon: icon.clone(), keys: "Return to open it there", target: "run:terminal:${app[1]}\t${host}\t${command}" }
+}
+
+priv fn command_rows(command: str, news: str, every: bool) -> Vec<CartridgeRow> {
+    let out = Vec.new<CartridgeRow>()
+    let apps = news_of(news, "app")
+    let away = command_needs_terminal(command) && !apps.is_empty()
+    if !away {
+        out.push(CartridgeRow { name: "Run ${command}", detail: "In your home folder", icon: "terminal", keys: "Return to run", target: "page:terminal:\t\t${command}" })
+    }
+    for app in apps {
+        let row = away_row(if away { "Run ${command}" } else { "Open in ${app[1]}" }, app, app[2], "", command)
+        if !away && !out.is_empty() && out[0].other.is_empty() {
+            out[0].keys = "Return to run  ·  ⌘Return to open in ${app[1]}"
+            out[0].other = row.target.clone()
+        }
+        away = false
+        if every || out.is_empty() { out.push(move row) }
+    }
+    if every && !apps.is_empty() {
+        for host in news_of(news, "host") { out.push(away_row("Run on ${host[2]}", apps[0], "network", host[1], command)) }
+    }
+    out
+}
+
+pub fn terminal_cartridge(mut deck: Deck) {
+    if !cartridge_is_on(mut deck, "terminal", "Terminal", "Type a command, or $ and any command") { return }
+    let news = cartridge_news(deck, "terminal")
+    if deck.picking {
+        deck.title = "This can delete or change things for good"
+        deck.first = command_rows(deck.file, news, true)
+        return
+    }
+    let text = deck.query.trim().clone()
+    if !deck.file.is_empty() || text.is_empty() || deck.query.len() > 500u64 || has_control_key(text) { return }
+    let forced = text.byte(0u64) == 36u8 && (text.len() < 2u64 || text.byte(1u64) < 48u8 || text.byte(1u64) > 57u8)
+    let command = if forced { text[1u64..text.len()].trim().clone() } else { text }
+    let words = command.split(" ")
+    if command.is_empty() || (!forced && !news.contains("\n${words[0]}\n")) { return }
+    let clear = forced || clearly_command(command)
+    let rows = Vec.new<CartridgeRow>()
+    if command_can_destroy(command) {
+        rows.push(CartridgeRow { name: "Run ${command}", detail: "Asks you once more", icon: "exclamationmark.triangle", keys: "Return to check before it runs", target: "pick:terminal:${command}" })
+    } else {
+        rows = command_rows(command, news, clear)
+    }
+    if clear { deck.first = move rows } else { deck.last = move rows }
+}
