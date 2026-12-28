@@ -120,7 +120,7 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 - **Ask and Search**: type `ask`, then a question. Claret passes it to the Codex command on your Mac, signed in as you, and shows the answer. `google` and `github` search those sites. Your question goes to the service you pick.
 - **Next Meeting**: type `meeting` to see what is next and join the call. A meeting that is about to start also shows when you open Claret. It asks for access to your calendar when you turn it on.
 - **Quit a Stuck App**: type `quit` to close an app. If it is still open a few seconds later, Claret offers to force quit it. `force quit` and the app's name does it right away. Add a name, like `quit raycast`, to find apps that run in the background. It needs no permission. A small heartbeat shows while the app closes, and goes flat only once it has really quit.
-- **Send to…**: press `Cmd+K` on a file or folder and pick `Send to…`. Type a few letters of an app to open it there, or of a folder to move it there. Claret never replaces a file that has the same name. To undo the last move, open Claret and pick `Put … Back`, or type `undo`. A file sent to another disk is copied there, and the original goes to the Trash.
+- **Send to…**: press `Cmd+K` on a file or folder and pick `Send to…`. Type a few letters of an app to open it there, or of a folder to move it there. Claret never replaces a file that has the same name. To undo the last move, open Claret and pick `Put … Back`, or type `undo`. A file sent to another disk, or moved around on a USB stick, is copied there, and the original goes to the Trash.
 
 ## Shortcuts
 

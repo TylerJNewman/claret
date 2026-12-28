@@ -167,6 +167,7 @@ static void p_do(NSDictionary *c) {
     } else if ([op isEqual:@"ax_menu"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformShowMenu];
     else if ([op isEqual:@"ax_press"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformPress];
     else if ([op isEqual:@"shot"]) p_shot(c[@"path"], g_panel.contentView);
+    else if ([op isEqual:@"start"]) for (NSString *r in c[@"requests"]) bc_ui_cartridge_start((const uint8_t *)[c[@"name"] UTF8String], strlen([c[@"name"] UTF8String]), (const uint8_t *)r.UTF8String, strlen(r.UTF8String));
     else if ([op isEqual:@"card_shot"]) p_shot(c[@"path"], p_card.contentView);
     else if ([op isEqual:@"reduce_motion"]) p_still = [c[@"on"] boolValue];
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import argparse, json, math, os, shutil, subprocess, sys, tempfile, time
+import argparse, json, math, os, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -209,6 +209,22 @@ def sending(c, home, shot):
     s = undo(c)
     res["send: undo works once the old spot is free"] = plan.read_text() == "one" and not moved.exists()
     time.sleep(1)
+    send(c, "lisbon plan", "Lisbon Plan.txt", "inv", "Move to Invoices")
+    time.sleep(1)
+    moved.unlink()
+    moved.write_text("a different file")
+    s = undo(c)
+    res["send: undo leaves a different file with the same name alone"] = says(s, "no longer in Invoices") and moved.read_text() == "a different file" and not plan.exists() and "Put Lisbon Plan.txt Back" not in names(c.fresh())
+    moved.unlink()
+    plan.write_text("one")
+    c.fresh()
+    pack = home / "Desktop/Packing List.txt"
+    c.do("toggle")
+    s = c.do("start", name="send", requests=[f"move\t{plan}\t{docs / 'Invoices'}", f"move\t{pack}\t{docs / 'Invoices'}"], wait=1)
+    first = moved.exists() and pack.exists() and says(s, "still moving something else")
+    s = undo(c)
+    res["send: a second move waits its turn, and the first can still be undone"] = first and plan.exists() and not moved.exists()
+    time.sleep(1)
     os.chmod(docs / "Invoices", 0o555)
     send(c, "lisbon plan", "Lisbon Plan.txt", "inv", "Move to Invoices")
     s = c.do(wait=0.8)
@@ -392,6 +408,21 @@ def disks(c, home):
     res["disks: a read-only disk is refused"] = says(s, "read-only") and src.exists()
     s = go("~/Stickone/Box/Long", "~/Sticksmall")
     res["disks: a full disk is refused, and the half copy is removed"] = says(s, "enough room") and (one / "Box/Long Film.txt").exists() and not [p for p in small.iterdir() if p.name.startswith(".claret") or p.name == "Long Film.txt"]
+    page, stop = one / "Box/Harbor Map.txt", threading.Event()
+
+    def keep_saving():
+        n = 0
+        while not stop.is_set():
+            n += 1
+            page.write_text(f"save {n}")
+            time.sleep(0.001)
+    saver = threading.Thread(target=keep_saving)
+    saver.start()
+    s = go("~/Stickone/Bo", "~/Sticktwo")
+    stop.set()
+    saver.join()
+    res["disks: a folder that is being changed stays where it is"] = says(s, "changed while it was being copied") and page.exists() and not (two / "Box").exists() and not [p for p in two.iterdir() if p.name.startswith(".claret")]
+    page.write_text("map" * 1000)
     go("~/Stickone/Bo", "~/Sticktwo")
     res["disks: a folder moves whole to another disk"] = (two / "Box/Harbor Map.txt").exists() and (two / "Box/Long Film.txt").stat().st_size == 9_000_000 and not (one / "Box").exists()
     return res

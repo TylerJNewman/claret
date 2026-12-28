@@ -1,9 +1,11 @@
 #import "mac/bc_cartridge.h"
 #import <copyfile.h>
+#import <fts.h>
 
 static dispatch_queue_t g_send_queue = nil;
 static NSString *g_send_at = nil;
 static NSString *g_send_from = nil;
+static struct timespec g_send_born;
 static NSString *g_send_moved = nil;
 static NSString *g_send_busy = nil;
 static NSString *g_send_failed = nil;
@@ -19,7 +21,7 @@ static NSString *send_line(NSString *state, NSString *file, NSString *folder, NS
 
 static void send_tell(void) {
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
-    for (NSString *line in @[ g_send_busy ?: @"", g_send_failed ?: @"", g_send_moved ?: @"" ]) {
+    for (NSString *line in @[ g_send_busy ?: @"", g_send_failed ?: @"", g_send_busy == nil && g_send_moved != nil ? g_send_moved : @"" ]) {
         if (line.length > 0) {
             [lines addObject:line];
         }
@@ -35,57 +37,123 @@ static NSString *send_why(int code, NSString *name, NSString *folder) {
     if (code == ENOSPC || code == EDQUOT) {
         return [NSString stringWithFormat:@"%@ does not have enough room for %@.", place, name];
     }
+    if (code == EBUSY) {
+        return [NSString stringWithFormat:@"%@ changed while it was being copied, so it stayed where it was.", name];
+    }
     if (code == EROFS || code == EACCES || code == EPERM) {
         return [NSString stringWithFormat:@"macOS would not let Claret move %@ to %@.", name, place];
     }
     return [NSString stringWithFormat:@"%@ could not be moved to %@.", name, place];
 }
 
-static int send_put(const char *from, const char *to) {
+static NSSet<NSData *> *send_contents(NSString *path) {
+    char *roots[] = { (char *)path.fileSystemRepresentation, NULL };
+    FTS *tree = fts_open(roots, FTS_PHYSICAL | FTS_NOCHDIR, NULL);
+    if (tree == NULL) {
+        return nil;
+    }
+    size_t skip = strlen(roots[0]);
+    NSMutableSet<NSData *> *items = [NSMutableSet set];
+    BOOL whole = YES;
+    for (FTSENT *e; (e = fts_read(tree)) != NULL;) {
+        if (e->fts_info == FTS_ERR || e->fts_info == FTS_DNR || e->fts_info == FTS_NS) {
+            whole = NO;
+            break;
+        }
+        if (e->fts_info == FTS_DP || strcmp(e->fts_name, ".DS_Store") == 0) {
+            continue;
+        }
+        NSMutableData *item = [NSMutableData dataWithBytes:e->fts_path + skip length:e->fts_pathlen - skip];
+        mode_t kind = e->fts_statp->st_mode & S_IFMT;
+        [item appendBytes:&kind length:sizeof kind];
+        if (kind != S_IFDIR) {
+            [item appendBytes:&e->fts_statp->st_size length:sizeof e->fts_statp->st_size];
+            [item appendBytes:&e->fts_statp->st_mtimespec length:sizeof e->fts_statp->st_mtimespec];
+        }
+        [items addObject:item];
+    }
+    fts_close(tree);
+    return whole ? items : nil;
+}
+
+static int send_rename(const char *from, const char *to) {
     if (renamex_np(from, to, RENAME_EXCL) == 0) {
         return 0;
     }
-    struct stat st;
-    if (errno != ENOTSUP || lstat(from, &st) != 0) {
+    if (errno != ENOTSUP || mkdir(to, 0700) != 0) {
         return errno;
-    }
-    BOOL folder = S_ISDIR(st.st_mode);
-    int held = folder ? mkdir(to, 0700) : open(to, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0600);
-    if (held < 0) {
-        return errno;
-    }
-    if (!folder) {
-        close(held);
     }
     if (rename(from, to) == 0) {
         return 0;
     }
     int code = errno;
-    if (folder) {
-        rmdir(to);
-    } else {
-        unlink(to);
-    }
+    rmdir(to);
     return code;
 }
 
-static NSString *send_across(NSString *from, NSString *folder, NSString *to) {
+static BOOL send_is(int file, const char *path) {
+    struct stat a, b;
+    return fstat(file, &a) == 0 && lstat(path, &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
+}
+
+static int send_copy_new(NSString *source, const char *to, NSSet<NSData *> *before) {
+    int in = open(source.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (in < 0) {
+        return errno;
+    }
+    int out = open(to, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0600);
+    if (out < 0) {
+        int code = errno;
+        close(in);
+        return code;
+    }
+    int code = fcopyfile(in, out, NULL, COPYFILE_ALL) != 0 || fsync(out) != 0 ? errno : 0;
+    if (code == 0 && ![before isEqual:send_contents(source)]) {
+        code = EBUSY;
+    }
+    if (!send_is(out, to)) {
+        code = EEXIST;
+    } else if (code != 0) {
+        unlink(to);
+    }
+    close(out);
+    close(in);
+    return code;
+}
+
+static NSString *send_across(NSString *from, NSString *folder, NSString *to, BOOL direct) {
     NSString *name = from.lastPathComponent;
     NSString *home = from.stringByDeletingLastPathComponent;
     if (access(home.fileSystemRepresentation, W_OK) != 0) {
         return [NSString stringWithFormat:@"%@ is read-only, so %@ stayed there.", home.lastPathComponent, name];
     }
     NSFileManager *files = [NSFileManager defaultManager];
-    NSString *part = [folder stringByAppendingPathComponent:[@".claret-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    NSString *part = direct ? to : [folder stringByAppendingPathComponent:[@".claret-" stringByAppendingString:NSUUID.UUID.UUIDString]];
     const char *half = part.fileSystemRepresentation;
-    int copied = copyfile(from.fileSystemRepresentation, half, NULL, COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_NOFOLLOW_SRC | COPYFILE_EXCL);
-    int code = copied != 0 ? errno : send_put(half, to.fileSystemRepresentation);
+    NSSet<NSData *> *before = send_contents(from);
+    int code = 0;
+    if (direct) {
+        code = send_copy_new(from, half, before);
+    } else if (copyfile(from.fileSystemRepresentation, half, NULL, COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_NOFOLLOW_SRC | COPYFILE_EXCL) != 0) {
+        code = errno;
+    }
+    if (!direct) {
+        if (code == 0) {
+            code = before != nil && [before isEqual:send_contents(from)] ? send_rename(half, to.fileSystemRepresentation) : EBUSY;
+        }
+        if (code != 0) {
+            [files removeItemAtPath:part error:nil];
+        }
+    }
     if (code != 0) {
-        [files removeItemAtPath:part error:nil];
         return send_why(code, name, folder);
     }
-    if (![files trashItemAtURL:[NSURL fileURLWithPath:from] resultingItemURL:nil error:nil]) {
+    NSURL *trashed = nil;
+    if (![files trashItemAtURL:[NSURL fileURLWithPath:from] resultingItemURL:&trashed error:nil]) {
         return [NSString stringWithFormat:@"%@ was copied to %@, but the original could not be removed.", name, folder.lastPathComponent];
+    }
+    if (trashed != nil && ![before isEqual:send_contents(trashed.path)]) {
+        return [NSString stringWithFormat:@"%@ changed as it was moved. The newest version is in the Trash.", name];
     }
     return nil;
 }
@@ -106,22 +174,39 @@ static NSString *send_move(NSString *from, NSString *folder) {
     if (lstat(to.fileSystemRepresentation, &st) == 0) {
         return send_why(EEXIST, name, folder);
     }
-    int code = send_put(from.fileSystemRepresentation, to.fileSystemRepresentation);
-    return code == 0 ? nil : code == EXDEV ? send_across(from, folder, to) : send_why(code, name, folder);
+    BOOL file = lstat(from.fileSystemRepresentation, &st) == 0 && !S_ISDIR(st.st_mode);
+    NSNumber *exclusive = nil;
+    [[NSURL fileURLWithPath:folder] getResourceValue:&exclusive forKey:NSURLVolumeSupportsExclusiveRenamingKey error:nil];
+    if (file && !exclusive.boolValue) {
+        return send_across(from, folder, to, YES);
+    }
+    int code = send_rename(from.fileSystemRepresentation, to.fileSystemRepresentation);
+    return code == 0 ? nil : code == EXDEV ? send_across(from, folder, to, NO) : send_why(code, name, folder);
 }
 
-static void send_finished(NSString *problem, NSString *from, NSString *folder, BOOL undo, uint64_t gen) {
+static struct timespec send_born(NSString *path) {
+    struct stat st;
+    return lstat(path.fileSystemRepresentation, &st) == 0 ? st.st_birthtimespec : (struct timespec){0};
+}
+
+static void send_report(NSString *problem, NSString *from, NSString *folder, uint64_t gen) {
+    g_send_failed = send_line(@"failed", from, folder, problem, from.stringByDeletingLastPathComponent);
+    g_send_failure_seen = NO;
+    bc_fail(gen, problem);
+}
+
+static void send_finished(NSString *problem, NSString *from, NSString *folder, BOOL undone, struct timespec born, uint64_t gen) {
     NSString *home = from.stringByDeletingLastPathComponent;
     g_send_busy = nil;
-    if (problem != nil) {
-        g_send_failed = send_line(@"failed", from, folder, problem, home);
-        g_send_failure_seen = NO;
-        bc_fail(gen, problem);
-    } else if (undo) {
+    if (undone) {
         g_send_moved = nil;
-    } else {
+    }
+    if (problem != nil) {
+        send_report(problem, from, folder, gen);
+    } else if (!undone) {
         g_send_at = [folder stringByAppendingPathComponent:from.lastPathComponent];
         g_send_from = home;
+        g_send_born = born;
         g_send_moved = send_line(@"moved", from, folder, @"", folder);
     }
     send_tell();
@@ -133,18 +218,29 @@ static void send_finished(NSString *problem, NSString *from, NSString *folder, B
 }
 
 static int32_t send_begin(NSString *from, NSString *folder, BOOL undo) {
+    if (g_send_busy != nil) {
+        send_report([NSString stringWithFormat:@"%@ was not moved, because Claret was still moving something else.", from.lastPathComponent], from, folder, g_launch_gen);
+        send_tell();
+        return 0;
+    }
     if (g_send_queue == nil) {
         g_send_queue = dispatch_queue_create("claret.send", DISPATCH_QUEUE_SERIAL);
     }
     uint64_t gen = ++g_launch_gen;
+    struct timespec was = g_send_born;
     g_send_failed = nil;
     g_send_busy = send_line(@"busy", from, folder, @"", folder);
     send_tell();
     dispatch_async(g_send_queue, ^{
         @autoreleasepool {
-            NSString *problem = send_move(from, folder);
+            struct timespec now = send_born(from);
+            BOOL other = undo && (now.tv_sec != was.tv_sec || now.tv_nsec != was.tv_nsec);
+            NSString *problem = other
+                ? [NSString stringWithFormat:@"The %@ that was moved is no longer in %@, so it could not be put back.", from.lastPathComponent, from.stringByDeletingLastPathComponent.lastPathComponent]
+                : send_move(from, folder);
+            struct timespec born = send_born([folder stringByAppendingPathComponent:from.lastPathComponent]);
             dispatch_async(dispatch_get_main_queue(), ^{
-                send_finished(problem, from, folder, undo, gen);
+                send_finished(problem, from, folder, undo && (other || problem == nil), born, gen);
             });
         }
     });
