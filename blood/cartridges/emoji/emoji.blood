@@ -1,39 +1,39 @@
 namespace cartridge.emoji
 
-const EMOJI_KNOWN: [(str, str); 32] = [
-    ("👍", "yes ok good like +1 approve"),
-    ("😂", "lol haha laugh funny"),
-    ("❤️", "love like red"),
-    ("🎉", "tada congrats celebrate"),
-    ("🙏", "thanks please pray"),
-    ("🔥", "hot lit"),
-    ("👀", "look see watching"),
-    ("🚀", "ship launch"),
-    ("✅", "done yes tick"),
-    ("❌", "no wrong x"),
-    ("👎", "no bad dislike -1"),
-    ("🤣", "lol rofl laugh"),
-    ("😭", "sob sad"),
-    ("😢", "sad tear"),
-    ("😊", "happy smile blush"),
-    ("😀", "happy smile"),
-    ("😅", "phew nervous sweat"),
-    ("😍", "love"),
-    ("🥰", "love"),
-    ("😉", "wink"),
-    ("😎", "cool"),
-    ("🤔", "think hmm"),
-    ("🤷", "dunno whatever"),
-    ("🤦", "facepalm"),
-    ("👋", "hi hello bye"),
-    ("👏", "applause bravo"),
-    ("💪", "strong muscle"),
-    ("💯", "100 perfect"),
-    ("✨", "magic new"),
-    ("⚠️", "caution"),
-    ("🐛", "insect"),
-    ("🥳", "birthday celebrate"),
-]
+const EMOJI_KNOWN: str = "
+👍 yes ok good like +1 approve
+😂 lol haha laugh funny
+❤️ love like red
+🎉 tada congrats celebrate
+🙏 thanks please pray
+🔥 hot lit
+👀 look see watching
+🚀 ship launch
+✅ done yes tick
+❌ no wrong x
+👎 no bad dislike -1
+🤣 lol rofl laugh
+😭 sob sad
+😢 sad tear
+😊 happy smile blush
+😀 happy smile
+😅 phew nervous sweat
+😍 love
+🥰 love
+😉 wink
+😎 cool
+🤔 think hmm
+🤷 dunno whatever
+🤦 facepalm
+👋 hi hello bye
+👏 applause bravo
+💪 strong muscle
+💯 100 perfect
+✨ magic new
+⚠️ caution
+🐛 insect
+🥳 birthday celebrate
+"
 
 priv fn emoji_words_of(text: str) -> Option<str> {
     let q = cartridge.lower(text.trim())
@@ -47,9 +47,14 @@ priv fn emoji_words_of(text: str) -> Option<str> {
     .None
 }
 
+priv fn emoji_place(glyph: str) -> Option<u64> {
+    (try EMOJI_KNOWN.find("\n${glyph} ")).ok()
+}
+
 priv fn emoji_known(glyph: str) -> str {
-    for known in EMOJI_KNOWN {
-        if known.0 == glyph { return known.1.clone() }
+    if emoji_place(glyph) is .Some(at) {
+        let rest = EMOJI_KNOWN[at + glyph.len() + 2u64..EMOJI_KNOWN.len()]
+        return rest[0u64..rest.find("\n") ?? rest.len()].clone()
     }
     ""
 }
@@ -101,9 +106,7 @@ priv fn emoji_rows(news: str, wanted: str) -> Vec<cartridge.Row> {
         let name = line[split + 1u64..line.len()].clone()
         let score: u64 = 0u64
         if wanted.is_empty() {
-            for i in 0u64..cartridge.most_rows() {
-                if EMOJI_KNOWN[i].0 == glyph { score = 100u64 - i }
-            }
+            if emoji_place(glyph) is .Some(at) { score = EMOJI_KNOWN.len() - at }
         } else {
             score = emoji_score(glyph, name, words)
         }

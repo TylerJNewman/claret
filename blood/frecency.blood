@@ -548,15 +548,7 @@ pub fn apply_query_history_to_rows(
                         let e = index.entries[ei]
                         let eid = make_entry_id_str(index, e)
                         if eid == target_id {
-                            rows.push(UiRow {
-                                kind: e.kind,
-                                name: std.text.from_utf8_lossy(entry_label_slice(index, e)),
-                                target: std.text.from_utf8_lossy(entry_target_slice(index, e)),
-                                id: eid,
-                                score: 600 + qb + e.frecency_boost,
-                                entry_idx: ei,
-                                mtime: 0u64,
-                            })
+                            rows.push(row_of_entry(index, ei, 600 + qb + e.frecency_boost))
                             break
                         }
                         ei += 1u64
