@@ -1,0 +1,36 @@
+name: On-screen test
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published Claret version to test
+        default: "0.12.0"
+  push:
+    branches: [virtual-mac-test]
+
+permissions:
+  contents: read
+
+jobs:
+  draw:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+        access: [given, refused]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ inputs.version || '0.12.0' }}
+      CLARET_NO_SCREEN_ACCESS: ${{ matrix.access == 'refused' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Draw a circle and an arrow with the published Claret
+        run: bash eval/virtual_mac.sh "$VERSION" "$RUNNER_TEMP/evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence-${{ matrix.os }}-${{ matrix.access }}
+          path: ${{ runner.temp }}/evidence
+          retention-days: 14
