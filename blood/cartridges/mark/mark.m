@@ -306,7 +306,7 @@ static void mark_begin(void) {
     }
     if (!CGPreflightScreenCaptureAccess()) {
         mark_tell();
-        bc_fail(gen, @"Claret can't see your screen yet. Type mark to fix it.");
+        bc_fail(gen, @"Claret can't see your screen. Type mark for the steps.");
         return;
     }
     [[NSBundle bundleWithPath:@"/System/Library/Frameworks/ScreenCaptureKit.framework"] load];

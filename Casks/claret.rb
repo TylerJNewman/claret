@@ -31,6 +31,8 @@ cask "claret" do
 
   caveats <<~EOS
     Claret is ad-hoc signed; this cask clears the quarantine attribute automatically.
+    After an update, if Claret can't see your screen, remove it under System Settings > Privacy & Security >
+    Screen & System Audio Recording with the minus button, add it again with the plus button, then reopen it.
     To use Cmd+Space, disable Show Spotlight search in System Settings > Keyboard > Keyboard Shortcuts > Spotlight.
     Press Cmd+, in Claret (or click Edit Config in the menu bar) to customize look, hotkey, folders, and commands.
   EOS

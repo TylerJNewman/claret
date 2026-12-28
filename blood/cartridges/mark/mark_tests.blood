@@ -27,6 +27,7 @@ test "mark stays out of other searches" {
 
 test "mark says how to let Claret see the screen, and hides a shortcut it could not get" {
     assert mark_rows_for("mark", "no").0[0].target.starts_with("open:x-apple.systempreferences:")
+    assert mark_rows_for("mark", "no").0[0].detail.contains("Remove Claret")
     assert mark_rows_for("mark", "ok").0[0].detail.ends_with("⌃⌥M")
     assert !mark_rows_for("mark", "busy").0[0].detail.contains("⌃⌥M")
 }

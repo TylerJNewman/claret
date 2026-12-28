@@ -2,7 +2,7 @@ namespace claret
 
 priv fn mark_row(news: str) -> CartridgeRow {
     if news == "no" {
-        return CartridgeRow { name: "Let Claret see the screen", detail: "Turn on Claret under Screen & System Audio Recording, then reopen it", icon: "lock", keys: "Return to open System Settings", target: "open:x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" }
+        return CartridgeRow { name: "Let Claret see the screen", detail: "Already on? Remove Claret with −, then add it with +", icon: "lock", keys: "Return to open System Settings  ·  Then reopen Claret", target: "open:x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" }
     }
     CartridgeRow {
         name: "Mark Up the Screen",
