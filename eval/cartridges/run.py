@@ -175,7 +175,7 @@ def jobs(c, tmp, shots, ask):
     s = c.do("type", text="cartridges")
     s = c.key("return")
     shot("cartridges")
-    res["list: every cartridge can be turned on or off"] = len(names(s)) == 6
+    res["list: every cartridge can be turned on or off"] = len(names(s)) == len([p for p in (HERE.parents[1] / "blood/cartridges").iterdir() if p.is_dir()])
     config = tmp / "home/.config/claret/config.tsv"
     s = c.key("return")
     off = config.read_text()

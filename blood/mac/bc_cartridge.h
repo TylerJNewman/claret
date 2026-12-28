@@ -7,6 +7,7 @@ typedef struct {
     const char *name;
     int32_t (*start)(NSString *request);
     void (*stop)(void);
+    BOOL at_launch;
 } bc_cartridge_t;
 
 void bc_cartridge_add(bc_cartridge_t cartridge);

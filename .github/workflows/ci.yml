@@ -88,6 +88,9 @@ jobs:
       - name: Check that every cartridge can be removed
         run: bash eval/cartridges/check_removable.sh
 
+      - name: Check marking up the screen
+        run: bash eval/cartridges/mark_check.sh
+
       - name: Verify headless CLI dynamic linkage
         run: |
           set -euo pipefail

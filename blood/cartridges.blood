@@ -7,6 +7,7 @@ priv fn plug_in_cartridges(mut deck: Deck) {
     quit_cartridge(mut deck)
     documents_cartridge(mut deck)
     send_cartridge(mut deck)
+    mark_cartridge(mut deck)
 }
 
 pub struct CartridgeCard {

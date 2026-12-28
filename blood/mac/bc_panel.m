@@ -1592,7 +1592,7 @@ static void bc_toggle_panel(void) {
     }
 }
 
-static const struct { const char *name; UInt32 code; const char *label; } BC_KEYS[] = {
+static const struct { char name[7]; uint8_t code; char label[6]; } BC_KEYS[] = {
     { "space", kVK_Space, "Space" },
     { "return", kVK_Return, "↩" },
     { "tab", kVK_Tab, "⇥" },
@@ -1619,7 +1619,7 @@ static const struct { const char *name; UInt32 code; const char *label; } BC_KEY
     { "[", kVK_ANSI_LeftBracket, "[" }, { "]", kVK_ANSI_RightBracket, "]" },
     { "\\", kVK_ANSI_Backslash, "\\" }, { "-", kVK_ANSI_Minus, "-" },
     { "=", kVK_ANSI_Equal, "=" }, { "`", kVK_ANSI_Grave, "`" },
-    { NULL, 0, NULL }
+    { "", 0, "" }
 };
 
 static void bc_capture_key(NSEvent *event) {
@@ -1633,7 +1633,7 @@ static void bc_capture_key(NSEvent *event) {
         return;
     }
     const char *key = "";
-    for (int i = 0; BC_KEYS[i].name != NULL; i++) {
+    for (int i = 0; BC_KEYS[i].name[0] != '\0'; i++) {
         if (BC_KEYS[i].code == event.keyCode) {
             key = BC_KEYS[i].name;
             break;
@@ -2081,7 +2081,7 @@ static void bc_apply_theme_to_views(void) {
 }
 
 static int bc_lookup_keycode(const char *k, UInt32 *out_code, NSString **out_label) {
-    for (int i = 0; BC_KEYS[i].name != NULL; i++) {
+    for (int i = 0; BC_KEYS[i].name[0] != '\0'; i++) {
         if (strcmp(k, BC_KEYS[i].name) == 0) {
             *out_code = BC_KEYS[i].code;
             *out_label = [NSString stringWithUTF8String:BC_KEYS[i].label];
