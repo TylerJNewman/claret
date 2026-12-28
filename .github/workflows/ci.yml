@@ -117,7 +117,7 @@ jobs:
       - name: Run v2 60-case quality suite
         run: |
           set -euo pipefail
-          OUT="$(python3 eval/run_eval_v2.py --variant ci --passes 2 --skip-ui --no-report --flow-dir /tmp/bc-ci-eval)"
+          OUT="$(python3 eval/run_eval_v2.py --variant ci --passes 2 --no-report --flow-dir /tmp/bc-ci-eval)"
           printf '%s\n' "$OUT"
           python3 -c '
           import json, sys
@@ -125,6 +125,7 @@ jobs:
           total = d["train"]["pass_hits"] + d["val"]["pass_hits"] + d["test"]["pass_hits"]
           n = d["train"]["n"] + d["val"]["n"] + d["test"]["n"]
           assert total == n == 60, f"expected 60/60, got {total}/{n}"
+          assert d["ui_startup"], "startup was not measured"
           ' "$OUT"
 
       - name: Validate Homebrew Cask syntax
