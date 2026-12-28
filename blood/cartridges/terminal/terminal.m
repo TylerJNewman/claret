@@ -241,23 +241,22 @@ static void terminal_stop(void) {
 static int32_t terminal_run(NSString *command) {
     uint64_t run = ++g_terminal_run;
     g_page_busy = YES;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        __block NSString *path = nil;
-        dispatch_sync(g_terminal_queue, ^{
-            path = g_terminal_path;
+    dispatch_async(g_terminal_queue, ^{
+        NSString *path = g_terminal_path;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            if (run != g_terminal_run) {
+                return;
+            }
+            int fd = -1, status = 0;
+            pid_t pid = terminal_spawn(@[ terminal_shell(), @"-c", command ], path, NO, &fd);
+            if (pid < 0) {
+                terminal_put(run, @"That command could not be started.", YES);
+                return;
+            }
+            NSMutableData *held = [NSMutableData data];
+            terminal_end_t end = terminal_watch(pid, fd, TERMINAL_LIMIT_SECS, held, run, &status);
+            terminal_put(run, terminal_ending(terminal_text(held), end, status), YES);
         });
-        if (run != g_terminal_run) {
-            return;
-        }
-        int fd = -1, status = 0;
-        pid_t pid = terminal_spawn(@[ terminal_shell(), @"-c", command ], path, NO, &fd);
-        if (pid < 0) {
-            terminal_put(run, @"That command could not be started.", YES);
-            return;
-        }
-        NSMutableData *held = [NSMutableData data];
-        terminal_end_t end = terminal_watch(pid, fd, TERMINAL_LIMIT_SECS, held, run, &status);
-        terminal_put(run, terminal_ending(terminal_text(held), end, status), YES);
     });
     return 0;
 }
@@ -360,7 +359,7 @@ static void terminal_tell(void) {
             [apps appendFormat:@"app\t%@\t%@\n", @(TERMINAL_APPS[i].name), path];
         }
     }
-    bc_cartridge_news("terminal", [NSString stringWithFormat:@"%@%@%@\n", apps, g_terminal_hosts, g_terminal_rest]);
+    bc_cartridge_news("terminal", [@[ apps, g_terminal_hosts, g_terminal_rest, @"\n" ] componentsJoinedByString:@""]);
 }
 
 static void terminal_look(BOOL ask) {
