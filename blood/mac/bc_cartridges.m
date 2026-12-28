@@ -23,7 +23,7 @@ void bc_cartridge_add(bc_cartridge_t cartridge) {
     }
 }
 
-void bc_cartridge_news(const char *name, NSString *news) {
+static void bc_cartridge_tell(const char *name, NSString *news, BOOL answer) {
     NSString *id = @(name);
     dispatch_async(dispatch_get_main_queue(), ^{
         if (g_news == nil) {
@@ -31,9 +31,18 @@ void bc_cartridge_news(const char *name, NSString *news) {
         }
         if (![g_news[id] isEqualToString:news]) {
             g_news[id] = news;
+            g_cartridge_answer = g_cartridge_answer || answer;
             bc_cartridge_event();
         }
     });
+}
+
+void bc_cartridge_news(const char *name, NSString *news) {
+    bc_cartridge_tell(name, news, NO);
+}
+
+void bc_cartridge_answer(const char *name, NSString *news) {
+    bc_cartridge_tell(name, news, YES);
 }
 
 void bc_page_put(NSString *text) {

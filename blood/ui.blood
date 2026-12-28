@@ -124,7 +124,7 @@ priv fn push_ui_rows(rows: Vec<UiRow>, recent_apps: Vec<str>, previous_first: bo
             i += 1
             continue
         }
-        MacUI.push_result(r.kind, caps, r.name, r.target, if previous_first && i == 0u64 { "Previous app" } else { row_detail_of(r.kind, r.target) }, "${choose}${row_keys_of(r.kind, r.target, running, mode_flags)}", r.mtime.to_i64())
+        MacUI.push_result(r.kind, caps, r.name, r.target, if previous_first && i == 0u64 { "Previous app" } else if r.kind == 2u8 { r.detail } else { row_detail_of(r.kind, r.target) }, "${choose}${row_keys_of(r.kind, r.target, running, mode_flags)}", r.mtime.to_i64())
         i += 1
     }
     MacUI.render_results(mode_flags)
@@ -326,6 +326,8 @@ priv fn render_ui_query(
     }
     if !is_help_query(qstr) && !qstr.starts_with(">") && !is_path_query(qstr) {
         add_cartridge_rows(mut deck, qstr, cur_ts, mut rows)
+        for ask in deck.asks { let _ = MacUI.cartridge_start(ask.id, ask.request) }
+        deck.asks.clear()
     }
     MacUI.set_note(list_note(mode_flags, first, rows.len(), found), first.to_u32(), total.to_u32())
     push_ui_rows(rows, recent_apps, previous_first, mode_flags)
@@ -717,6 +719,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 }
                 LauncherEffect.ShowFailure { message } => {
                     rows.clear()
+                    MacUI.set_title("")
                     MacUI.show_notice(message, 0u32)
                 }
                 LauncherEffect.PresentPanel => {
@@ -730,10 +733,13 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 }
                 LauncherEffect.ReloadConfig { force_walk } => {
                     let prev_walk_sig = state.walk_sig
-                    let new_cfg = load_config(config_path)
+                    let new_cfg = reload_config(config_path, state.cfg.cartridges)
                     let new_walk_sig = walk_config_signature(new_cfg)
                     state.cfg = new_cfg
                     state.walk_sig = new_walk_sig
+                    for id in deck.on {
+                        if !vec_contains_str(state.cfg.cartridges, id) { let _ = MacUI.cartridge_start(id, "off") }
+                    }
                     apply_ui_config(state.cfg, state.walk_sig)
                     set_deck_on(mut deck, state.cfg.cartridges)
                     start_cartridges(mut deck, mut apps_buf)
@@ -851,7 +857,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                         }
                         SecondaryOp.Reveal => {
                             let rrc = MacUI.reveal_path(row.target)
-                            if rrc == 0 {
+                            if rrc == 0 && !row.id.is_empty() {
                                 let norm_q = normalize_history_query(query)
                                 commit_usage_after_action(frec_path, qh_path, mut frec_table, mut boosts, mut index, mut qh, row, norm_q, !norm_q.is_empty(), ats)
                             }

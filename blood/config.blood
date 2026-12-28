@@ -588,16 +588,26 @@ pub fn parse_config(raw: str) -> Config {
 }
 
 pub fn load_config(path: str) -> Config needs { std.sys.Fs } {
-    if path.is_empty() {
-        return default_config()
+    parse_config(read_config(path))
+}
+
+pub fn reload_config(path: str, was_on: Vec<str>) -> Config needs { std.sys.Fs } {
+    let raw = read_config(path)
+    let cfg = parse_config(raw)
+    if raw.trim().is_empty() {
+        for id in was_on { cfg.cartridges.push(id.clone()) }
     }
-    let raw = try {
+    cfg
+}
+
+priv fn read_config(path: str) -> str needs { std.sys.Fs } {
+    if path.is_empty() { return "" }
+    try {
         std.sys.Fs.read_text(path)?
     } catch {
-        std.sys.IoError { .. } => return default_config(),
-        std.Malformed { .. } => return default_config(),
+        std.sys.IoError { .. } => "",
+        std.Malformed { .. } => "",
     }
-    parse_config(raw)
 }
 
 pub fn walk_config_signature(cfg: Config) -> u64 {
