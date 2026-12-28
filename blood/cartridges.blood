@@ -83,8 +83,15 @@ priv fn other_target_of(id: str, other: Option<cartridge.Does>) -> str {
     }
 }
 
+pub fn cartridge_row(name: str, detail: str, icon: str, keys: str, move target: str, move other: str) -> UiRow {
+    UiRow { kind: if target.starts_with("/") { 2u8 } else { 4u8 }, name: name.clone(), target: target, id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: detail.clone(), icon: icon.clone(), keys: keys.clone(), other: other }
+}
+
 priv fn ui_row_of(id: str, r: cartridge.Row) -> UiRow {
-    UiRow { kind: if r.does is .File(_) { 2u8 } else { 4u8 }, name: r.name.clone(), target: target_of(id, r.does), id: "", score: 0, entry_idx: 0u64, mtime: 0u64, detail: r.detail.clone(), icon: r.icon.clone(), keys: r.keys.clone(), other: other_target_of(id, r.other), alert: r.alert }
+    let row = cartridge_row(r.name, r.detail, r.icon, r.keys, target_of(id, r.does), other_target_of(id, r.other))
+    if r.does is .File(_) { row.kind = 2u8 }
+    row.alert = r.alert
+    row
 }
 
 priv fn add_ui_rows(id: str, from: Vec<cartridge.Row>, mut rows: Vec<UiRow>) {
@@ -124,6 +131,10 @@ priv fn picking_question(asks: bool, picked: str, query: str, now: u64, found: V
 
 pub fn pick_rows(mut deck: Deck, id: str, asks: bool, picked: str, query: str, now: u64, found: Vec<UiRow>, mut rows: Vec<UiRow>) -> str {
     rows.clear()
+    if id.starts_with("+") {
+        drop_in_rows(deck.news.lookup("+") ?? "", "${id}:${picked}", mut rows)
+        return "Do this?"
+    }
     if !vec_contains_str(deck.on, id) { return "" }
     let question = picking_question(asks, picked, query, now, found)
     let answer = answer_of(mut deck, id, mut question)
@@ -189,18 +200,7 @@ pub fn deck_rows(deck: Deck, mut rows: Vec<UiRow>) -> str {
     while i < deck.cards.len() {
         let c = deck.cards[i]
         let on = vec_contains_str(deck.on, c.id)
-        rows.push(UiRow {
-            kind: 4u8,
-            name: c.card.name.clone(),
-            target: "toggle:${c.id}",
-            id: "",
-            score: 0,
-            entry_idx: 0u64,
-            mtime: 0u64,
-            detail: "${c.card.about}  ·  ${if on { "On" } else { "Off" }}",
-            icon: if on { "checkmark.circle.fill" } else { "circle" },
-            keys: "Return to turn ${if on { "off" } else { "on" }}  ·  Esc to go back",
-        })
+        rows.push(cartridge_row(c.card.name, "${c.card.about}  ·  ${if on { "On" } else { "Off" }}", if on { "checkmark.circle.fill" } else { "circle" }, "Return to turn ${if on { "off" } else { "on" }}  ·  Esc to go back", "toggle:${c.id}", ""))
         i += 1u64
     }
     drop_in_rows(listed, "first", mut rows)

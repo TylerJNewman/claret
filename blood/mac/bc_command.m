@@ -4,20 +4,16 @@
 #define BC_LATE_SECONDS 5.0
 #endif
 
-static void bc_command_failed(uint64_t gen, NSDate *began, NSString *script) {
-    BOOL late = -began.timeIntervalSinceNow >= BC_LATE_SECONDS;
+void bc_failed(uint64_t gen, NSDate *began, NSString *soon, NSString *late) {
+    BOOL slow = -began.timeIntervalSinceNow >= BC_LATE_SECONDS;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (gen != g_launch_gen || bc_quitting()) {
             return;
         }
-        BOOL say = late || bc_panel_open();
-        NSString *words = [script containsString:@"System Events"] ? @"To do that, allow Claret under Privacy & Security, Automation."
-            : say ? @"A command you started in Claret did not work."
-                  : @"That command did not work.";
-        if (say) {
-            bc_say(words);
+        if (slow || bc_panel_open()) {
+            bc_say(late);
         } else {
-            bc_fail(gen, words);
+            bc_fail(gen, soon);
         }
     });
 }
@@ -47,7 +43,8 @@ int32_t bc_ui_run_shell_cmd(const uint8_t *cmd_ptr, size_t cmd_len) {
                     [task waitUntilExit];
                 }
                 if (!started || task.terminationStatus != 0) {
-                    bc_command_failed(gen, began, script);
+                    NSString *allow = [script containsString:@"System Events"] ? @"To do that, allow Claret under Privacy & Security, Automation." : nil;
+                    bc_failed(gen, began, allow ?: @"That command did not work.", allow ?: @"A command you started in Claret did not work.");
                 }
             }
         });

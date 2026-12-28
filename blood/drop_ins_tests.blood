@@ -2,13 +2,13 @@ namespace claret
 
 test "rows from a drop-in show only for the words they answer" {
     let deck = make_deck(Vec.new<str>())
-    let news = "count a b\u{1e}first\u{1f}2 words\u{1f}a b\u{1f}textformat\u{1f}Return to copy\u{1f}copy:2\nwords\u{1e}last\u{1f}Notes\u{1f}\u{1f}\u{1f}\u{1f}/tmp/notes.txt\u{1e}broken"
+    let news = "count a b\u{1e}first\u{1f}2 words\u{1f}a b\u{1f}textformat\u{1f}Return to copy\u{1f}copy:2\nwords\u{1f}open:/tmp\u{1e}last\u{1f}Notes\u{1f}\u{1f}\u{1f}\u{1f}/tmp/notes.txt\u{1f}\u{1e}broken"
     deck.news.insert("+", news)
     let rows = Vec.new<UiRow>()
     add_cartridge_rows(mut deck, "count a b", 0u64, mut rows)
     assert rows.len() == 2u64
-    assert rows[0].target == "copy:2\nwords" && rows[0].kind == 4u8
-    assert rows[1].target == "/tmp/notes.txt" && rows[1].kind == 2u8
+    assert rows[0].target == "copy:2\nwords" && rows[0].kind == 4u8 && rows[0].other == "open:/tmp"
+    assert rows[1].target == "/tmp/notes.txt" && rows[1].kind == 2u8 && rows[1].other.is_empty()
     assert deck.asks.len() == 1u64 && deck.asks[0].id == "+" && deck.asks[0].request == "typed count a b"
     rows.clear()
     add_cartridge_rows(mut deck, "count a b c", 0u64, mut rows)
@@ -17,7 +17,7 @@ test "rows from a drop-in show only for the words they answer" {
 
 test "a drop-in can't cover the command that turns it off" {
     let deck = make_deck(Vec.new<str>())
-    deck.news.insert("+", "Cartridges\u{1e}first\u{1f}Mine\u{1f}\u{1f}\u{1f}\u{1f}copy:x")
+    deck.news.insert("+", "Cartridges\u{1e}first\u{1f}Mine\u{1f}\u{1f}\u{1f}\u{1f}copy:x\u{1f}")
     let rows = Vec.new<UiRow>()
     add_cartridge_rows(mut deck, "Cartridges", 0u64, mut rows)
     assert rows.is_empty()
@@ -28,12 +28,38 @@ test "drop-ins follow the built-in cartridges, and a warning stands alone" {
     let rows = Vec.new<UiRow>()
     assert deck_rows(deck, mut rows) == "Cartridges"
     let built_in = rows.len()
-    let one = "\u{1e}first\u{1f}Count\u{1f}Off\u{1f}circle\u{1f}\u{1f}toggle:+count"
+    let one = "\u{1e}first\u{1f}Count\u{1f}Off\u{1f}circle\u{1f}\u{1f}toggle:+count\u{1f}"
     deck.news.insert("+list", one)
     assert deck_rows(deck, mut rows) == "Cartridges"
     assert rows.len() == built_in + 1u64 && rows[built_in].target == "toggle:+count"
-    let warning = "\u{1e}warn\u{1f}Keep Count Off\u{1f}\u{1f}\u{1f}\u{1f}toggle:+\u{1e}warn\u{1f}Turn On Count\u{1f}\u{1f}\u{1f}\u{1f}toggle:+count"
+    let warning = "\u{1e}warn\u{1f}Keep Count Off\u{1f}\u{1f}\u{1f}\u{1f}toggle:+\u{1f}\u{1e}warn\u{1f}Turn On Count\u{1f}\u{1f}\u{1f}\u{1f}toggle:+count\u{1f}"
     deck.news.insert("+list", warning)
     assert deck_rows(deck, mut rows) == "Turn This On?"
     assert rows.len() == 2u64 && rows[0].target == "toggle:+"
+}
+
+test "a drop-in's question shows only the rows sent with its text, and runs on the second Return" {
+    let deck = make_deck(Vec.new<str>())
+    let news = "zip x\u{1e}+zip:rm x:y\u{1f}Do\u{1f}\u{1f}\u{1f}\u{1f}run:+zip:rgo\u{1f}page:+zip:psee\u{1e}first\u{1f}Ask\u{1f}\u{1f}\u{1f}\u{1f}sure:+zip:rm x:y\u{1f}\u{1e}+zap:rm x:y\u{1f}Not mine\u{1f}\u{1f}\u{1f}\u{1f}run:+zap:rno\u{1f}"
+    deck.news.insert("+", news)
+    let rows = Vec.new<UiRow>()
+    add_cartridge_rows(mut deck, "zip x", 0u64, mut rows)
+    assert rows.len() == 1u64 && rows[0].target == "sure:+zip:rm x:y"
+    let none = Vec.new<UiRow>()
+    let st = demo_state()
+    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+    let asked = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
+    assert !does_anything(asked) && st.mode is PanelMode.PickingFor { asks: true, .. }
+    assert asked[1] is LauncherEffect.RenderPick { id: "+zip", file: "rm x:y", .. }
+    assert pick_rows(mut deck, "+zip", true, "rm x:y", "", 0u64, none, mut rows) == "Do this?"
+    assert rows.len() == 1u64 && rows[0].target == "run:+zip:rgo" && rows[0].other == "page:+zip:psee"
+    deck.news.insert("+", "zip x\u{1e}+zip:rm x:y\u{1f}Late\u{1f}\u{1f}\u{1f}\u{1f}run:+zip:rlate\u{1f}")
+    for e in step_launcher(mut st, LauncherEvent.CartridgeNews { page: "" }, rows) {
+        assert e is LauncherEffect.ReadCartridges
+    }
+    let ran = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, rows)
+    assert ran[1] is LauncherEffect.ExecuteAction { action: ItemAction.RunCartridge { id: "+zip", request: "rgo" }, .. }
+    let gone = Vec.new<UiRow>()
+    pick_rows(mut deck, "+zip", true, "rm x", "", 0u64, none, mut gone)
+    assert gone.is_empty()
 }
