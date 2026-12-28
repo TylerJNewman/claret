@@ -1167,6 +1167,18 @@ test "a long folder scrolls one row at a time, and typing goes back to the top" 
     assert rows[7].name == "f10"
 }
 
+test "an alert row adds its own capability and changes no other" {
+    let calm = UiRow { kind: 4u8, name: "Quit Notes", target: "run:quit:x", id: "", score: 0, entry_idx: 0u64, mtime: 0u64, other: "page:quit:x" }
+    let alert = clone_ui_row(calm)
+    assert extra_caps_of(calm) == other_caps_of(calm.other)
+    alert.alert = true
+    assert extra_caps_of(alert) == other_caps_of(calm.other) | cap_alert()
+    assert clone_ui_row(alert).alert
+    let taken = cap_dismiss_on_activate() | cap_revealable() | cap_copyable() | cap_quicklookable() | cap_tabbable() | cap_running() | cap_shows_hotkey() | cap_file() | cap_draggable() | cap_other_stays() | (31u32 << 8u32)
+    assert (taken & cap_alert()) == 0u32
+    assert (cap_look(0u32) & cap_alert()) == 0u32
+}
+
 test "saving the config file reloads it once and redraws an open search" {
     let st = make_launcher_state("/home/u", default_config(), 0u64, 100u64, 1000u64)
     let rows = Vec.new<UiRow>()

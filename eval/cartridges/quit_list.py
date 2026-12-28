@@ -18,8 +18,8 @@ def app(pid, path, frozen=0, core=0, disk=0, memory="100 MB", big=0, stayed=0, b
     return f"{900000 + pid}\t{stayed}\t{background}\t\t{path}\t{Path(path).stem}\t{frozen}\t{core}\t{disk}\t{big}\t{memory} of memory"
 
 
-def news(*apps, busy=20, load=50):
-    return "\n".join([f"{int(time.time())}\t10\t{busy}\t{load}", *apps])
+def news(*apps, busy=20, load=50, ago=0):
+    return "\n".join([f"{int(time.time()) - ago}\t10\t{busy}\t{load}", *apps])
 
 
 CALM = [app(1, SAFARI, memory="3.28 GB"), app(2, PHOTOS, memory="1.84 GB"), app(3, NOTES, memory="1.13 GB"), app(4, MUSIC, memory="420 MB")]
@@ -45,7 +45,7 @@ def jobs(c, shots):
     res = {}
 
     def put(text, op="news"):
-        return c.do(op, name="quit", text=text, wait=0.3)
+        return c.do(op, name="quit", text=text, wait=0.6)
 
     c.fresh()
     s = c.do("type", text="quit", wait=0)
@@ -76,6 +76,32 @@ def jobs(c, shots):
     res["late news: Return at the same moment quits the app that was chosen"] = did == [f"cartridge:quit 900001 {SAFARI}"] or f"FAILED: {s['did']} {names(s)} {s['selected']}"
 
     c.do("open", wait=0.5)
+    c.do("type", text="", wait=0.2)
+    put(news(*CALM, ago=60))
+    s = c.do("type", text="quit", wait=0)
+    waiting = names(s)
+    c._send("answer_then_return", {"name": "quit", "text": news(*CALM[1:], app(9, TERMINAL, frozen=1))})
+    s = c.do(wait=0.1)
+    did = [d for d in s["did"] if d.startswith("cartridge:quit")]
+    ok = waiting == ["Looking for what to quit…"] and not did and s["visible"] and chosen(s) == "Quit Terminal"
+    res["the list arrives: Return at the same moment quits nothing"] = ok or f"FAILED: {waiting} {s['did']} {names(s)} {s['selected']}"
+    c.do(wait=1.2)
+    put(news(*CALM[1:], app(9, TERMINAL, frozen=1)), "answer")
+    did = [d for d in c.key("return")["did"] if d.startswith("cartridge:quit")]
+    res["the list arrives: Return works again once it can be read"] = did == [f"cartridge:quit 900009 {TERMINAL}"] or f"FAILED: {did}"
+
+    for text, what in ((">notes", "a file search"), ("~/Documents/", "a folder")):
+        c.do("open", wait=0.5)
+        put(news(*CALM, ago=60))
+        c.do("type", text="quit", wait=0)
+        s = c.do("type", text=text, wait=0.1)
+        s = c.key("down")
+        before = (s["selected"], chosen(s))
+        s = c.do(wait=1.8)
+        ok = before[0] == 1 and (s["selected"], chosen(s)) == before
+        res[f"a look that ends in {what} leaves the chosen row alone"] = ok or f"FAILED: {before} {s['selected']} {chosen(s)}"
+
+    c.do("open", wait=0.5)
     times = {"quit": [], "other": []}
     for _ in range(15):
         for kind, words in (("quit", ("quit", "quit s")), ("other", ("not", "note"))):
@@ -94,7 +120,7 @@ def main():
     tmp = Path(tempfile.mkdtemp(prefix="claret-quit", dir="/private/tmp"))
     try:
         build_probe(tmp / "probe.dylib")
-        make_home(tmp / "home", [["Documents/Notes.txt", 1]])
+        make_home(tmp / "home", [["Documents/Notes.txt", 1], ["Documents/Notes two.txt", 2], ["Documents/Notes three.txt", 3]])
         c = Claret(tmp / "probe.dylib", tmp / "home", "hotkey\tnone\ncartridges\tquit\n")
         try:
             res = jobs(c, a.shots)

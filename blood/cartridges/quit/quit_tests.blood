@@ -45,6 +45,15 @@ test "quit waits for a fresh look before it lists anything, and asks once" {
     assert named.ask == "away" && named.first[0].name == "Quit Notes"
 }
 
+test "an old look says nothing about an app that is quit by name" {
+    let stuck = app_line("Notes", 0u64, "1\t0\t0\t0\t420 MB of memory")
+    let now = quit_asked("quit notes", "1000\t10\t20\t50", stuck).first
+    assert now.len() == 2u64 && now[0].detail == "Not responding" && now[0].alert
+    let later = quit_asked("quit notes", "900\t10\t20\t50", stuck).first
+    assert later.len() == 1u64 && later[0].detail.is_empty() && !later[0].alert
+    assert quit_asked("quit saf", "900\t10\t20\t50", OPEN).first[1].detail == "Did not quit"
+}
+
 test "quit puts a frozen app first, then a heavy one, a big one when memory is short, and a busy one" {
     let open = std.text.join([app_line("Small", 0u64, "0\t0\t0\t0\t10 MB of memory"), app_line("Busy", 1u64, "0\t95\t0\t0\t10 MB of memory"), app_line("Big", 0u64, "0\t0\t0\t1\t3.9 GB of memory"), app_line("Heavy", 0u64, "0\t260\t0\t0\t10 MB of memory"), app_line("Reader", 0u64, "0\t5\t170\t0\t9 MB of memory"), app_line("Stuck", 0u64, "1\t0\t0\t0\t10 MB of memory")], "\n")
     let rows = quit_asked("quit", "1000\t10\t95\t900", open).first

@@ -35,9 +35,9 @@ priv fn look_of(news: str, now: u64) -> Look {
             look.busy = number(p[2]) >= 85u64 || number(p[3]) >= 500u64
         } else if p.len() == 11u64 {
             let core = number(p[7])
-            let trouble = if p[6] == "1" { 4u64 } else if core >= cores * 25u64 || number(p[8]) >= 160u64 { 3u64 } else if p[9] == "1" { 2u64 } else if core >= 80u64 { 1u64 } else { 0u64 }
+            let trouble = if !look.fresh { 0u64 } else if p[6] == "1" { 4u64 } else if core >= cores * 25u64 || number(p[8]) >= 160u64 { 3u64 } else if p[9] == "1" { 2u64 } else if core >= 80u64 { 1u64 } else { 0u64 }
             look.blamed = look.blamed || trouble > 1u64 || p[1] == "1"
-            look.apps.push(OpenApp { pid: p[0].clone(), stayed: p[1] == "1", background: p[2] == "1", opened: p[3].clone(), path: p[4].clone(), name: p[5].clone(), memory: p[10].clone(), trouble })
+            look.apps.push(OpenApp { pid: p[0].clone(), stayed: p[1] == "1", background: p[2] == "1", opened: p[3].clone(), path: p[4].clone(), name: p[5].clone(), memory: if look.fresh { p[10].clone() } else { "" }, trouble })
         }
     }
     look

@@ -143,10 +143,11 @@ pub fn place_words(home: str, path: str) -> str {
 }
 
 pub fn add_cartridge_rows(mut deck: Deck, query: str, now: u64, mut rows: Vec<UiRow>) {
-    remember_ask(mut deck, "+", "typed ${query}")
+    let hidden = is_help_query(query) || query.starts_with(">") || is_path_query(query)
+    if !hidden { remember_ask(mut deck, "+", "typed ${query}") }
     let first = Vec.new<UiRow>()
     let last = Vec.new<UiRow>()
-    let question = cartridge.typed(query, "")
+    let question = cartridge.typed(if hidden { "" } else { query }, "")
     question.now = now
     for i in 0..deck.on.len() {
         let id = deck.on[i].clone()
@@ -154,6 +155,7 @@ pub fn add_cartridge_rows(mut deck: Deck, query: str, now: u64, mut rows: Vec<Ui
         add_ui_rows(id, answer.first, mut first)
         add_ui_rows(id, answer.last, mut last)
     }
+    if hidden { return }
     let dropped = deck.news.lookup("+") ?? ""
     let q = lower_ascii_str(query.trim())
     let managing = q.len() >= 3u64 && "cartridges".starts_with(q)
