@@ -50,7 +50,8 @@ test "inside says how much was read, and what was not" {
     assert none[0].name == "No document has “zebra”"
     assert none[0].detail == "4 of 9 read so far  ·  2 could not be read"
     assert documents_deck(two_hits(), "inside").first[0].detail == "9 documents  ·  1 could not be read"
-    assert documents_deck("no", "inside zebra").first[0].target.starts_with("open:https://")
+    let missing = documents_deck("no", "inside zebra").first[0]
+    assert missing.target.starts_with("copy:brew tap ") && missing.target.ends_with(missing.detail)
 }
 
 test "documents stay out of ordinary searches" {
