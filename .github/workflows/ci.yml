@@ -153,3 +153,51 @@ jobs:
           cp Formula/anydoc.rb "$(brew --repository claret/check)/Formula/"
           brew install claret/check/anydoc
           brew test claret/check/anydoc
+
+  size:
+    runs-on: macos-15
+    env:
+      BLOOD_VER: "0.0.22"
+      BLOOD_SHA256: "c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache Blood toolchain and packages
+        id: cache-blood
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.blood/toolchains/v0.0.22
+            blood/.blood/pkgs
+          key: blood-v0.0.22-macos-arm64-${{ hashFiles('blood/package.lock') }}
+          restore-keys: |
+            blood-v0.0.22-macos-arm64-
+
+      - name: Install Blood 0.0.22
+        run: |
+          set -euo pipefail
+          TC_DIR="$HOME/.blood/toolchains/v${BLOOD_VER}"
+          if [[ ! -x "$TC_DIR/blood" ]]; then
+            TMP_TAR="$(mktemp /tmp/blood-XXXXXX.tar.gz)"
+            trap 'rm -f "$TMP_TAR"' EXIT
+            curl -fsSL --retry 3 --retry-delay 2 \
+              "https://github.com/anomalyco/blood/releases/download/v${BLOOD_VER}/blood-${BLOOD_VER}-macos-arm64.tar.gz" \
+              -o "$TMP_TAR"
+            echo "${BLOOD_SHA256}  ${TMP_TAR}" | shasum -a 256 -c -
+            mkdir -p "$TC_DIR"
+            tar -xzf "$TMP_TAR" -C "$TC_DIR"
+            chmod +x "$TC_DIR/blood"
+          fi
+          mkdir -p "$HOME/.blood/bin"
+          ln -sfn "toolchains/v${BLOOD_VER}" "$HOME/.blood/default"
+          ln -sfn "../default/blood" "$HOME/.blood/bin/blood"
+          "$HOME/.blood/bin/blood" --version
+
+      - name: Compare sizes
+        run: |
+          set -euo pipefail
+          sizes() { cat blood/claret blood/libclaret_ui.dylib | wc -c; stat -f '%N %z' blood/claret blood/libclaret_ui.dylib; size -m blood/claret | grep -E 'Section|Segment'; }
+          bash build.sh >/dev/null; echo "SIZE new"; sizes
+          git fetch -q --depth 1 origin main; git checkout -q FETCH_HEAD
+          bash build.sh >/dev/null; echo "SIZE main"; sizes
