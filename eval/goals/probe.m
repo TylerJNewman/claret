@@ -95,6 +95,10 @@ static void p_text(NSView *v, NSMutableArray *out) {
     }
     for (NSView *c in v.subviews) p_text(c, out);
 }
+static NSString *p_hint(void) {
+    NSText *e = g_search_field.currentEditor;
+    return [[(id)(e ?: (id)g_search_field) valueForKey:@"placeholderAttributedString"] string] ?: @"";
+}
 static NSDictionary *p_state(void) {
     NSMutableArray *text = [NSMutableArray array], *rows = [NSMutableArray array], *ax = [NSMutableArray array];
     for (NSWindow *w in NSApp.windows) if (w != p_card && w.isVisible && w.contentView && w.frame.size.width > 200) p_text(w.contentView, text);
@@ -109,7 +113,7 @@ static NSDictionary *p_state(void) {
     NSDictionary *card = line ? @{@"text": said, @"height": @(CGPathGetBoundingBox(line.path).size.height), @"moves": @(line.animationKeys.count > 0), @"clicks_pass": @(p_card.ignoresMouseEvents)} : @{};
     NSArray *log = [p_log copy];
     [p_log removeAllObjects];
-    return @{@"card": card, @"visible": @(g_panel.isVisible), @"query": g_search_field.stringValue ?: @"", @"selected": @(g_selected), @"rows": rows,
+    return @{@"card": card, @"hint": p_hint(), @"visible": @(g_panel.isVisible), @"query": g_search_field.stringValue ?: @"", @"selected": @(g_selected), @"rows": rows,
              @"text": text, @"pasteboard": [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString] ?: @"", @"ax": ax, @"did": log, @"hotkey": g_hotkey_label ?: @"", @"stopping": @(atomic_load(&g_should_stop) != 0),
              @"open_ms": @(p_open_ms), @"type_ms": @(p_type_ms)};
 }
@@ -134,6 +138,7 @@ static void p_do(NSDictionary *c) {
     NSString *op = c[@"op"];
     p_t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     if ([op isEqual:@"open"]) bc_request_show_panel();
+    else if ([op isEqual:@"click_away"]) bc_dismiss_panel_visual(BC_DISMISS_BLUR, 1);
     else if ([op isEqual:@"toggle"]) bc_toggle_panel();
     else if ([op isEqual:@"open_missing"]) { bc_ui_hide(); const char *m = "/nowhere/Gone.app"; bc_ui_open_app((const uint8_t *)m, strlen(m)); }
     else if ([op isEqual:@"shell"]) { bc_ui_hide(); const char *m = [c[@"cmd"] UTF8String]; bc_ui_run_shell_cmd((const uint8_t *)m, strlen(m)); }

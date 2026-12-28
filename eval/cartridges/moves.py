@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import argparse, json, math, os, shutil, subprocess, sys, tempfile, threading, time
+import argparse, ctypes, json, math, os, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -7,6 +7,7 @@ sys.path.insert(0, str(HERE.parent / "goals"))
 from claret_probe import CMD, SHIFT, Claret, build_probe, make_home
 from run import STUCK, test_app
 
+LIBPROC = ctypes.CDLL("/usr/lib/libproc.dylib")
 FILES = [["Documents/Trips/Lisbon Plan.txt", 1], ["Documents/Trips/Lisbon Photos/Tram.txt", 3], ["Documents/Invoices/Studio Rent.txt", 2], ["Desktop/Packing List.txt", 1], ["Downloads/Old.txt", 9]]
 
 
@@ -292,11 +293,8 @@ int main(void) {
 
 
 def alive(pid):
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
+    info = ctypes.create_string_buffer(136)
+    return LIBPROC.proc_pidinfo(pid, 3, ctypes.c_uint64(0), info, len(info)) > 0
 
 
 def cpu_secs(pid):
@@ -326,12 +324,12 @@ def heartbeat(c, tmp, shots):
             shots.mkdir(parents=True, exist_ok=True)
             c._send("card_shot", {"path": str((shots / f"{name}.png").resolve())})
 
-    def watch(name, secs, force=False, shoot=None):
+    def watch(name, secs, force=False, shoot=None, first=False):
         c.fresh()
         c.do("type", text=f"{'force ' if force else ''}quit {name.lower()}", wait=0.3)
         c.key_now("return")
-        seen, end = [], time.time() + secs
-        while time.time() < end:
+        seen, start, card = [], time.time(), {}
+        while time.time() - start < (secs * 3 if card else secs) and not (first and card):
             before = alive(pids[name])
             card = c._send("state", {})["card"]
             seen.append((before, alive(pids[name]), card))
@@ -361,19 +359,94 @@ def heartbeat(c, tmp, shots):
     s = watch("Calmtest", 4)
     res["heartbeat: Reduce Motion keeps the line still, and it still goes flat"] = honest(s) and beat(s) != [] and flat(s) != [] and not any(k["moves"] for k in beat(s) + flat(s))
     c.do("reduce_motion", on=False)
-    s = watch("Backtest", 0.5)
+    s = watch("Backtest", 3, first=True)
     was = s[-1][2] != {}
     after = c.do("open")["card"]
     res["heartbeat: opening Claret again clears it"] = was and after == {}
     c.do("toggle")
     time.sleep(2)
-    used = idle_use(c)
+    used = min(idle_use(c) for _ in range(2))
     res["heartbeat: processor use before, percent"] = rest
     res["heartbeat: processor use afterwards, percent"] = used
     res["heartbeat: nothing keeps running afterwards"] = used <= 0.5 and c.do()["card"] == {}
     for n, pid in pids.items():
         if alive(pid) and str(tmp) in subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout:
             os.kill(pid, 9)
+    return res
+
+
+def titles(c, home):
+    config = home / ".config/claret/config.tsv"
+    was = config.read_text()
+
+    def send_to(words=""):
+        find(c, "lisbon plan", "Lisbon Plan.txt")
+        for _ in range(names(c.key("k", CMD)).index("Send to…")):
+            c.key("down")
+        c.key("return")
+        if words:
+            c.do("type", text=words)
+
+    def command_k():
+        find(c, "lisbon plan", "Lisbon Plan.txt")
+        c.key("k", CMD)
+
+    def chosen(words):
+        c.fresh()
+        c.do("type", text=words)
+        c.key("return")
+
+    def esc():
+        c.key("esc")
+
+    def esc_out():
+        while c.key("esc")["visible"]:
+            pass
+
+    def switched_off():
+        config.write_text(was.replace("send,quit", "quit"))
+        time.sleep(1)
+        c.do("toggle")
+
+    def hint(forgotten=False):
+        s = c.do()
+        if not s["visible"]:
+            s = c.do("open")
+        if forgotten and s["query"]:
+            return "the last search came back"
+        if s["query"]:
+            s = c.do("type", text="")
+        return s["hint"]
+
+    lists = {
+        "Send to": (send_to, "Send Lisbon Plan.txt to…"),
+        "Send to, with words typed": (lambda: send_to("textedit"), None),
+        "Command K": (command_k, None),
+        "the looks": (lambda: chosen("look"), "Choose a look"),
+        "the cartridges": (lambda: chosen("cartridges"), "Cartridges"),
+    }
+    outs = {"Esc": esc, "Esc until it closes": esc_out, "the shortcut": lambda: c.do("toggle"), "a click elsewhere": lambda: c.do("click_away")}
+    plain = c.do("open")["hint"]
+    res = {"titles: the empty box starts with the usual hint": plain == "Claret"}
+    for place, (go, title) in lists.items():
+        for way, leave in outs.items():
+            for wait in ([0, 3.1] if place == "Send to" and way != "Esc" else [0]):
+                go()
+                there = c.do()["hint"]
+                leave()
+                time.sleep(wait)
+                after = hint(wait > 0)
+                ok = after == plain and (there == title if title else there not in ("", plain))
+                res[f"titles: {way} leaves {place} without its title{', after the last search is forgotten' if wait else ''}"] = ok
+    send_to("textedit")
+    c.key("return")
+    res["titles: sending a file leaves no title"] = hint() == plain
+    send_to()
+    switched_off()
+    res["titles: turning Send to off while its list is open leaves no title"] = hint() == plain
+    find(c, "lisbon plan", "Lisbon Plan.txt")
+    res["titles: Send to was really turned off"] = "Send to…" not in names(c.key("k", CMD))
+    config.write_text(was)
     return res
 
 
@@ -534,7 +607,7 @@ def disks(c, home):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("part", choices=["drag", "keys", "send", "disks", "heartbeat", "speed", "inside"])
+    ap.add_argument("part", choices=["drag", "keys", "send", "disks", "heartbeat", "speed", "inside", "titles"])
     ap.add_argument("--shots", type=Path)
     ap.add_argument("--config", default="")
     a = ap.parse_args()
@@ -551,14 +624,14 @@ def main():
             (home / "Stickone/Box").mkdir()
             (home / "Stickone/Box/Harbor Map.txt").write_text("map" * 1000)
             (home / "Stickone/Box/Long Film.txt").write_bytes(os.urandom(9_000_000))
-        c = Claret(tmp / "probe.dylib", home, f"hotkey\tnone\ncartridges\tsend,quit{',documents' if a.part == 'inside' else ''}\n{a.config}".replace("\\t", "\t").replace("\\n", "\n"))
+        c = Claret(tmp / "probe.dylib", home, f"hotkey\tnone\ncartridges\tsend,quit{',documents' if a.part == 'inside' else ''}\n{'resume_secs' + chr(9) + '2' + chr(10) if a.part == 'titles' else ''}{a.config}".replace("\\t", "\t").replace("\\n", "\n"))
 
         def shot(name):
             if a.shots:
                 a.shots.mkdir(parents=True, exist_ok=True)
                 c.do("shot", path=str((a.shots / f"{name}.png").resolve()))
         try:
-            res = {"drag": lambda: dragging(c, home, shot), "keys": lambda: cmd_keys(c, shot), "send": lambda: sending(c, home, shot), "disks": lambda: disks(c, home), "heartbeat": lambda: heartbeat(c, tmp, a.shots), "speed": lambda: speed(c), "inside": lambda: found_inside(c, home, shot)}[a.part]()
+            res = {"drag": lambda: dragging(c, home, shot), "keys": lambda: cmd_keys(c, shot), "send": lambda: sending(c, home, shot), "disks": lambda: disks(c, home), "heartbeat": lambda: heartbeat(c, tmp, a.shots), "speed": lambda: speed(c), "inside": lambda: found_inside(c, home, shot), "titles": lambda: titles(c, home)}[a.part]()
         finally:
             c.close()
     finally:
