@@ -51,6 +51,7 @@ static char g_picked_hotkey[64] = "";
 static char g_failure[256] = "";
 static uint32_t g_look = 0;
 static NSString *g_title = @"";
+static BOOL g_title_waits = NO;
 static NSImage *g_title_icon = nil;
 static int g_pending_select_all = 0;
 static CGFloat g_laid_out_w = 0.0;
@@ -1345,6 +1346,7 @@ static void bc_apply_placeholder(void) {
     NSMutableParagraphStyle *room = [[NSMutableParagraphStyle alloc] init];
     room.firstLineHeadIndent = BC_CARET_GAP;
     room.lineBreakMode = NSLineBreakByTruncatingTail;
+    g_search_field.placeholderAttributedString = nil;
     g_search_field.placeholderAttributedString = [[NSAttributedString alloc]
         initWithString:ph
             attributes:@{
@@ -1355,6 +1357,7 @@ static void bc_apply_placeholder(void) {
                 NSBaselineOffsetAttributeName: g_title.length > 0 ? @-1.0 : @0.0,
                 NSParagraphStyleAttributeName: room,
             }];
+    g_title_waits = g_search_field.stringValue.length > 0;
 }
 
 static void bc_position_panel_for_height(CGFloat totalH) {
@@ -2839,7 +2842,7 @@ void bc_ui_set_title(const uint8_t *title_ptr, size_t title_len) {
         NSString *t = (title_ptr != NULL && title_len > 0)
             ? ([[NSString alloc] initWithBytes:title_ptr length:title_len encoding:NSUTF8StringEncoding] ?: @"")
             : @"";
-        if (![t isEqualToString:g_title]) {
+        if (![t isEqualToString:g_title] || (g_title_waits && g_search_field.stringValue.length == 0)) {
             g_title = t;
             bc_apply_placeholder();
             [g_droplet_view setNeedsDisplay:YES];
