@@ -408,10 +408,12 @@ def titles(c, home):
         time.sleep(1)
         c.do("toggle")
 
-    def hint():
+    def hint(forgotten=False):
         s = c.do()
         if not s["visible"]:
             s = c.do("open")
+        if forgotten and s["query"]:
+            return "the last search came back"
         if s["query"]:
             s = c.do("type", text="")
         return s["hint"]
@@ -428,13 +430,13 @@ def titles(c, home):
     res = {"titles: the empty box starts with the usual hint": plain == "Claret"}
     for place, (go, title) in lists.items():
         for way, leave in outs.items():
-            for wait in ([0, 2.2] if place == "Send to" and way != "Esc" else [0]):
+            for wait in ([0, 3.1] if place == "Send to" and way != "Esc" else [0]):
                 go()
                 there = c.do()["hint"]
                 leave()
                 time.sleep(wait)
-                after = hint()
-                ok = after == plain and (title is None or there == title)
+                after = hint(wait > 0)
+                ok = after == plain and (there == title if title else there not in ("", plain))
                 res[f"titles: {way} leaves {place} without its title{', after the last search is forgotten' if wait else ''}"] = ok
     send_to("textedit")
     c.key("return")
@@ -442,6 +444,8 @@ def titles(c, home):
     send_to()
     switched_off()
     res["titles: turning Send to off while its list is open leaves no title"] = hint() == plain
+    find(c, "lisbon plan", "Lisbon Plan.txt")
+    res["titles: Send to was really turned off"] = "Send to…" not in names(c.key("k", CMD))
     config.write_text(was)
     return res
 
