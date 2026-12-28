@@ -29,7 +29,7 @@ Each concern has one named place. Do not braid concerns across layers.
 | Query history | `~/.local/state/claret/query_history.tsv` | `bc_ui_record_usage_async` (`bc_write_file_atomic`) | `QueryHistEntry` exact/prefix boost map | 500-row LRU cap, 128-byte normalized query, 4 MiB read bound |
 | Past app names | `~/.local/state/claret/app_names.tsv` | `save_past_app_names` (unique temp file + `rename`), only when an app shows a new name | `name_apps` | 2,000 apps, newest 16 names each; an id shared by two installed apps is neither learned nor used; an unreadable file is left alone |
 | Document text | `~/.local/state/claret/documents/` | `cartridges/documents/documents.m` via `bc_write_file_atomic`, one file per document | `inside` and `markdown` results | Rebuilt from `files.bin` and `anydoc`; newest 5,000 documents, 2 MiB of text each, `0600`; deleted when the cartridge is turned off |
-| Screen recordings | `~/Movies/Claret/<date time>/` | `ScreenCaptureKit` (video) and `cartridges/record/record.m` (pictures) | Latest recording row, text for the agent | New `0700` folder each time; 5 minutes, 20 pictures; never deleted or uploaded |
+| Screen recordings | `~/Movies/Claret/<date time>/` | `ScreenCaptureKit` (video) and `cartridges/record/record.m` (pictures) | Latest recording row, text for the agent | New `0700` folder each time; `unfinished.mp4` until complete; 5 minutes, 20 pictures; never deleted or uploaded |
 | File snapshot | `~/.local/state/claret/files.bin` | `bc_walker.m` via `bc_write_file_atomic` | `FileIndex` | `BCFI` v2 gated by `walk_sig`, `O_NOFOLLOW_ANY`, `0600` |
 
 ## Standing rules

@@ -199,7 +199,7 @@ static void only_ours(NSWindow *w) {
 
 static BOOL tidy(void) {
     BOOL glow = NO;
-    for (NSWindow *each in NSApp.windows) glow = glow || (each.isVisible && NSEqualRects(each.frame, NSScreen.mainScreen.frame) && each.level == NSScreenSaverWindowLevel);
+    for (NSWindow *each in NSApp.windows) glow = glow || (each.isVisible && NSEqualRects(each.frame, NSScreen.mainScreen.frame) && each.level >= NSScreenSaverWindowLevel);
     return g_record_state == RECORD_IDLE && g_record_time.window == nil && g_record_over == nil && g_record_link == nil && !glow;
 }
 
@@ -235,8 +235,8 @@ static void cut_off(NSWindow *w, NSPoint o, NSSize size) {
         BOOL calm = g_record_over == nil && g_record_link == nil;
         g_flags = 0;
         if (way >= BROKEN) run(0.7);
-        if (way == BROKEN) truncate(video.fileSystemRepresentation, 40);
-        if (way == GONE) unlink(video.fileSystemRepresentation);
+        if (way == BROKEN) truncate(record_draft(folder).fileSystemRepresentation, 40);
+        if (way == GONE) unlink(record_draft(folder).fileSystemRepresentation);
         BOOL ended = idle();
         if (real != NULL) unsilence(finish, real);
         BOOL right = NO, kept = [copied() isEqualToString:@"before"], there = [NSFileManager.defaultManager fileExistsAtPath:folder];
@@ -277,6 +277,101 @@ static void cut_off(NSWindow *w, NSPoint o, NSSize size) {
     check(again && idle() && [g_said hasPrefix:@"Copied"] && tidy(), "the next recording works after all of that");
 }
 
+static BOOL is_capturing(SCStream *stream) {
+    return [stream respondsToSelector:NSSelectorFromString(@"isCapturing")] && [[stream valueForKey:@"capturing"] boolValue];
+}
+
+static void safety(NSWindow *w, NSPoint o, NSSize size) {
+    NSNotificationCenter *mac = NSWorkspace.sharedWorkspace.notificationCenter;
+    NSArray *names = @[ NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification, NSWorkspaceSessionDidResignActiveNotification, @"com.apple.screenIsLocked", NSApplicationDidChangeScreenParametersNotification ];
+    for (NSString *name in names) {
+        BOOL locked = [name isEqualToString:@"com.apple.screenIsLocked"], moved = name == names.lastObject;
+        if (locked && getenv("RECORD_CHECK_NOTHING_PRIVATE") == NULL) continue;
+        only_ours(w);
+        run(1.1);
+        record_begin();
+        drag(o.x, o.y, o.x + size.width, o.y + size.height);
+        going();
+        run(0.5);
+        NSNotificationCenter *from = locked ? NSDistributedNotificationCenter.defaultCenter : moved ? NSNotificationCenter.defaultCenter : mac;
+        BOOL steady = YES;
+        if (moved) {
+            [from postNotificationName:name object:nil];
+            steady = g_record_state == RECORD_ON;
+            g_record_watcher->bounds.size.width += 10;
+        }
+        [from postNotificationName:name object:nil];
+        BOOL stopped = until(^{ return (BOOL)(g_record_state == RECORD_SAVING); }, 2);
+        BOOL ended = idle();
+        char what[200];
+        snprintf(what, sizeof what, "it stops and saves on %s", name.UTF8String);
+        check(steady && stopped && ended && tidy() && [g_said hasPrefix:moved ? @"Stopped because the display changed. Copied" : @"Stopped because the screen was locked or asleep. Copied"], what);
+    }
+
+    only_ours(w);
+    run(1.1);
+    NSUInteger had = folders().count;
+    Method start = class_getInstanceMethod(NSClassFromString(@"SCStream"), @selector(startCaptureWithCompletionHandler:));
+    __block BOOL late = NO, live = NO;
+    __block SCStream *stream = nil;
+    __block IMP real = NULL;
+    real = method_setImplementation(start, imp_implementationWithBlock(^(SCStream *self, void (^done)(NSError *)) {
+        stream = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            ((void (*)(id, SEL, id))real)(self, @selector(startCaptureWithCompletionHandler:), ^(NSError *error) {
+                late = error == nil;
+                live = is_capturing(self);
+                done(error);
+            });
+        });
+    }));
+    g_wait_secs = 1.5;
+    record_begin();
+    drag(o.x, o.y, o.x + size.width, o.y + size.height);
+    BOOL gave_up = idle() && tidy();
+    until(^{ return late; }, 6);
+    run(1.5);
+    method_setImplementation(start, real);
+    printf("late start: began %d, was capturing %d, still capturing %d\n", late, live, is_capturing(stream));
+    check(gave_up && late && !is_capturing(stream) && folders().count == had, "a capture that starts after Claret gave up is stopped at once");
+    g_wait_secs = 10.0;
+
+    record_begin();
+    drag(o.x, o.y, o.x + size.width, o.y + size.height);
+    BOOL waiting = g_record_time.window.isVisible && [g_record_time.label.stringValue isEqualToString:@"Starting"];
+    double asked = CACurrentMediaTime();
+    [g_record_watcher stream:(id)g_record_watcher didStopWithError:[NSError errorWithDomain:@"x" code:1 userInfo:nil]];
+    check(waiting && idle() && CACurrentMediaTime() - asked < 5 && tidy() && [g_said hasPrefix:@"Nothing was recorded"], "it says Starting until it records, and a failed start ends at once");
+
+    run(1.1);
+    only_ours(w);
+    record_begin();
+    drag(o.x, o.y, o.x + size.width, o.y + size.height);
+    going();
+    BOOL everywhere = (g_record_time.window.collectionBehavior & NSWindowCollectionBehaviorStationary) != 0 && g_record_over.level > NSScreenSaverWindowLevel && g_record_time.window.level > g_record_over.level;
+    run(1.0);
+    NSString *folder = g_record_folder;
+    BOOL draft = access(record_draft(folder).fileSystemRepresentation, R_OK) == 0 && access(record_video(folder).fileSystemRepresentation, F_OK) != 0;
+    double before = CACurrentMediaTime();
+    record_quit();
+    double took = CACurrentMediaTime() - before;
+    BOOL kept = access(record_video(folder).fileSystemRepresentation, R_OK) == 0 && access(record_draft(folder).fileSystemRepresentation, F_OK) != 0;
+    AVURLAsset *asset = [NSClassFromString(@"AVURLAsset") URLAssetWithURL:[NSURL fileURLWithPath:record_video(folder)] options:nil];
+    double length = asset.duration.timescale > 0 ? (double)asset.duration.value / asset.duration.timescale : 0;
+    printf("quitting took %.2f s and kept %.2f s of video\n", took, length);
+    check(everywhere, "the timer shows on every space, above the glow, and the glow is above mark");
+    check(draft, "until it is finished the video is called unfinished");
+    check(kept && took < 2.9 && length > 0.5, "quitting while recording saves a video that plays, without a long wait");
+    idle();
+
+    NSString *crashed = [record_home() stringByAppendingPathComponent:@"9999-01-01 00.00.00"];
+    [NSFileManager.defaultManager createDirectoryAtPath:crashed withIntermediateDirectories:YES attributes:nil error:nil];
+    [NSData.data writeToFile:record_draft(crashed) atomically:NO];
+    record_tell();
+    check(![g_news containsString:@"9999"] && [g_news containsString:folder.lastPathComponent], "a video left by a crash is never offered as the latest");
+    [NSFileManager.defaultManager removeItemAtPath:crashed error:nil];
+}
+
 static void access_checks(void) {
     g_allowed = NO;
     record_start(@"launch");
@@ -297,7 +392,8 @@ static void access_checks(void) {
 static BOOL turned_off(void) {
     NSWindow *panel = g_record_panel, *over = g_record_over, *pill = g_record_time.window;
     record_start(@"off");
-    return !panel.isVisible && !over.isVisible && !pill.isVisible && g_record_panel == nil && g_record_link == nil && g_record_key == NULL && g_record_escape == NULL;
+    BOOL told = g_record_state == RECORD_IDLE ? !pill.isVisible : pill.isVisible && [g_record_time.label.stringValue hasPrefix:@"S"];
+    return !panel.isVisible && !over.isVisible && told && g_record_panel == nil && g_record_link == nil && g_record_key == NULL && g_record_escape == NULL;
 }
 
 static void turn_off(NSWindow *w, NSPoint o, NSSize size) {
@@ -329,7 +425,7 @@ static void turn_off(NSWindow *w, NSPoint o, NSSize size) {
     for (int i = 0; i < 400 && g_record_stream == nil; i++) run(0.005);
     gone = g_record_state == RECORD_STARTING && g_record_stream != nil && turned_off();
     BOOL ended = idle();
-    check(gone && ended && tidy(), "turning it off while the capture begins clears the screen and ends it");
+    check(gone && ended && tidy(), "turning it off while the capture begins ends it, and the timer stays until it has");
 
     SEL finish = @selector(recordingOutputDidFinishRecording:);
     for (int saving = 0; saving < 2; saving++) {
@@ -441,14 +537,14 @@ static void pure_checks(void) {
     check(record_side(601, 401) == 600 && record_side(401, 601) == 400, "a small area is never made bigger, and sides are even");
 
     record_box_t room = {0, 0, 1500, 900};
-    record_box_t p = record_pill((record_box_t){100, 200, 300, 200}, room, 92, 32);
-    check(p.y + p.h < 200 && p.x == 204, "the timer goes under the area");
-    p = record_pill((record_box_t){100, 0, 300, 200}, room, 92, 32);
+    record_box_t p = record_pill((record_box_t){100, 200, 300, 200}, room, 100, 32);
+    check(p.y + p.h < 200 && p.x == 200, "the timer goes under the area");
+    p = record_pill((record_box_t){100, 0, 300, 200}, room, 100, 32);
     check(p.y > 200, "or above it when there is no room below");
-    p = record_pill((record_box_t){0, 0, 300, 900}, room, 92, 32);
+    p = record_pill((record_box_t){0, 0, 300, 900}, room, 100, 32);
     check(p.x > 300, "or beside it");
-    p = record_pill(room, room, 92, 32);
-    check(p.x >= 0 && p.y >= 0 && p.x + 92 <= 1500, "and stays on the screen when everything is recorded");
+    p = record_pill(room, room, 100, 32);
+    check(p.x >= 0 && p.y >= 0 && p.x + 100 <= 1500, "and stays on the screen when everything is recorded");
 
     record_glow_t g = {.last = 10};
     record_glow(&g, true, 100, 10);
@@ -631,6 +727,8 @@ int main(int argc, char **argv) {
 
         cut_off(w, o, size);
         turn_off(w, o, size);
+        record_start(@"on");
+        safety(w, o, size);
 
         int started = 0;
         for (int i = 0; i < 8; i++) {

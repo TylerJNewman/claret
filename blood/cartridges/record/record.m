@@ -11,8 +11,9 @@
 #endif
 
 enum { RECORD_FPS = 12, RECORD_GRID = 64 };
+static const NSWindowCollectionBehavior RECORD_EVERYWHERE = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorStationary;
 static const CGFloat RECORD_RING = 24.0;
-static const CGFloat RECORD_PILL_W = 92.0;
+static const CGFloat RECORD_PILL_W = 100.0;
 static const CGFloat RECORD_PILL_H = 32.0;
 
 typedef enum { RECORD_IDLE, RECORD_PICKING, RECORD_STARTING, RECORD_ON, RECORD_SAVING } record_state_t;
@@ -30,6 +31,9 @@ typedef struct {
 @interface RecordWatcher : NSObject {
   @public
     dispatch_semaphore_t closed;
+    CGDirectDisplayID display;
+    CGRect bounds;
+    BOOL finished;
 }
 @end
 
@@ -69,6 +73,14 @@ static NSString *record_home(void) {
 
 static NSString *record_video(NSString *folder) {
     return [folder stringByAppendingPathComponent:@"recording.mp4"];
+}
+
+static NSString *record_draft(NSString *folder) {
+    return [folder stringByAppendingPathComponent:@"unfinished.mp4"];
+}
+
+static BOOL record_keep(NSString *folder) {
+    return rename(record_draft(folder).fileSystemRepresentation, record_video(folder).fileSystemRepresentation) == 0;
 }
 
 static BOOL record_too_old(void) {
@@ -162,8 +174,26 @@ static void record_calm(void) {
     g_record_glow = (record_glow_t){0};
 }
 
+static void record_watch(RecordWatcher *watcher) {
+    NSNotificationCenter *mac = NSWorkspace.sharedWorkspace.notificationCenter;
+    for (NSNotificationName name in @[ NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification, NSWorkspaceSessionDidResignActiveNotification ]) {
+        [mac addObserver:watcher selector:@selector(left:) name:name object:nil];
+    }
+    [NSDistributedNotificationCenter.defaultCenter addObserver:watcher selector:@selector(left:) name:@"com.apple.screenIsLocked" object:nil suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+    [NSNotificationCenter.defaultCenter addObserver:watcher selector:@selector(moved:) name:NSApplicationDidChangeScreenParametersNotification object:nil];
+}
+
+static void record_unwatch(RecordWatcher *watcher) {
+    if (watcher != nil) {
+        [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:watcher];
+        [NSDistributedNotificationCenter.defaultCenter removeObserver:watcher];
+        [NSNotificationCenter.defaultCenter removeObserver:watcher];
+    }
+}
+
 static void record_end(NSString *words, double secs) {
     g_record_step++;
+    record_unwatch(g_record_watcher);
     NSScreen *screen = g_record_time.window.screen;
     record_calm();
     [g_record_time.window orderOut:nil];
@@ -213,7 +243,16 @@ static NSData *record_look(CGImageRef image) {
     return out;
 }
 
-static void record_hand_over(NSString *video, NSArray<NSString *> *stills, double length, BOOL pointed) {
+static void record_broken(void) {
+    record_end(@"The video was cut off and may not play. The clipboard is unchanged", 4.0);
+}
+
+static void record_hand_over(NSString *folder, NSArray<NSString *> *stills, double length, BOOL pointed) {
+    if (!record_keep(folder)) {
+        record_broken();
+        return;
+    }
+    NSString *video = record_video(folder);
     NSPasteboard *board = [NSPasteboard generalPasteboard];
     [board clearContents];
     BOOL copied = [board setString:record_prompt(video, stills, length, pointed) forType:NSPasteboardTypeString];
@@ -224,14 +263,8 @@ static void record_hand_over(NSString *video, NSArray<NSString *> *stills, doubl
     record_end(words, 2.4);
 }
 
-static void record_broken(NSString *video) {
-    NSString *kept = [video.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"unfinished.mp4"];
-    rename(video.fileSystemRepresentation, kept.fileSystemRepresentation);
-    record_end(@"The video was cut off and may not play. The clipboard is unchanged", 4.0);
-}
-
 static void record_make_stills(void) {
-    NSString *folder = g_record_folder, *video = record_video(folder);
+    NSString *folder = g_record_folder, *video = record_draft(folder);
     struct stat file;
     if (video == nil || stat(video.fileSystemRepresentation, &file) != 0 || file.st_size == 0) {
         unlink(video.fileSystemRepresentation);
@@ -243,7 +276,7 @@ static void record_make_stills(void) {
     CMTime took = asset.duration;
     double length = took.timescale > 0 ? (double)took.value / took.timescale : 0.0;
     if (length <= 0.0) {
-        record_broken(video);
+        record_broken();
         return;
     }
     record_still_t plan[RECORD_STILLS];
@@ -282,10 +315,10 @@ static void record_make_stills(void) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     (void)maker;
                     if (!plays) {
-                        record_broken(video);
+                        record_broken();
                         return;
                     }
-                    record_hand_over(video, stills, length, pointed);
+                    record_hand_over(folder, stills, length, pointed);
                 });
             }
         }
@@ -315,6 +348,7 @@ static void record_close_late(RecordWatcher *watcher) {
 static void record_stop(NSString *note) {
     if (g_record_state == RECORD_STARTING) {
         g_record_hurry = YES;
+        g_record_time.label.stringValue = @"Stopping";
     }
     if (g_record_state != RECORD_ON) {
         return;
@@ -432,7 +466,7 @@ static NSPanel *record_window(Class kind, NSRect frame, NSInteger level) {
     panel.backgroundColor = NSColor.clearColor;
     panel.animationBehavior = NSWindowAnimationBehaviorNone;
     panel.level = level;
-    panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary | NSWindowCollectionBehaviorStationary;
+    panel.collectionBehavior = RECORD_EVERYWHERE;
     panel.contentView = [[NSView alloc] initWithFrame:NSMakeRect(0.0, 0.0, frame.size.width, frame.size.height)];
     panel.contentView.wantsLayer = YES;
     [panel setFrame:frame display:YES];
@@ -440,7 +474,7 @@ static NSPanel *record_window(Class kind, NSRect frame, NSInteger level) {
 }
 
 static void record_make_glow(NSScreen *screen) {
-    g_record_over = record_window(NSPanel.class, screen.frame, NSScreenSaverWindowLevel);
+    g_record_over = record_window(NSPanel.class, screen.frame, NSScreenSaverWindowLevel + 1);
     g_record_over.ignoresMouseEvents = YES;
     CALayer *root = g_record_over.contentView.layer;
     NSColor *red = [NSColor colorWithSRGBRed:1.0 green:0.16 blue:0.24 alpha:1.0];
@@ -548,7 +582,7 @@ static void record_make_glow(NSScreen *screen) {
     (void)output;
     double began = CACurrentMediaTime();
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (self != g_record_watcher || g_record_state != RECORD_STARTING) {
+        if (!record_waits(self)) {
             return;
         }
         g_record_state = RECORD_ON;
@@ -571,6 +605,7 @@ static void record_make_glow(NSScreen *screen) {
 }
 - (void)recordingOutputDidFinishRecording:(SCRecordingOutput *)output {
     (void)output;
+    finished = YES;
     record_closed(self);
 }
 - (void)recordingOutput:(SCRecordingOutput *)output didFailWithError:(NSError *)error {
@@ -580,11 +615,28 @@ static void record_make_glow(NSScreen *screen) {
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
     (void)stream, (void)error;
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (self == g_record_watcher) {
+        if (record_waits(self)) {
+            record_closed(self);
+        } else if (self == g_record_watcher) {
             record_stop(@"The recording stopped early");
         }
     });
     record_close_late(self);
+}
+- (void)leave:(NSString *)note {
+    if (self == g_record_watcher) {
+        record_stop(note);
+    }
+}
+- (void)left:(NSNotification *)event {
+    (void)event;
+    [self leave:@"Stopped because the screen was locked or asleep"];
+}
+- (void)moved:(NSNotification *)event {
+    (void)event;
+    if (!CGRectEqualToRect(CGDisplayBounds(display), bounds)) {
+        [self leave:@"Stopped because the display changed"];
+    }
 }
 @end
 
@@ -628,16 +680,22 @@ static void record_run(SCShareableContent *content, CGDirectDisplayID display, r
     how.height = record_side(area.h * scale, area.w * scale);
     how.minimumFrameInterval = (CMTime){ .value = 1, .timescale = RECORD_FPS, .flags = kCMTimeFlags_Valid };
     SCRecordingOutputConfiguration *file = [[NSClassFromString(@"SCRecordingOutputConfiguration") alloc] init];
-    file.outputURL = [NSURL fileURLWithPath:record_video(g_record_folder)];
+    file.outputURL = [NSURL fileURLWithPath:record_draft(g_record_folder)];
     SCContentFilter *what = [[NSClassFromString(@"SCContentFilter") alloc] initWithDisplay:from excludingWindows:hidden];
     g_record_output = [[NSClassFromString(@"SCRecordingOutput") alloc] initWithConfiguration:file delegate:(id)g_record_watcher];
     g_record_stream = [[NSClassFromString(@"SCStream") alloc] initWithFilter:what configuration:how delegate:(id)g_record_watcher];
     RecordWatcher *watcher = g_record_watcher;
-    BOOL added = [g_record_stream addRecordingOutput:g_record_output error:nil];
-    [g_record_stream startCaptureWithCompletionHandler:^(NSError *error) {
+    SCStream *stream = g_record_stream;
+    BOOL added = [stream addRecordingOutput:g_record_output error:nil];
+    [stream startCaptureWithCompletionHandler:^(NSError *error) {
         if (error != nil || !added) {
             record_closed(watcher);
         }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (watcher != g_record_watcher) {
+                [stream stopCaptureWithCompletionHandler:nil];
+            }
+        });
     }];
 }
 
@@ -670,10 +728,11 @@ static void record_go(record_box_t area) {
     pill.ignoresMouseEvents = NO;
     pill.level = NSScreenSaverWindowLevel + 2;
     pill.sharingType = NSWindowSharingNone;
+    pill.collectionBehavior = RECORD_EVERYWHERE;
     [pill setFrameOrigin:NSMakePoint(spot.x, spot.y)];
-    g_record_time.label.stringValue = @"0:00";
+    g_record_time.label.stringValue = @"Starting";
     g_record_time.label.font = [NSFont monospacedDigitSystemFontOfSize:13.0 weight:NSFontWeightMedium];
-    g_record_time.label.frame = NSMakeRect(32.0, 7.0, 56.0, 18.0);
+    g_record_time.label.frame = NSMakeRect(32.0, 7.0, 64.0, 18.0);
     RecordPill *press = [[RecordPill alloc] initWithFrame:pill.contentView.bounds];
     press.wantsLayer = YES;
     CALayer *dot = [CALayer layer];
@@ -687,6 +746,9 @@ static void record_go(record_box_t area) {
     g_record_marks = [NSMutableData data];
     g_record_watcher = [[RecordWatcher alloc] init];
     g_record_watcher->closed = dispatch_semaphore_create(0);
+    g_record_watcher->display = display;
+    g_record_watcher->bounds = CGDisplayBounds(display);
+    record_watch(g_record_watcher);
     g_record_done = NO;
     g_record_hurry = NO;
     g_record_note = nil;
@@ -780,7 +842,6 @@ static void record_off(void) {
         record_end(@"Nothing was recorded. The clipboard is unchanged", 3.0);
     }
     record_calm();
-    [g_record_time.window orderOut:nil];
 }
 
 static int32_t record_start(NSString *request) {
@@ -810,11 +871,14 @@ static int32_t record_start(NSString *request) {
 }
 
 __attribute__((destructor)) static void record_quit(void) {
-    if (g_record_state == RECORD_ON) {
+    if (g_record_state == RECORD_STARTING || g_record_state == RECORD_ON) {
         [g_record_stream stopCaptureWithCompletionHandler:nil];
     }
     if (g_record_state == RECORD_ON || (g_record_state == RECORD_SAVING && !g_record_done)) {
         dispatch_semaphore_wait(g_record_watcher->closed, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC));
+    }
+    if (g_record_state >= RECORD_ON && g_record_watcher->finished) {
+        record_keep(g_record_folder);
     }
 }
 
