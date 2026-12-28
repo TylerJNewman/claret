@@ -13,7 +13,7 @@ ID="com.tylerjnewman.claret"
 
 args=(--force --sign "$IDENTITY")
 app_args=(--identifier "$ID")
-known="$(security find-identity -v -p codesigning | grep -F -- "$IDENTITY" || true)"
+known="$(security find-identity -v -p codesigning | grep -iF -- "$IDENTITY" || true)"
 if [[ "$IDENTITY" != "-" && "$known" == *"Developer ID Application:"* ]]; then
   args+=(--options runtime --timestamp)
   app_args+=(--entitlements "$ROOT_DIR/packaging/claret.entitlements")
