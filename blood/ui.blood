@@ -115,7 +115,7 @@ priv fn push_ui_rows(rows: Vec<UiRow>, recent_apps: Vec<str>, previous_first: bo
     while i < rows.len() {
         let r = rows[i]
         let running = row_is_running(r, recent_apps)
-        let caps = row_caps_of(r.kind, r.target) | (if running { cap_running() } else { 0u32 }) | (if file_actions { cap_file() } else { 0u32 })
+        let caps = row_caps_of(r.kind, r.target) | (if running { cap_running() } else { 0u32 }) | (if file_actions { cap_file() } else { 0u32 }) | other_caps_of(r.other)
         if browsing && r.kind == 3u8 && (caps & cap_dismiss_on_activate()) != 0u32 {
             caps -= cap_dismiss_on_activate()
         }
@@ -629,6 +629,10 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
             qstr = std.text.from_utf8_lossy(apps_buf.view_of()[0u64..got])
         }
         let lev = decode_ui_event(ev, qstr, ev_ts, ev_stamp)
+        let picks = lev is LauncherEvent.ActivateRow { .. } || lev is LauncherEvent.RowSecondary { .. }
+        if picks && !config_path.is_empty() && MacUI.config_stamp(config_path) != state.last_cfg_stamp {
+            if reload_config(config_path) is .Some(saved) { state.cfg.cartridges = saved.cartridges }
+        }
         let effects = step_launcher(mut state, lev, rows)
         let ei: u64 = 0u64
         while ei < effects.len() {
@@ -732,12 +736,16 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     MacUI.show_page(if text.is_empty() { "Working…" } else { text }, if text.is_empty() { "Esc to go back" } else { "↑↓ to scroll  ·  Return to copy  ·  Esc to go back" })
                 }
                 LauncherEffect.RenderPick { id, file, query } => {
-                    let found = find_places(home, index, file_index, recent_index, boosts, file, query, mut apps_buf, mut m, mut scratch, mut top)
-                    let title = pick_rows(mut deck, id, file, query, state.cur_ts, found, mut rows)
+                    let asks = state.mode is PanelMode.PickingFor { asks: true, .. }
+                    let found = if asks { Vec.new<UiRow>() } else { find_places(home, index, file_index, recent_index, boosts, file, query, mut apps_buf, mut m, mut scratch, mut top) }
+                    let title = pick_rows(mut deck, id, asks, file, query, state.cur_ts, found, mut rows)
                     send_asks(mut deck)
                     MacUI.set_title(title)
                     MacUI.set_note("", 0u32, 0u32)
-                    push_ui_rows(rows, recent_apps, false, mode_flag_actions())
+                    push_ui_rows(rows, recent_apps, false, mode_flag_actions() | (if asks { mode_flag_careful() } else { 0u32 }))
+                }
+                LauncherEffect.RenderQuestionAgain => {
+                    push_ui_rows(rows, recent_apps, false, mode_flag_actions() | mode_flag_careful())
                 }
                 LauncherEffect.CopyPage { text } => {
                     let _ = MacUI.copy_text(text)

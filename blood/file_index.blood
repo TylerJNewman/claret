@@ -48,6 +48,7 @@ pub struct UiRow {
     detail: str = "",
     icon: str = "",
     keys: str = "",
+    other: str = "",
 }
 
 priv fn read_u16_le(b: [u8], off: u64) -> u16 {

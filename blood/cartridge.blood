@@ -11,6 +11,7 @@ pub struct Question {
     news: str,
     file: str,
     picking: bool,
+    confirming: str,
     places: Vec<Place>,
 }
 
@@ -35,6 +36,7 @@ pub struct Row {
     icon: str,
     keys: str,
     does: Does,
+    other: Option<Does> = .None,
 }
 
 pub enum Does {
@@ -46,10 +48,12 @@ pub enum Does {
     Pick(str),
     Run(str),
     Page(str),
+    PageOnce(str),
+    Confirm(str),
 }
 
 pub fn typed(query: str, news: str) -> Question {
-    Question { query: query.clone(), now: 0u64, news: news.clone(), file: "", picking: false, places: Vec.new<Place>() }
+    Question { query: query.clone(), now: 0u64, news: news.clone(), file: "", picking: false, confirming: "", places: Vec.new<Place>() }
 }
 
 pub fn nothing() -> Answer {

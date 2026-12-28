@@ -106,6 +106,7 @@ jobs:
         run: |
           bash eval/cartridges/clips_check.sh
           python3 eval/cartridges/finds.py
+          python3 eval/cartridges/confirm.py
 
       - name: Verify headless CLI dynamic linkage
         run: |

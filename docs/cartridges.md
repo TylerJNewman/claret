@@ -35,6 +35,7 @@ pub fn answer(question: cartridge.Question) -> cartridge.Answer
 | `news` | The last text your native code sent, or `""` |
 | `file` | The file or folder the person is choosing an action for, or `""` |
 | `picking` | `true` while the person is choosing from the list a `Pick` row opened |
+| `confirming` | The text of the `Confirm` row the person is being asked about, or `""` |
 | `places` | While picking: the apps and folders that match what was typed |
 
 **`Answer`** starts as `cartridge.nothing()`. Add rows to it:
@@ -44,7 +45,7 @@ pub fn answer(question: cartridge.Question) -> cartridge.Answer
 | `first` | Above Claret's own results. Use it when the person clearly asked for you |
 | `last` | Below them. Use it for a guess, such as a half-typed word |
 | `actions` | In the actions of `question.file`. Ignored otherwise |
-| `title` | The heading while `picking` |
+| `title` | The heading while `picking` or `confirming` |
 | `ask` | A request for your native code. It is sent once each time it changes, and `answer` is called again when the news arrives. Leaving it empty does not reset it. To ask again for the same thing, add the time: `"look ${question.now}"` |
 
 **`Row`** has a `name`, a grey `detail`, an `icon`, a `keys` line that says what `Return` does, and what it `does`. The icon is an [SF Symbol](https://developer.apple.com/sf-symbols/) name, or the path of an app or file to show its icon.
@@ -59,8 +60,14 @@ pub fn answer(question: cartridge.Question) -> cartridge.Answer
 | `.Pick(file)` | Asks for an app or folder, by calling `answer` with `picking` on |
 | `.Run(request)` | Closes Claret and sends the request to your native code |
 | `.Page(request)` | Opens a page of text that your native code fills |
+| `.PageOnce(request)` | The same, but what was typed is not brought back when Claret opens again. Use it for something that should not happen twice by accident |
+| `.Confirm(text)` | Asks first, by calling `answer` with `confirming` set to the text. The rows you put in `first` are the ways to say yes |
 
-`Run`, `Page` and `Pick` always go to your own cartridge.
+`Run`, `Page`, `PageOnce`, `Pick` and `Confirm` always go to your own cartridge.
+
+A row can also have an `other`, such as `other: .Some(.Run("there"))`. It is what `Cmd+Return` does. Say so in `keys`.
+
+While `confirming`, Claret shows the whole name of the first row, however long it is, so put everything that will happen in it. Only `Return` and `Cmd+Return` answer, not a click, and not in the first 0.4 seconds. Typing closes the question, and so does `Esc`. News that arrives does not change it.
 
 `blood/cartridge.blood` has all of this, and four helpers: `lower`, `words_after`, `last_part` and `most_rows`, the number of rows Claret can show. `cartridge.typed(query, news)` makes a question for tests.
 
@@ -135,7 +142,7 @@ Make every function and variable `static`, and start their names with your cartr
 Reviewers look for these:
 
 4. It stays quiet unless it was asked for. Test that ordinary words give no rows.
-5. `Return` does what `keys` says. Anything that can lose work asks for a second `Return`.
+5. `Return` does what `keys` says. Anything that can lose work asks for a second `Return`, with `Confirm`.
 6. It works on anyone's Mac. No names, folders, accounts or apps from your own setup.
 7. It says on its row when something is missing, and how to fix it.
 8. It says in the README what it reads, keeps and sends.

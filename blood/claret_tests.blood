@@ -1430,6 +1430,7 @@ test "every order of events around picking an app or folder keeps the file, and 
     let picks: u64 = 0u64
     while code < 14641u64 {
         let st = make_launcher_state("", default_config(), 0u64, 100u64, 1000u64)
+        st.cfg.cartridges.push("send")
         let rest = code
         let at: u64 = 0u64
         while at < 4u64 {

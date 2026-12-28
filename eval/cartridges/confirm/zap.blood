@@ -1,0 +1,28 @@
+namespace cartridge.zap
+
+pub fn card() -> cartridge.Card {
+    cartridge.Card { name: "Zap", about: "Only for checking Claret" }
+}
+
+priv fn zap_row(name: str, keys: str, move does: cartridge.Does, move other: Option<cartridge.Does>) -> cartridge.Row {
+    cartridge.Row { name: name.clone(), detail: "", icon: "circle", keys: keys.clone(), does: does, other: other }
+}
+
+pub fn answer(question: cartridge.Question) -> cartridge.Answer {
+    let answer = cartridge.nothing()
+    let news = if question.news.is_empty() { "early" } else { question.news.clone() }
+    if !question.confirming.is_empty() {
+        let text = question.confirming.clone()
+        answer.title = "Do this?"
+        answer.first.push(zap_row("Do ${text}", "Return to do it  ·  ⌘Return for the other  ·  Esc to go back", .PageOnce("did ${news} ${text}"), .Some(.Run("other ${news} ${text}"))))
+        answer.first.push(zap_row("Do ${text} there", "Return to do it there  ·  Esc to go back", .Run("there ${news} ${text}"), .None))
+        return answer
+    }
+    let ask = cartridge.words_after(question.query, "zap")
+    let once = cartridge.words_after(question.query, "zaponce")
+    let page = cartridge.words_after(question.query, "zappage")
+    if !ask.is_empty() { answer.first.push(zap_row("Ask ${ask}", "Return to check first", .Confirm(ask.clone()), .None)) }
+    if !once.is_empty() { answer.first.push(zap_row("Once ${once}", "Return to open", .PageOnce("once ${once}"), .None)) }
+    if !page.is_empty() { answer.first.push(zap_row("Page ${page}", "Return to open  ·  ⌘Return for the other page", .Page("page ${page}"), .Some(.Page("second ${page}")))) }
+    answer
+}

@@ -50,6 +50,7 @@ enum {
     BC_CAP_SHOWS_HOTKEY = 1u << 6,
     BC_CAP_FILE = 1u << 7,
     BC_CAP_DRAGGABLE = 1u << 13,
+    BC_CAP_OTHER_STAYS = 1u << 14,
 };
 
 enum {
@@ -59,6 +60,7 @@ enum {
     BC_MODE_ACTIONS = 1u << 3,
     BC_MODE_BROWSING = 1u << 4,
     BC_MODE_OPENING = 1u << 5,
+    BC_MODE_CAREFUL = 1u << 6,
 };
 
 typedef struct {
