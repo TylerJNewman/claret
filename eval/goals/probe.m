@@ -179,8 +179,8 @@ static void p_do(NSDictionary *c) {
     else if ([op isEqual:@"news"]) bc_cartridge_news([c[@"name"] UTF8String], c[@"text"]);
     else if ([op isEqual:@"walk"]) bc_ui_files_start((const uint8_t *)getenv("HOME"), strlen(getenv("HOME")));
     else if ([op isEqual:@"answer"]) bc_cartridge_answer([c[@"name"] UTF8String], c[@"text"]);
-    else if ([op isEqual:@"news_then_return"]) {
-        bc_cartridge_news([c[@"name"] UTF8String], c[@"text"]);
+    else if ([op isEqual:@"news_then_return"] || [op isEqual:@"answer_then_return"]) {
+        ([op hasPrefix:@"answer"] ? bc_cartridge_answer : bc_cartridge_news)([c[@"name"] UTF8String], c[@"text"]);
         dispatch_async(dispatch_get_main_queue(), ^{ p_key(36, 0, @"\r"); });
     } else if ([op isEqual:@"ax_menu"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformShowMenu];
     else if ([op isEqual:@"ax_press"]) [g_row_views[[c[@"row"] unsignedIntegerValue]] accessibilityPerformPress];

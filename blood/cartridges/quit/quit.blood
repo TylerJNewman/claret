@@ -7,17 +7,41 @@ priv struct OpenApp {
     opened: str,
     path: str,
     name: str,
+    memory: str,
+    trouble: u64,
 }
 
-priv fn open_apps_of(news: str) -> Vec<OpenApp> {
-    let out = Vec.new<OpenApp>()
+priv struct Look {
+    fresh: bool,
+    busy: bool,
+    explained: bool,
+    apps: Vec<OpenApp>,
+}
+
+priv fn number(text: str) -> u64 {
+    let n = 0u64
+    for i in 0..text.len() { n = n * 10u64 + (text.byte(i) - 48u8).to_u64() }
+    n
+}
+
+priv fn look_of(news: str, now: u64) -> Look {
+    let look = Look { fresh: false, busy: false, explained: false, apps: Vec.new<OpenApp>() }
+    let cores = 1u64
     for line in news.lines() {
-        let parts = line.split("\t")
-        if parts.len() == 6u64 {
-            out.push(OpenApp { pid: parts[0].clone(), stayed: parts[1] == "1", background: parts[2] == "1", opened: parts[3].clone(), path: parts[4].clone(), name: parts[5].clone() })
+        let p = line.split("\t")
+        if p.len() == 4u64 {
+            look.fresh = now < number(p[0]) + 15u64
+            cores = number(p[1])
+            look.explained = p[2].is_empty()
+            look.busy = number(p[2]) >= 85u64 || number(p[3]) >= 500u64
+        } else if p.len() == 11u64 {
+            let core = number(p[7])
+            let trouble = if !look.fresh { 0u64 } else if p[6] == "1" { 4u64 } else if core >= cores * 25u64 || number(p[8]) >= 160u64 { 3u64 } else if p[9] == "1" { 2u64 } else if core >= 80u64 { 1u64 } else { 0u64 }
+            look.explained = look.explained || trouble > 1u64 || p[1] == "1"
+            look.apps.push(OpenApp { pid: p[0].clone(), stayed: p[1] == "1", background: p[2] == "1", opened: p[3].clone(), path: p[4].clone(), name: p[5].clone(), memory: if look.fresh { p[10].clone() } else { "" }, trouble })
         }
     }
-    out
+    look
 }
 
 priv fn quit_words_of(q: str) -> Option<(bool, str)> {
@@ -38,7 +62,8 @@ priv fn quit_detail(app: OpenApp, force: bool) -> str {
     let parts = Vec.new<str>()
     if app.background { parts.push("In background") }
     if !app.opened.is_empty() { parts.push("Opened ${app.opened}") }
-    if force { parts.push(if app.stayed { "Did not quit" } else { "Loses unsaved work" }) }
+    let why = if force { if app.stayed { "Did not quit" } else { "Loses unsaved work" } } else if app.trouble == 4u64 { "Not responding" } else if app.trouble == 3u64 { "Slowing your Mac down" } else if app.trouble == 2u64 { "Using too much memory" } else if app.trouble == 1u64 { "Working hard" } else { app.memory }
+    if !why.is_empty() { parts.push(why.clone()) }
     std.text.join(parts, "  ·  ")
 }
 
@@ -49,6 +74,7 @@ priv fn quit_row(app: OpenApp, force: bool) -> cartridge.Row {
         icon: app.path.clone(),
         keys: if force { "Return to force quit. Unsaved work is lost" } else { "Return to quit" },
         does: .Run("${if force { "force" } else { "quit" }} ${app.pid} ${app.path}"),
+        alert: app.trouble > 1u64 && !force,
     }
 }
 
@@ -58,20 +84,30 @@ pub fn card() -> cartridge.Card {
 
 pub fn answer(question: cartridge.Question) -> cartridge.Answer {
     let answer = cartridge.nothing()
+    answer.ask = "away"
     let q = cartridge.lower(question.query.trim())
-    let apps = open_apps_of(question.news)
+    let look = look_of(question.news, question.now)
     if quit_words_of(q) is .Some(asked) {
-        for turn in 0..3 {
-            for app in apps {
-                let place = if app.stayed { 0 } else if app.background { 2 } else { 1 }
-                if place == turn && (turn < 2 || !asked.1.is_empty()) && name_matches(app.name, asked.1) {
+        let all = asked.1.is_empty()
+        if all && !look.fresh {
+            answer.ask = "look ${question.now}"
+            answer.first.push(cartridge.Row { name: "Looking for what to quit…", detail: "", icon: "magnifyingglass", keys: "", does: .Type(question.query.clone()) })
+            return answer
+        }
+        if all && !look.explained {
+            answer.first.push(cartridge.Row { name: if look.busy { "Your whole Mac is busy" } else { "Your Mac is running fine" }, detail: "See what's running", icon: "waveform.path.ecg", keys: "Return to open Activity Monitor", does: .Open("file:///System/Applications/Utilities/Activity%20Monitor.app"), alert: look.busy })
+        }
+        for turn in 0u64..7u64 {
+            for app in look.apps {
+                let place = if app.stayed { 0u64 } else if app.trouble > 0u64 { 5u64 - app.trouble } else if app.background { 6u64 } else { 5u64 }
+                if place == turn && (turn < 6u64 || !all) && name_matches(app.name, asked.1) {
                     answer.first.push(quit_row(app, asked.0))
-                    if app.stayed && !asked.0 { answer.first.push(quit_row(app, true)) }
+                    if (app.stayed || app.trouble == 4u64) && !asked.0 { answer.first.push(quit_row(app, true)) }
                 }
             }
         }
     } else if q.is_empty() || q.len() >= 3u64 {
-        for app in apps {
+        for app in look.apps {
             if app.stayed && name_matches(app.name, q) {
                 answer.last.push(quit_row(app, true))
             }

@@ -49,6 +49,7 @@ pub struct UiRow {
     icon: str = "",
     keys: str = "",
     other: str = "",
+    alert: bool = false,
 }
 
 priv fn read_u16_le(b: [u8], off: u64) -> u16 {
@@ -515,8 +516,14 @@ priv fn row_goes_before(a: UiRow, b: UiRow, by_name: bool) -> bool {
 }
 
 priv fn insert_file_row(mut rows: Vec<UiRow>, kind: u8, name: [u8], target: str, score: i64, mtime: u64, limit: u64, by_name: bool) {
-    let id = "file:${target}"
-    insert_row_ordered(mut rows, UiRow { kind: kind, name: std.text.from_utf8_lossy(name), target: target.clone(), id: id, score: score, entry_idx: 0xFFFFFFFFFFFFFFFFu64, mtime: mtime }, limit, by_name)
+    insert_row_ordered(mut rows, UiRow { kind, name: std.text.from_utf8_lossy(name), target: target.clone(), id: "file:${target}", score, entry_idx: 0xFFFFFFFFFFFFFFFFu64, mtime }, limit, by_name)
+}
+
+priv fn insert_known_file(fi: FileIndex, recent_fi: FileIndex, boosts: BoostLookup, path: str, score: i64, limit: u64, mut path_buf: std.bytes.Bytes, mut rows: Vec<UiRow>) needs { std.sys.Fs } {
+    if (try std.sys.Fs.exists(path)).ok() ?? false {
+        let kind = resolve_frecency_file_kind(fi, recent_fi, path, mut path_buf)
+        insert_file_row(mut rows, kind, leaf_name_of_path(path), path, score + (boosts.map.lookup("file:${path}") ?? 0), 0u64, limit, false)
+    }
 }
 
 priv fn insert_row_ordered(mut rows: Vec<UiRow>, move row: UiRow, limit: u64, by_name: bool) {
@@ -1513,12 +1520,7 @@ pub fn query_file_index(
             let k = keys[ki]
             if k.starts_with("file:/") && k.len() > 6u64 {
                 let pstr = k[5u64..k.len()].clone()
-                if (try std.sys.Fs.exists(pstr)).ok() ?? false {
-                    let boost = boosts.map.lookup(k) ?? 0
-                    let leaf = leaf_name_of_path(pstr)
-                    let fkind = resolve_frecency_file_kind(fi, recent_fi, pstr, mut path_buf)
-                    insert_file_row(mut out, fkind, leaf, pstr, 1000000000000 + boost, 0u64, limit, false)
-                }
+                insert_known_file(fi, recent_fi, boosts, pstr, 1000000000000, limit, mut path_buf, mut out)
             }
             ki += 1
         }
@@ -1617,10 +1619,8 @@ pub fn query_file_index(
                                 ok_d = false
                             }
                         }
-                        if ok_d && ((try std.sys.Fs.exists(pstr)).ok() ?? false) {
-                            let boost = boosts.map.lookup(k) ?? 0
-                            let fkind = resolve_frecency_file_kind(fi, recent_fi, pstr, mut path_buf)
-                            insert_file_row(mut out, fkind, leaf, pstr, l_sc + d_sc + boost, 0u64, limit, false)
+                        if ok_d {
+                            insert_known_file(fi, recent_fi, boosts, pstr, l_sc + d_sc, limit, mut path_buf, mut out)
                         }
                     }
                 }
@@ -1668,11 +1668,7 @@ pub fn query_file_index(
                             .None
                         }
                         if matched_sc is .Some(base_sc) {
-                            if (try std.sys.Fs.exists(pstr)).ok() ?? false {
-                                let boost = boosts.map.lookup(k) ?? 0
-                                let fkind = resolve_frecency_file_kind(fi, recent_fi, pstr, mut path_buf)
-                                insert_file_row(mut out, fkind, leaf, pstr, base_sc + boost, 0u64, limit, false)
-                            }
+                            insert_known_file(fi, recent_fi, boosts, pstr, base_sc, limit, mut path_buf, mut out)
                         }
                     }
                 }

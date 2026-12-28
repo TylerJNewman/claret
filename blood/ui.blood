@@ -115,7 +115,7 @@ priv fn push_ui_rows(rows: Vec<UiRow>, recent_apps: Vec<str>, previous_first: bo
     while i < rows.len() {
         let r = rows[i]
         let running = row_is_running(r, recent_apps)
-        let caps = row_caps_of(r.kind, r.target) | (if running { cap_running() } else { 0u32 }) | (if file_actions { cap_file() } else { 0u32 }) | other_caps_of(r.other)
+        let caps = row_caps_of(r.kind, r.target) | (if running { cap_running() } else { 0u32 }) | (if file_actions { cap_file() } else { 0u32 }) | extra_caps_of(r)
         if browsing && r.kind == 3u8 && (caps & cap_dismiss_on_activate()) != 0u32 {
             caps -= cap_dismiss_on_activate()
         }
@@ -322,10 +322,8 @@ priv fn render_ui_query(
         }
         append_inline_files(mut rows, files)
     }
-    if !is_help_query(qstr) && !qstr.starts_with(">") && !is_path_query(qstr) {
-        add_cartridge_rows(mut deck, qstr, cur_ts, mut rows)
-        send_asks(mut deck)
-    }
+    add_cartridge_rows(mut deck, qstr, cur_ts, mut rows)
+    send_asks(mut deck)
     MacUI.set_note(list_note(mode_flags, first, rows.len(), found), first.to_u32(), total.to_u32())
     push_ui_rows(rows, recent_apps, previous_first, mode_flags)
 }
