@@ -650,8 +650,13 @@ static void stop_at_once(NSWindow *w, NSPoint o, NSSize size) {
         });
     }));
     real_stop = method_setImplementation(stops, imp_implementationWithBlock(^(SCStream *self, void (^done)(NSError *)) {
+        BOOL ran = running > 0;
         ((void (*)(id, SEL, id))real_stop)(self, stop, ^(NSError *error) {
-            if (error == nil && halted == 0) halted = CACurrentMediaTime();
+            BOOL already = ran && error.code == -3808;
+            if ((error == nil || already) && halted == 0) {
+                halted = CACurrentMediaTime();
+                if (already) printf("macOS had already ended this capture by itself\n");
+            }
             if (done != nil) done(error);
         });
     }));
