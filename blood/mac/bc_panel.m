@@ -1397,15 +1397,18 @@ static void bc_apply_placeholder(void) {
     g_title_waits = g_search_field.stringValue.length > 0;
 }
 
-static void bc_position_panel_for_height(CGFloat totalH) {
+static NSScreen *bc_target_screen(void) {
     NSPoint mouse = [NSEvent mouseLocation];
-    NSScreen *targetScreen = [NSScreen mainScreen];
     for (NSScreen *s in [NSScreen screens]) {
         if (NSPointInRect(mouse, s.frame)) {
-            targetScreen = s;
-            break;
+            return s;
         }
     }
+    return [NSScreen mainScreen];
+}
+
+static void bc_position_panel_for_height(CGFloat totalH) {
+    NSScreen *targetScreen = bc_target_screen();
     if (targetScreen == nil) {
         return;
     }
@@ -2395,7 +2398,6 @@ static void bc_build_panel(void) {
     g_heading.hidden = YES;
     [vev addSubview:g_heading];
     g_whole = [NSTextField wrappingLabelWithString:@""];
-    g_whole.font = [NSFont monospacedSystemFontOfSize:13.0 weight:NSFontWeightRegular];
     g_whole.lineBreakMode = NSLineBreakByCharWrapping;
     g_whole.selectable = NO;
     g_whole.hidden = YES;
@@ -2852,12 +2854,17 @@ static void bc_refresh_row_icons(void) {
     }
 }
 
-static CGFloat bc_whole_height(void) {
+static CGFloat bc_whole_height(CGFloat listH) {
     if ((g_mode_flags & BC_MODE_CAREFUL) == 0u) {
         return 0.0;
     }
     g_whole.stringValue = g_note;
-    return ceil([g_whole.cell cellSizeForBounds:NSMakeRect(0, 0, g_panel_w - 2 * BC_EDGE, CGFLOAT_MAX)].height) + 10.0;
+    CGFloat room = bc_target_screen().visibleFrame.size.height - 40.0 - BC_HEADER_H - BC_FOOTER_H - listH, height = 0.0;
+    for (CGFloat size = 13.0; size == 13.0 || (height > room && size >= 9.0); size -= 1.0) {
+        g_whole.font = [NSFont monospacedSystemFontOfSize:size weight:NSFontWeightRegular];
+        height = ceil([g_whole.cell cellSizeForBounds:NSMakeRect(0, 0, g_panel_w - 2 * BC_EDGE, CGFLOAT_MAX)].height) + 10.0;
+    }
+    return height;
 }
 
 void bc_ui_render_results(uint32_t mode_flags) {
@@ -2894,7 +2901,7 @@ void bc_ui_render_results(uint32_t mode_flags) {
                 : @"Nothing found. Check the spelling, or type just part of the name.";
         }
         g_heading_h = bc_is_welcome() && (g_result_caps[0] & BC_CAP_RUNNING) != 0u ? 22.0 : 0.0;
-        g_whole_h = bc_whole_height();
+        g_whole_h = bc_whole_height(listH);
         CGFloat footerH = bc_is_welcome() || (g_mode_flags & BC_MODE_CAREFUL) != 0u || g_result_count == 0 || (!bc_is_opening() && g_note.length > 0) ? BC_FOOTER_H : 0.0;
         if (footerH != g_footer_h) {
             g_footer_h = footerH;
