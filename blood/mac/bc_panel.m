@@ -2859,7 +2859,7 @@ void bc_ui_render_results(uint32_t mode_flags) {
         }
         g_heading_h = bc_is_welcome() && (g_result_caps[0] & BC_CAP_RUNNING) != 0u ? 22.0 : 0.0;
         g_whole_h = bc_whole_height();
-        CGFloat footerH = bc_is_welcome() || g_result_count == 0 || (!bc_is_opening() && g_note.length > 0) ? BC_FOOTER_H : 0.0;
+        CGFloat footerH = bc_is_welcome() || (g_mode_flags & BC_MODE_CAREFUL) != 0u || g_result_count == 0 || (!bc_is_opening() && g_note.length > 0) ? BC_FOOTER_H : 0.0;
         if (footerH != g_footer_h) {
             g_footer_h = footerH;
             g_laid_out_h = 0.0;

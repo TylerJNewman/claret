@@ -220,6 +220,7 @@ test "a command that asks needs a second Return" {
     pick_rows(mut deck, "terminal", "rm x:y", "", Vec.new<UiRow>(), mut shown)
     assert deck.title == "Run this command?"
     assert shown[0].target == "once:terminal:\t\trm x:y"
+    for r in shown { assert r.keys.ends_with("  ·  Esc to go back") }
     let ran = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, shown)
     assert ran[1] is LauncherEffect.StartPage { .. }
 }

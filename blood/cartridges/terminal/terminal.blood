@@ -172,7 +172,9 @@ pub fn terminal_cartridge(mut deck: Deck) {
     let news = cartridge_news(deck, "terminal")
     if deck.picking {
         deck.title = "Run this command?"
-        deck.first = command_rows(deck.file, news, true)
+        for row in command_rows(deck.file, news, true) {
+            deck.first.push(CartridgeRow { name: row.name.clone(), detail: row.detail.clone(), icon: row.icon.clone(), keys: "${row.keys}  ·  Esc to go back", target: row.target.clone(), other: row.other.clone() })
+        }
         return
     }
     let text = deck.query.trim().clone()
