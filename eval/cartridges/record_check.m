@@ -477,6 +477,7 @@ static void start_times(NSWindow *w, NSPoint o, NSSize size) {
         run(1.5);
         NSString *video = record_video(g_record_folder);
         double stopped = CACurrentMediaTime();
+        RecordWatcher *watcher = g_record_watcher;
         record_stop(nil);
         idle();
         until(^{ return (BOOL)(ended > 0); }, 5);
@@ -484,6 +485,8 @@ static void start_times(NSWindow *w, NSPoint o, NSSize size) {
         double zero = film(video, size.width, &length, &worst), over = zero + length;
         printf("  from the first frame: capture asked for %.0f, told it began %.0f, stop asked for %.0f, stop done %.0f, file ends %.0f\n", (asked - zero) * 1000, (began - zero) * 1000, (stopped - zero) * 1000, (ended - zero) * 1000, length * 1000);
         check(zero > 0 && shown && zero >= asked - 0.1, turn == 1 ? "nothing in the first video is from before the timer showed it was recording" : "nor in the second");
+        printf("  Claret took the first frame to be from %.0f\n", (watcher->first - zero) * 1000);
+        check(watcher->first > 0 && fabs(watcher->first - zero) < 0.1, "Claret knows when the first frame of the file was on the screen");
         check(worst < 0.2 && ended > 0 && over >= stopped - 0.25 && over <= ended + 0.1, turn == 1 ? "the first video runs at the right speed, up to the stop and no later than capture ended" : "and so does the second");
         run(1.1);
     }
