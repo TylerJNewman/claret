@@ -120,6 +120,7 @@ jobs:
           total = d["train"]["pass_hits"] + d["val"]["pass_hits"] + d["test"]["pass_hits"]
           n = d["train"]["n"] + d["val"]["n"] + d["test"]["n"]
           assert total == n == 60, f"expected 60/60, got {total}/{n}"
+          assert d["ui_startup"], "startup was not measured"
           ' "$OUT"
 
       - name: Validate Homebrew Cask syntax

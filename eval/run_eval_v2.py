@@ -240,7 +240,7 @@ def bench_ui_startup_and_footprint(dylib_path, reps=11):
         for _ in range(reps + 1):
             out = subprocess.run([str(tool), str(Path(dylib_path).resolve())], env=env, stdout=subprocess.PIPE, text=True, timeout=30, check=True)
             runs.append(json.loads(out.stdout))
-    result = {"reps": reps, "first_init_ms": round(runs[0]["init_ms"], 2)}
+    result = {"reps": reps, "first_load_ms": round(runs[0]["load_ms"], 2), "first_init_ms": round(runs[0]["init_ms"], 2)}
     for key in ("load_ms", "init_ms", "footprint_mib"):
         values = [r[key] for r in runs[1:]]
         result[f"{key}_median"] = round(statistics.median(values), 2)

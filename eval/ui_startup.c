@@ -22,7 +22,7 @@ int main(int argc, char **argv) {
     }
     double load_ms = (double)(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start) / 1e6;
     const uint8_t none[] = "none";
-    api->apply_config(none, 4, 0, 0, 0, 0, 0, none, 0, 0, 0);
+    api->apply_config(none, 4, 0, 0, 0, 0, 0, none, 0, 640, 0);
     start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     int32_t rc = api->init(0);
     double init_ms = (double)(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - start) / 1e6;
