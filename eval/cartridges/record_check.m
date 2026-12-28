@@ -649,7 +649,7 @@ int main(int argc, char **argv) {
         check(g_record_time.window.isVisible && NSMaxY(g_record_time.window.frame) < NSMinY(w.frame), "the timer sits outside the area");
         check(!NSApp.isActive && g_record_over.ignoresMouseEvents, "clicks still go to the app underneath");
         check([g_news hasPrefix:@"on"], "typing record now offers to stop");
-        double began = CACurrentMediaTime();
+        double began = g_record_began, lag = CACurrentMediaTime() - began;
         g_mouse = NSMakePoint(w.frame.origin.x + 60, w.frame.origin.y + 40);
         run(1.5);
         NSPoint mid = NSMakePoint(w.frame.origin.x + 150, w.frame.origin.y + size.height - 97);
@@ -671,6 +671,7 @@ int main(int argc, char **argv) {
         NSArray<NSString *> *pics = pictures(folder);
         AVURLAsset *asset = [NSClassFromString(@"AVURLAsset") URLAssetWithURL:[NSURL fileURLWithPath:video] options:nil];
         double length = (double)asset.duration.value / asset.duration.timescale;
+        printf("the checks above took %.2f s of it\n", lag);
         printf("recorded %.2f s, file says %.2f s, %lu pictures, folder %s\n", took, length, pics.count, folder.UTF8String);
         check(fabs(length - took) < 0.6, "the video is as long as the recording");
         int glowing = 0, pill = 0;
