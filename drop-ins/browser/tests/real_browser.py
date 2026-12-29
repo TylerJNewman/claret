@@ -136,6 +136,7 @@ def main():
         time.sleep(1)
         shot(name.lower().replace(" ", "-"))
         app = subprocess.run(["lsappinfo", "info", "-only", "bundleid", subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()], capture_output=True, text=True).stdout
+        print("windows now:", script("get {index, minimized, title} of windows"))
         print("switch to", name, "| said:", failed, "| front tab:", front(), "| front app:", app.strip())
         return failed is None and ok and BUNDLE in app
 
@@ -149,7 +150,7 @@ def main():
         failed = b.run(pick["Green Lantern"], 5)
         print("closed tab:", failed)
         res["it says when a tab was closed"] = "not open any more" in (failed or "")
-    failed = b.run(b.rows("bookmarks kite")[0], 5)
+    failed = b.run(b.rows(f"{WORD} kite")[0], 5)
     res["it opens a bookmark in that browser"] = failed is None and bool(until(lambda: front() == "Kite Shop", 10))
 
     def history():
@@ -164,6 +165,7 @@ def main():
     print("incognito:", secret)
     res["nothing from the incognito window is found"] = secret == []
     b.kill()
+    script("quit")
     print("error output:", (WORK / "errors").read_text()[:2000])
     print(json.dumps(res, indent=1, ensure_ascii=False))
     sys.exit(any(v is not True for v in res.values()) or len(res) < 10)

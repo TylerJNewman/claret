@@ -2,6 +2,7 @@
 
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
+#import <unistd.h>
 
 #define BROWSER_WINDOW "obj{want:type(cwin),form:enum('ID  '),seld:utxt(@),from:null()}"
 
@@ -56,6 +57,13 @@ static OSStatus browser_set(pid_t pid, NSString *window, OSType property, const 
     OSStatus bad = browser_send(pid, kAECoreSuite, kAESetData, &reply, shape.UTF8String, property, (Size)id.length, id.bytes, to);
     AEDisposeDesc(&reply);
     return bad;
+}
+
+static BOOL browser_is_front(pid_t pid, NSString *window) {
+    AEDesc reply = { typeNull, NULL };
+    NSData *id = [window dataUsingEncoding:NSUTF16LittleEndianStringEncoding];
+    OSStatus bad = browser_send(pid, kAECoreSuite, kAEGetData, &reply, "'----':obj{want:type(prop),form:enum(prop),seld:type(@),from:" BROWSER_WINDOW "}", 'pidx', (Size)id.length, id.bytes);
+    return [browser_list(&reply, bad).firstObject isEqualToString:@"1"];
 }
 
 browser_access_t browser_access(size_t browser, BOOL ask) {
@@ -113,10 +121,16 @@ NSString *browser_switch(size_t browser, NSString *tab) {
         return [NSString stringWithFormat:@"%s did not switch to that tab.", BROWSERS[browser].name];
     }
     browser_set(pid, parts[1], 'pmnd', "bool(@)", 0);
-    browser_set(pid, parts[1], 'pidx', "long(@)", 1);
-    AEDesc reply = { typeNull, NULL };
-    browser_send(pid, kAEMiscStandards, kAEActivate, &reply, "");
-    AEDisposeDesc(&reply);
+    for (int turn = 0; turn < 15; turn++) {
+        AEDesc reply = { typeNull, NULL };
+        browser_set(pid, parts[1], 'pidx', "long(@)", 1);
+        browser_send(pid, kAEMiscStandards, kAEActivate, &reply, "");
+        AEDisposeDesc(&reply);
+        if (browser_is_front(pid, parts[1])) {
+            break;
+        }
+        usleep(100000);
+    }
     return nil;
 }
 
