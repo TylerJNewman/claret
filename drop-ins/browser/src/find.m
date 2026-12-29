@@ -147,16 +147,20 @@ static int64_t browser_finds(NSString *text, NSString *word, int64_t start, int6
 
 static int64_t browser_score(BrowserPage *page, NSArray<NSString *> *words, uint64_t now) {
     static const int64_t kinds[] = { 150, 80, 0 };
+    NSString *shown_site = browser_before(page->match_site, @"/");
+    BOOL all_shown = YES;
     int64_t total = 0;
     for (NSString *word in words) {
         int64_t found = MAX(browser_finds(page->match_title, word, 100, 40), browser_finds(page->match_site, word, 90, 25));
+        all_shown = all_shown && ([page->match_title containsString:word] || [shown_site containsString:word]);
         if (found < 0) {
             return -1;
         }
         total += found;
     }
     int64_t match = words.count > 0 ? total * 4 / (int64_t)words.count : kinds[page->kind] * 10;
-    return match + kinds[page->kind] + browser_frecency(page->visits, page->last, now);
+    int64_t used = browser_frecency(page->visits, page->last, now);
+    return match + kinds[page->kind] + (all_shown ? used : used / 10);
 }
 
 NSString *browser_request(NSArray<NSString *> *parts) {

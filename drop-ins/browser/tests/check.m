@@ -105,6 +105,16 @@ static void check_order(void) {
     CHECK([browser_rows(@"chrome airlines", known, NOW).firstObject[@"run"] isEqual:@"[\"page\",\"com.google.Chrome\",\"https://search.example/a\"]"]);
 }
 
+static void check_unseen_address(void) {
+    BrowserPage *named = made(BROWSER_PAGE, CHROME, @"Copper", @"https://crm.example/", 1, 30);
+    BrowserPage *busy = made(BROWSER_PAGE, CHROME, @"Inbox", @"https://mail.example/company/1", 1000000, 0);
+    BrowserPage *quiet = made(BROWSER_PAGE, CHROME, @"Drafts", @"https://mail.example/company/2", 1, 30);
+    NSArray *known = known_of(@[ quiet, busy, named ], BROWSER_ALLOWED);
+    CHECK([names_of(@"chrome co", known) isEqualToArray:(@[ @"Copper", @"Inbox", @"Drafts" ])]);
+    CHECK([names_of(@"chrome company", known) isEqualToArray:(@[ @"Inbox", @"Drafts" ])]);
+    CHECK([names_of(@"chrome crm", known) isEqualToArray:@[ @"Copper" ]]);
+}
+
 static void check_kinds(void) {
     BrowserPage *tab = made(BROWSER_TAB, CHROME, @"Inbox (3)", @"https://mail.example/", 0, 0);
     BrowserPage *mark = made(BROWSER_BOOKMARK, CHROME, @"Mail", @"https://mail.example", 0, 0);
@@ -130,6 +140,7 @@ int main(void) {
         check_frecency();
         check_pages();
         check_order();
+        check_unseen_address();
         check_kinds();
         printf("%d of %d checks passed\n", g_checked - g_failed, g_checked);
         return g_failed > 0;
