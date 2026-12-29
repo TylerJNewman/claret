@@ -129,6 +129,9 @@ jobs:
           bash drop-ins/terminal/tests/check.sh
           python3 drop-ins/terminal/tests/on_screen.py
 
+      - name: Check that only one copy of Claret runs
+        run: bash eval/second_copy_check.sh
+
       - name: Check that a signed update is still the same app
         run: bash eval/signing_check.sh
 
