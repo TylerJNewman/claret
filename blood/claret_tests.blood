@@ -924,6 +924,23 @@ test "an app's own name comes before a busier app's other name" {
     }
 }
 
+test "a learned pick by another name does not jump back ahead once tidied away" {
+    provide { std.sys.MemFs } {
+        let now: u64 = 1798516061u64
+        std.sys.Fs.make_dir_all("/Applications/ChatGPT.app")?
+        std.sys.Fs.make_dir_all("/Applications/Cdx Viewer.app")?
+        let apps = parse_app_facts("/Applications/ChatGPT.app\tcom.openai.codex\tChatGPT\tChatGPT\tChatGPT\tCodex\n")
+        let used = Map.new<str, FrecencyStat>()
+        used.insert("app:/Applications/ChatGPT.app", FrecencyStat { count: 2u64, last_ts: now })
+        let idx = load_live_index("/home/u", default_config(), make_boost_lookup(used, now), name_apps(apps, Map.new<str, Vec<str>>()))
+        let qh = Vec.new<QueryHistEntry>()
+        qh.push(QueryHistEntry { query: "cdx", id: "app:/Applications/ChatGPT.app", count: 2u64, last_ts: now })
+        let rows = first_rows_for(idx, "cdx", qh, now)
+        assert rows[0].name == "Cdx Viewer"
+        assert rows[1].name == "ChatGPT"
+    }
+}
+
 test "the previous app leads the empty list and running apps are marked" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/Applications/Alpha.app")?
