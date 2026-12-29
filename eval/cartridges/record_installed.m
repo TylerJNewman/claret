@@ -87,7 +87,7 @@ static void record(spot_t middle) {
     run(0.3);
     key(kVK_ANSI_R, kCGEventFlagMaskControl | kCGEventFlagMaskAlternate);
     double asked = now();
-    while (now() - asked < 20.0 && ([newest() isEqualToString:before] || NSPasteboard.generalPasteboard.changeCount == count)) {
+    while (now() - asked < 20.0 && ([newest() isEqualToString:before] || NSPasteboard.generalPasteboard.changeCount == count || [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString].length == 0)) {
         run(0.1);
     }
     NSString *video = newest(), *copied = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString] ?: @"";
