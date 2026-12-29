@@ -2,7 +2,7 @@ import json, os, shutil, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CMD, SHIFT, CTRL = 1 << 20, 1 << 17, 1 << 18
+CMD, SHIFT, CTRL, OPTION = 1 << 20, 1 << 17, 1 << 18, 1 << 19
 KEYS = {"return": (36, "\r"), "esc": (53, "\x1b"), "tab": (48, "\t"), "down": (125, "\uf701"), "up": (126, "\uf700"),
         "k": (40, "k"), "q": (12, "q"), "w": (13, "w"), "n": (45, "n"), "2": (19, "2"), "y": (16, "y"), ",": (43, ",")}
 
