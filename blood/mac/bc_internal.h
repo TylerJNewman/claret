@@ -37,6 +37,7 @@ void bc_hide_app_if_panel_hidden(void);
 BOOL bc_panel_open(void);
 void bc_say(NSString *words);
 void bc_failed(uint64_t gen, NSDate *began, NSString *soon, NSString *late);
+void bc_guard_only_copy(BOOL tell);
 void bc_guard_start(void);
 void bc_guard_stop(void);
 int bc_blob_reserve(bc_blob_t *b, size_t extra);

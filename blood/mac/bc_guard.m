@@ -2,9 +2,11 @@
 
 #import <crt_externs.h>
 #import <spawn.h>
+#import <sys/sysctl.h>
 #import <sys/wait.h>
 
 static const int BC_GUARD_MISSES = 3;
+static const int BC_GUARD_COPY_TENTHS = 50;
 static dispatch_source_t g_guard_timer = nil;
 static atomic_ullong g_guard_answered;
 
@@ -63,6 +65,52 @@ static void bc_guard_restart(void) {
     posix_spawn(&child, args[0], NULL, &attr, args, *_NSGetEnviron());
     posix_spawnattr_destroy(&attr);
     free(args);
+}
+
+static uint64_t bc_guard_started(pid_t pid) {
+    struct kinfo_proc info = {0};
+    size_t size = sizeof(info);
+    int what[] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, pid };
+    if (sysctl(what, 4, &info, &size, NULL, 0) != 0 || size == 0 || info.kp_proc.p_stat == SZOMB) {
+        return UINT64_MAX;
+    }
+    struct timeval at = info.kp_proc.p_starttime;
+    return (uint64_t)at.tv_sec * USEC_PER_SEC + (uint64_t)at.tv_usec;
+}
+
+void bc_guard_only_copy(BOOL tell) {
+    @autoreleasepool {
+        NSString *me = NSBundle.mainBundle.bundleIdentifier;
+        if (me == nil) {
+            return;
+        }
+        uint64_t mine = bc_guard_started(getpid());
+        int waits = BC_GUARD_COPY_TENTHS;
+        for (NSRunningApplication *other in [NSRunningApplication runningApplicationsWithBundleIdentifier:me]) {
+            pid_t pid = other.processIdentifier;
+            if (pid <= 0 || pid == getpid() || other.isTerminated) {
+                continue;
+            }
+            uint64_t theirs = bc_guard_started(pid);
+            if (theirs > mine || (theirs == mine && pid > getpid())) {
+                continue;
+            }
+            while (waits > 0 && bc_guard_started(pid) == theirs) {
+                usleep(100000);
+                waits--;
+            }
+            if (bc_guard_started(pid) != theirs) {
+                continue;
+            }
+            NSString *where = other.bundleURL.path.stringByAbbreviatingWithTildeInPath ?: @"another folder";
+            fprintf(stderr, "claret: already running from %s, so this copy quit\n", where.UTF8String);
+            if (tell) {
+                NSString *words = [NSString stringWithFormat:@"It is running from %@. To use this copy instead, quit that one first.", where];
+                CFUserNotificationDisplayNotice(0, kCFUserNotificationNoteAlertLevel, NULL, NULL, NULL, CFSTR("Claret is already running"), (__bridge CFStringRef)words, NULL);
+            }
+            exit(0);
+        }
+    }
 }
 
 void bc_guard_start(void) {

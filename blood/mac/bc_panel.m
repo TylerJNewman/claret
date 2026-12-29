@@ -2695,6 +2695,7 @@ int32_t bc_ui_init(uint32_t open_immediately) {
         g_delegate = [[ClaretDelegate alloc] init];
         app.delegate = (id<NSApplicationDelegate>)g_delegate;
         [app finishLaunching];
+        bc_guard_only_copy(open_immediately != 0);
 
         bc_build_panel();
 
