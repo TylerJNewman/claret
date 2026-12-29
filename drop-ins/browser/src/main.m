@@ -52,7 +52,7 @@ static void browser_add(BrowserKnown *known, BrowserKnown *open) {
     known->pages = browser_with_visits([open->pages arrayByAddingObjectsFromArray:known->pages]);
 }
 
-static BrowserKnown *browser_look(size_t browser) {
+static BrowserKnown *browser_look(size_t browser, NSMutableArray<void (^)(dispatch_time_t)> *waits) {
     BrowserKnown *known = [BrowserKnown new];
     if (access(browser_folder(browser).fileSystemRepresentation, R_OK) != 0) {
         return known;
@@ -74,18 +74,25 @@ static BrowserKnown *browser_look(size_t browser) {
         });
     });
     known->pages = browser_with_visits(browser_saved(browser));
-    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)) == 0) {
-        browser_add(known, open);
-        added = YES;
-    }
+    [waits addObject:^(dispatch_time_t until) {
+        if (dispatch_semaphore_wait(done, until) == 0) {
+            browser_add(known, open);
+            added = YES;
+        }
+    }];
     return known;
 }
 
 static void browser_learn(unsigned wanted) {
+    NSMutableArray<void (^)(dispatch_time_t)> *waits = [NSMutableArray array];
+    dispatch_time_t until = dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC);
     for (size_t i = 0; i < BROWSER_COUNT; i++) {
         if ((wanted & 1u << i) != 0 && g_known[@(i)] == nil) {
-            g_known[@(i)] = browser_look(i);
+            g_known[@(i)] = browser_look(i, waits);
         }
+    }
+    for (void (^wait)(dispatch_time_t) in waits) {
+        wait(until);
     }
     uint64_t used = ++g_used;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, BROWSER_KEEP * (int64_t)NSEC_PER_SEC), g_work, ^{
