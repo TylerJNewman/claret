@@ -14,7 +14,7 @@ concurrency:
 jobs:
   delay:
     runs-on: macos-15
-    timeout-minutes: 50
+    timeout-minutes: 20
     env:
       BLOOD_VER: "0.0.22"
       BLOOD_SHA256: "c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4"
@@ -54,4 +54,4 @@ jobs:
         run: bash build.sh
 
       - name: Run the experiment
-        run: python3 -u eval/experiments/quit-list-delay/round2.py
+        run: python3 -u eval/experiments/quit-list-delay/round3.py

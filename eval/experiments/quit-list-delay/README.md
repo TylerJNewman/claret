@@ -20,3 +20,15 @@ Written before the first run:
 - "wrong app" copy: `steady` fails "chosen app" 5 of 5 at every delay, with a quit for the wrong app in the log.
 - "no pause" copy: `steady` fails "quits nothing" 5 of 5 at every delay, with a quit in the log.
 - Stop if `steady` misses any broken copy, fails once on the good copy, or 40 minutes pass.
+
+Result: stopped by its own rule. `steady` missed both broken copies. The breaks were planted in rules these two moments do not use, and the slow list raced the app's own real look at the Mac, so the slow-list numbers do not judge the test.
+
+## Round 3: does each check catch the rule it guards?
+
+At that moment a Return already pressed is handled before the new list is shown. The "news first" copy swaps that order, so Return acts on a row nobody saw.
+
+Written before the first run:
+
+- Both checks, both ways, fail 5 of 5 on "news first", with a quit for the wrong app in the log.
+- Both pass 5 of 5 on the good copy, leaving out runs marked "not set up".
+- This is the last round. Whatever it shows is reported.
