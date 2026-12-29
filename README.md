@@ -78,10 +78,10 @@ brew install --cask TylerJNewman/claret/claret
 
 ### Prebuilt release zip
 
-Download `Claret-v0.14.0-macos-arm64.zip` from [GitHub Releases](https://github.com/TylerJNewman/claret/releases). The archive is ad-hoc signed and not notarized:
+Download `Claret-v0.15.0-macos-arm64.zip` from [GitHub Releases](https://github.com/TylerJNewman/claret/releases). The archive is ad-hoc signed and not notarized:
 
 ```bash
-unzip Claret-v0.14.0-macos-arm64.zip -d ~/Applications/
+unzip Claret-v0.15.0-macos-arm64.zip -d ~/Applications/
 xattr -dr com.apple.quarantine ~/Applications/Claret.app
 open ~/Applications/Claret.app
 ```
@@ -166,9 +166,10 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 |---|---|
 | `Cmd+Space` (fallback `Option+Space`) | Toggle Claret |
 | `Up` / `Down` or `Ctrl+P` / `Ctrl+N` | Move selection |
+| `Option+Up` / `Option+Down` | Jump eight rows. Every list scrolls when there are more results than fit |
 | `Return` | Open or switch to app, or open file, folder, or command. While browsing, go into a folder. With no match, search in Finder |
 | `>` | Search files |
-| `~/` or `/` | Browse folders live, scrolling past the first eight |
+| `~/` or `/` | Browse folders live |
 | `Tab` / `Shift+Tab` | Go into a folder, or back up |
 | `Cmd+K` or right-click | List everything you can do with the selected row |
 | `Cmd+Y` | Quick Look preview |

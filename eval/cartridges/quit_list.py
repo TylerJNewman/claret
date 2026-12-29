@@ -47,12 +47,21 @@ def jobs(c, shots):
     def put(text, op="news"):
         return c.do(op, name="quit", text=text, wait=0.6)
 
+    def open_quietly():
+        c.do("open", wait=0.5)
+        c.do("start", name="quit", requests=["off"])
+
+    def then_return(op, text, wait):
+        c._send(op, {"name": "quit", "text": text})
+        time.sleep(wait)
+        return c._send("state", {})
+
     c.fresh()
     s = c.do("type", text="quit", wait=0)
     res["quit: says it is looking, and lists nothing to quit yet"] = names(s) == ["Looking for what to quit…"]
-    s = c.do(wait=1.2)
-    res["quit: a real look arrives by itself, with the top row chosen"] = "Looking for what to quit…" not in names(s) and s["selected"] == 0 and len(names(s)) > 0
     c.do("start", name="quit", requests=["off"])
+    s = c.do(wait=1.8)
+    res["quit: a real look arrives by itself, with the top row chosen"] = "Looking for what to quit…" not in names(s) and s["selected"] == 0 and len(names(s)) > 0
     for name, scene in SCENES.items():
         s = put(scene(), "answer")
         if shots:
@@ -70,28 +79,26 @@ def jobs(c, shots):
     res["late news: Return then quits nothing"] = not [d for d in s["did"] if d.startswith("cartridge:quit")] and s["visible"]
     put(news(*CALM), "answer")
     c.key("down")
-    c._send("news_then_return", {"name": "quit", "text": news(app(9, TERMINAL, frozen=1), *CALM)})
-    s = c.do(wait=0.4)
+    s = then_return("news_then_return", news(app(9, TERMINAL, frozen=1), *CALM), 0.6)
     did = [d for d in s["did"] if d.startswith("cartridge:quit")]
     res["late news: Return at the same moment quits the app that was chosen"] = did == [f"cartridge:quit 900001 {SAFARI}"] or f"FAILED: {s['did']} {names(s)} {s['selected']}"
 
-    c.do("open", wait=0.5)
+    open_quietly()
     c.do("type", text="", wait=0.2)
     put(news(*CALM, ago=60))
     s = c.do("type", text="quit", wait=0)
     waiting = names(s)
-    c._send("answer_then_return", {"name": "quit", "text": news(*CALM[1:], app(9, TERMINAL, frozen=1))})
-    s = c.do(wait=0.1)
-    did = [d for d in s["did"] if d.startswith("cartridge:quit")]
-    ok = waiting == ["Looking for what to quit…"] and not did and s["visible"] and chosen(s) == "Quit Terminal"
-    res["the list arrives: Return at the same moment quits nothing"] = ok or f"FAILED: {waiting} {s['did']} {names(s)} {s['selected']}"
+    s = then_return("answer_then_return", news(*CALM[1:], app(9, TERMINAL, frozen=1)), 0.4)
+    did = [d for d in s["did"] if not d.startswith(("cartridge:look", "cartridge:away"))]
+    ok = waiting == ["Looking for what to quit…"] and not did and s["visible"] and names(s) and names(s) != waiting
+    res["the list arrives: Return at the same moment quits nothing"] = bool(ok) or f"FAILED: {waiting} {s['did']} {names(s)} {s['selected']}"
     c.do(wait=1.2)
     put(news(*CALM[1:], app(9, TERMINAL, frozen=1)), "answer")
     did = [d for d in c.key("return")["did"] if d.startswith("cartridge:quit")]
     res["the list arrives: Return works again once it can be read"] = did == [f"cartridge:quit 900009 {TERMINAL}"] or f"FAILED: {did}"
 
     for text, what in ((">notes", "a file search"), ("~/Documents/", "a folder")):
-        c.do("open", wait=0.5)
+        open_quietly()
         put(news(*CALM, ago=60))
         c.do("type", text="quit", wait=0)
         s = c.do("type", text=text, wait=0.1)

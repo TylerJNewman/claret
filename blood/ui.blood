@@ -275,7 +275,7 @@ priv fn render_ui_query(
     mut rows: Vec<UiRow>,
 ) needs { std.sys.Fs, MacUI } {
     let norm_q = if qh.is_empty() { "" } else { normalize_history_query(qstr) }
-    let fetch_limit: u64 = if norm_q.is_empty() { 8u64 } else { 24u64 }
+    let fetch_limit: u64 = if norm_q.is_empty() { max_result_rows() + 1u64 } else { 24u64 }
     let previous_first = false
     let mode_flags: u32 = if qstr.starts_with(">") { mode_flag_file_search() } else if shows_inline_files(qstr) { mode_flag_inline_files() } else { 0u32 }
     if boosts.map.len() < new_user_opens() {
@@ -286,14 +286,17 @@ priv fn render_ui_query(
     }
     MacUI.set_title("")
     let found: u64 = 0u64
-    let total: u64 = 0u64
-    let first: u64 = 0u64
+    let more = false
+    let lowest = lowest_score()
+    let others = Vec.new<UiRow>()
+    let files = Vec.new<UiRow>()
     if is_help_query(qstr) {
         help_rows(mut rows)
     } else if qstr.starts_with(">") {
         query_file_index(fi, recent_fi, boosts, qstr, fetch_limit, mut m, mut rows)
+        more = rows.len() == fetch_limit
         if !norm_q.is_empty() {
-            apply_query_history_to_rows(index, false, qh, norm_q, cur_ts, 8u64, mut rows)
+            apply_query_history_to_rows(index, false, qh, norm_q, cur_ts, fetch_limit, mut rows)
         }
     } else if is_path_query(qstr) {
         mode_flags |= mode_flag_browsing()
@@ -301,9 +304,6 @@ priv fn render_ui_query(
         if !norm_q.is_empty() {
             apply_query_history_to_rows(index, false, qh, norm_q, cur_ts, max_browse_rows(), mut rows)
         }
-        total = rows.len()
-        first = scroll_start(scroll, total)
-        keep_rows_from(first, mut rows)
     } else if qstr.is_empty() {
         top_default_entries(index, 8u64, mut top)
         populate_rows_from_hits(index, top, mut rows)
@@ -314,16 +314,26 @@ priv fn render_ui_query(
         populate_rows_from_hits(index, top, mut rows)
         tidy_app_rows(qstr, mut rows)
         if !norm_q.is_empty() {
-            apply_query_history_to_rows(index, true, qh, norm_q, cur_ts, 8u64, mut rows)
+            apply_query_history_to_rows(index, true, qh, norm_q, cur_ts, fetch_limit, mut rows)
         }
-        let files = Vec.with_capacity<UiRow>(8)
+        lowest = min_inline_file_score()
+        add_unseen_rows(rows, lowest_score(), mut others)
         if shows_inline_files(qstr) {
-            query_file_index(fi, recent_fi, boosts, qstr, 8u64, mut m, mut files)
+            query_file_index(fi, recent_fi, boosts, qstr, max_result_rows() + 1u64, mut m, mut files)
+            more = files.len() > max_result_rows() && files[max_result_rows()].score >= lowest
         }
         append_inline_files(mut rows, files)
     }
     add_cartridge_rows(mut deck, qstr, cur_ts, mut rows)
     send_asks(mut deck)
+    if scroll > 0u64 && more {
+        query_file_index(fi, recent_fi, boosts, qstr, max_found_files(), mut m, mut files)
+    }
+    add_unseen_rows(others, lowest_score(), mut rows)
+    add_unseen_rows(files, lowest, mut rows)
+    let total = rows.len()
+    let first = scroll_start(scroll, total)
+    keep_rows_from(first, mut rows)
     MacUI.set_note(list_note(mode_flags, first, rows.len(), found), first.to_u32(), total.to_u32())
     push_ui_rows(rows, recent_apps, previous_first, mode_flags)
 }
