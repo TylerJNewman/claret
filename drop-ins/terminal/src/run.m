@@ -16,7 +16,7 @@ static NSString *const TERMINAL_PLAIN_PATH = @"/opt/homebrew/bin:/usr/local/bin:
 
 typedef enum { TERMINAL_ENDED, TERMINAL_BEHIND, TERMINAL_LEFT, TERMINAL_LATE, TERMINAL_ALONE } terminal_end_t;
 
-static _Atomic uint64_t g_run = 0;
+static _Atomic uint64_t g_run = 0, g_stops = 0;
 static NSString *g_path = nil;
 static NSString *g_agent = nil;
 static int g_tries = 0;
@@ -273,22 +273,37 @@ static NSString *terminal_ending(NSString *text, terminal_end_t end, int status)
     return said.length == 0 ? text : text.length == 0 ? said : [NSString stringWithFormat:@"%@\n\n%@", [text stringByTrimmingCharactersInSet:NSCharacterSet.newlineCharacterSet], said];
 }
 
+uint64_t terminal_stops(void) {
+    return g_stops;
+}
+
 void terminal_stop(void) {
     [g_turn lock];
+    g_stops++;
     g_run++;
     [g_turn unlock];
 }
 
 void terminal_stop_and_wait(double secs) {
+    BOOL mine = [g_turn lockBeforeDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    g_stops++;
     g_run++;
+    if (mine) {
+        [g_turn unlock];
+    }
     dispatch_group_wait(g_running, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(secs * NSEC_PER_SEC)));
 }
 
-void terminal_run(NSString *command, terminal_show_t show) {
+void terminal_run(NSString *command, uint64_t stops, terminal_show_t show) {
     [g_turn lock];
+    if (stops != g_stops) {
+        [g_turn unlock];
+        return;
+    }
     uint64_t run = ++g_run;
-    [g_turn unlock];
     dispatch_group_enter(g_running);
+    show(@"Running…", NO);
+    [g_turn unlock];
     dispatch_async(g_learning, ^{
         NSString *path = g_path ?: TERMINAL_PLAIN_PATH, *agent = g_agent;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{

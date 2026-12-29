@@ -231,7 +231,7 @@ static void put(NSString *path, NSString *text, int mode) {
 static NSString *ending(NSString *command) {
     __block NSString *shown = nil;
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
-    terminal_run(command, ^(NSString *text, BOOL last) {
+    terminal_run(command, terminal_stops(), ^(NSString *text, BOOL last) {
         if (last) {
             shown = text;
             dispatch_semaphore_signal(done);

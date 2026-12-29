@@ -75,13 +75,11 @@ static void terminal_look(void) {
     });
 }
 
-static void terminal_page(NSString *command) {
+static void terminal_page(NSString *command, uint64_t stops) {
     terminal_show_t show = ^(NSString *text, BOOL last) {
         terminal_say(last ? @{ @"request": command, @"page": text } : @{ @"request": command, @"page": text, @"busy": @YES });
     };
-    terminal_stop();
-    show(@"Running…", NO);
-    terminal_run(command, show);
+    terminal_run(command, stops, show);
 }
 
 static void terminal_away(NSString *request) {
@@ -102,7 +100,7 @@ static void terminal_leave(void) {
     _exit(0);
 }
 
-static void terminal_hear(NSDictionary *event, uint64_t number) {
+static void terminal_hear(NSDictionary *event, uint64_t number, uint64_t stops) {
     NSString *kind = event[@"event"], *request = event[@"request"] ?: @"", *query = event[@"query"] ?: @"";
     if ([kind isEqual:@"typed"]) {
         g_query = query;
@@ -114,7 +112,7 @@ static void terminal_hear(NSDictionary *event, uint64_t number) {
         terminal_look();
     } else if ([kind isEqual:@"page"] && request.length > 0) {
         g_query = @"";
-        terminal_page(request);
+        terminal_page(request, stops);
     } else if ([kind isEqual:@"run"]) {
         g_query = @"";
         terminal_away(request);
@@ -141,9 +139,9 @@ static void terminal_listen(void) {
                 if ([event[@"event"] isEqual:@"stop"]) {
                     terminal_stop();
                 }
-                uint64_t number = [event[@"event"] isEqual:@"typed"] ? ++g_newest : 0;
+                uint64_t number = [event[@"event"] isEqual:@"typed"] ? ++g_newest : 0, stops = terminal_stops();
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    terminal_hear(event, number);
+                    terminal_hear(event, number, stops);
                 });
             }
         }

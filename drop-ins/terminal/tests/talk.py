@@ -158,6 +158,33 @@ def jobs(folder, home, tmp, res):
     t.send({"event": "stop"})
     res["stop ends the command and what it started"] = gone(pids)
     res["stop: and nothing more is said"] = not any(a.get("request") for a in t.quiet())
+    trace = home / "trace"
+    trace.touch()
+
+    def leaves(words):
+        return {"event": "page", "request": f"sleep 0.3; echo {words} >> {trace}"}
+
+    for i in range(20):
+        t.send(leaves(f"stopped {i}"), {"event": "stop"})
+        time.sleep(0.45)
+    ran = len(trace.read_text().splitlines())
+    print("commands that ran on after page and stop in one write:", ran, "of 20")
+    res["stop: a page closed at once does not run on"] = ran == 0
+    trace.write_text("")
+    for i in range(5):
+        t.send(leaves("first"), {"event": "stop"}, leaves("second"))
+        t.until(lambda a: a.get("request", "").endswith(f"second >> {trace}") and not a.get("busy"))
+    res["stop: only the page opened after it runs"] = trace.read_text() == "second\n" * 5
+    lost = 0
+    for i in range(20):
+        (home / "opened").unlink(missing_ok=True)
+        t.send({"event": "run", "request": json.dumps(["Rex", "", f"echo {i}"])}, {"event": "stop"})
+        end = time.time() + 2
+        while not (home / "opened").exists() and time.time() < end:
+            time.sleep(0.01)
+        lost += not (home / "opened").exists() or (home / "opened").read_text() != f"Rex||echo {i}\n"
+    (home / "opened").unlink(missing_ok=True)
+    res["stop: does not cancel what was opened in an app"] = lost == 0
     pids = working(t, stubborn=True)
     t.send({"event": "stop"})
     res["stop ends a command that ignores being asked"] = gone(pids)
@@ -184,6 +211,25 @@ def jobs(folder, home, tmp, res):
         t.p.stdout.close()
         t.p.stdin.close()
 
+    def at_once(how):
+        trace.write_text("")
+        for i in range(5):
+            t = start()
+            how(t, leaves("left"))
+            t.p.wait(5)
+            t.kill()
+        time.sleep(0.6)
+        ran = len(trace.read_text().splitlines())
+        print("commands that ran on after it ended:", ran, "of 5")
+        return ran == 0
+
+    def last(t, page):
+        t.send(page)
+        t.p.stdin.close()
+
+    res["a page and off in one write leaves nothing running"] = at_once(lambda t, page: t.send(page, {"event": "off"}))
+    res["a page and then a closed input leaves nothing running"] = at_once(last)
+    trace.unlink()
     res["off ends it, within a second"] = ends(lambda t: t.send({"event": "off"}))
     res["off ends a command that ignores being asked"] = ends(lambda t: t.send({"event": "off"}), True)
     res["a closed input ends it"] = ends(closed)
