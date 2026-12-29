@@ -32,3 +32,5 @@ Written before the first run:
 - Both checks, both ways, fail 5 of 5 on "news first", with a quit for the wrong app in the log.
 - Both pass 5 of 5 on the good copy, leaving out runs marked "not set up".
 - This is the last round. Whatever it shows is reported.
+
+Result: every line above held. `steady` did no better than `fixed` here, so no change to Claret's test is proposed.
