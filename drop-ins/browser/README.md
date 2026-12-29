@@ -28,7 +28,7 @@ To remove it, turn it off and delete `~/.config/claret/cartridges/browser`.
 - With only a space after the word, you see the open tabs and bookmarks you use most.
 - `Return` switches to the tab, or opens the page in the browser it came from. `Cmd+Return` copies its address.
 - Words can be in any order, and match the title or the address, up to the `?`.
-- The order comes from how well the words match, and how often and how lately you visited the page, by the same rule Claret uses for apps. The visits come from the browser's own history. When matches are about equal, open tabs come first, then bookmarks.
+- The order comes from how well the words match, and how often and how lately you visited the page, by the same rule Claret uses for apps. The visits come from the browser's own history. When matches are about equal, open tabs come first, then bookmarks. Visits count for much less when a word is only in the part of the address you don't see in the list, so `chrome co` finds a page called Copper before a busier page with `/company` in its address.
 - A page that is an open tab and a bookmark is shown once, as the tab.
 
 ## Good to know

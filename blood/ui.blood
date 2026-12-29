@@ -198,11 +198,31 @@ pub fn drop_unused_rows(recent_apps: Vec<str>, mut rows: Vec<UiRow>) {
     rows.truncate(at)
 }
 
-pub fn tidy_app_rows(q: str, mut rows: Vec<UiRow>) {
+pub fn found_by_other_name(index: Index, row: UiRow, terms: Vec<WordTerm>) -> bool {
+    row.kind == 0u8 && row.entry_idx < index.entries.len() && is_alias_entry(index.entries[row.entry_idx]) && !name_has_terms(row.name, terms)
+}
+
+priv fn terms_of_query(q: str) -> Vec<WordTerm> {
     let norm = std.bytes.Bytes.with_capacity(64u64)
     let spans = Vec.with_capacity<Span>(8u64)
     normalize_query(q, mut norm, mut spans)
-    let terms = split_query_terms(norm.view_of())
+    split_query_terms(norm.view_of())
+}
+
+pub fn put_own_names_first(index: Index, q: str, mut rows: Vec<UiRow>) {
+    let terms = terms_of_query(q)
+    let i: u64 = 0u64
+    while i < rows.len() {
+        if found_by_other_name(index, rows[i], terms) {
+            rows[i].score -= index.entries[rows[i].entry_idx].frecency_boost / 2
+        }
+        i += 1u64
+    }
+    sort_rows(mut rows)
+}
+
+pub fn tidy_app_rows(q: str, mut rows: Vec<UiRow>) {
+    let terms = terms_of_query(q)
     if terms.is_empty() || q.len() < min_inline_file_query() {
         return
     }
@@ -312,6 +332,7 @@ priv fn render_ui_query(
     } else {
         query_index(index, qstr, 24u64, 4u8, mut m, mut scratch, mut top)
         populate_rows_from_hits(index, top, mut rows)
+        put_own_names_first(index, qstr, mut rows)
         tidy_app_rows(qstr, mut rows)
         if !norm_q.is_empty() {
             apply_query_history_to_rows(index, true, qh, norm_q, cur_ts, fetch_limit, mut rows)

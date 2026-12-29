@@ -145,18 +145,27 @@ static int64_t browser_finds(NSString *text, NSString *word, int64_t start, int6
     return best;
 }
 
+static BOOL browser_site_has(NSString *place, NSString *word) {
+    NSUInteger end = [place rangeOfString:@"/" options:NSLiteralSearch].location;
+    return [place rangeOfString:word options:NSLiteralSearch range:NSMakeRange(0, MIN(end, place.length))].location != NSNotFound;
+}
+
 static int64_t browser_score(BrowserPage *page, NSArray<NSString *> *words, uint64_t now) {
     static const int64_t kinds[] = { 150, 80, 0 };
+    BOOL all_shown = YES;
     int64_t total = 0;
     for (NSString *word in words) {
-        int64_t found = MAX(browser_finds(page->match_title, word, 100, 40), browser_finds(page->match_site, word, 90, 25));
+        int64_t in_title = browser_finds(page->match_title, word, 100, 40);
+        int64_t found = MAX(in_title, browser_finds(page->match_site, word, 90, 25));
         if (found < 0) {
             return -1;
         }
+        all_shown = all_shown && (in_title >= 0 || [page->match_title containsString:word] || browser_site_has(page->match_site, word));
         total += found;
     }
     int64_t match = words.count > 0 ? total * 4 / (int64_t)words.count : kinds[page->kind] * 10;
-    return match + kinds[page->kind] + browser_frecency(page->visits, page->last, now);
+    int64_t used = browser_frecency(page->visits, page->last, now);
+    return match + kinds[page->kind] + (all_shown ? used : used / 10);
 }
 
 NSString *browser_request(NSArray<NSString *> *parts) {
