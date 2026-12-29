@@ -1,0 +1,93 @@
+import tempfile
+from pathlib import Path
+
+from goals import claret_probe as probe
+
+
+def check_paths(c):
+    def chord(code, char):
+        return c.do("key", code=code, ch=char, mods=probe.CMD)
+
+    def query(text):
+        s = c.do("type", text=text)
+        assert s["visible"] and not s["did"]
+        return s
+
+    c.fresh()
+    assert c.do("key", code=49, ch=" ")["query"].startswith(">")
+    query("seed plan")
+    files = chord(3, "f")
+    assert files["query"] == "> seed plan"
+    assert files["rows"][0]["name"] == "Seed Plan.txt"
+    assert all(r["kind"] in (2, 3) for r in files["rows"])
+    assert "Files only" in files["text"] and "⌘K" in " ".join(files["text"])
+    assert chord(3, "f")["query"] == "seed plan"
+    assert c.key("up", probe.CMD)["query"] == "~/Documents/Garden/"
+    query("~/Documents/Garden/Sa")
+    assert c.key("down", probe.CMD)["query"] == "~/Documents/Garden/Sage/"
+    assert c.key("up", probe.CMD)["query"] == "~/Documents/Garden/"
+    query("seed plan")
+    apps = chord(31, "o")
+    assert apps["rows"] and all(r["kind"] == 0 for r in apps["rows"])
+    assert c.key("esc")["query"] == "seed plan"
+    miss = query("qzxvkw")
+    assert not miss["rows"] and "Search in Finder" in " ".join(miss["text"])
+    assert c.key("return")["did"] == ["search_finder:qzxvkw"]
+    c.fresh()
+
+    for keyword in ("g", "gh"):
+        query(keyword)
+        s = c.key("tab")
+        assert s["query"] == keyword + " " and not s["did"]
+        assert not c.key("return")["did"]
+    query("café & c++")
+    s = chord(5, "g")
+    assert s["rows"][0]["name"] == "Search Google" and not s["did"]
+    assert c.key("return")["did"] == ["open_url:https://www.google.com/search?q=caf%C3%A9%20%26%20c%2B%2B"]
+    c.fresh()
+    query("gh a/b#3")
+    assert c.key("return")["did"] == ["open_url:https://github.com/search?q=a%2Fb%233"]
+    c.fresh()
+    query("g " + "a" * 4200)
+    assert not c.key("return")["did"]
+
+    s = query("!")
+    assert [r["name"] for r in s["rows"]] == ["Build site", "Build"]
+    query("!build; printf extra")
+    assert not c.key("return")["did"]
+    query("!build")
+    assert c.do("burst", n=5)["did"] == ["run_shell_cmd:printf exact"]
+    c.fresh()
+    query("!site")
+    c.key("k", probe.CMD)
+    config = Path(c.home) / ".config/claret/config.tsv"
+    config.write_text("hotkey\tnone\ncmd\tBuild site\tshell\tprintf changed\n")
+    s = c.key("return")
+    assert s["visible"] and not s["did"] and "script changed" in " ".join(s["text"])
+    assert "script changed" in " ".join(c.do(wait=.3)["text"])
+    for replacement in ("cmd\tBuild site\tshell\tprintf different\n", ""):
+        assert query("!site")["rows"][0]["name"] == "Build site"
+        config.write_text(replacement)
+        c.do(wait=.35)
+        s = c.key("return")
+        assert s["visible"] and not s["did"] and "script changed" in " ".join(s["text"])
+    assert query("!")["rows"][0]["name"] == "Add a script in Edit Config"
+
+
+def run(dylib, home):
+    probe.make_home(home, [("Documents/Garden/Seed Plan.txt", 0), ("Documents/Garden/Sage/Guide.txt", 0)])
+    config = ("hotkey\tnone\nwidth\t480\ncmd\tBuild site\tshell\tprintf site\n"
+              "cmd\tBuild\tshell\tprintf exact\ncmd\tBuild link\topen\thttps://example.org\n")
+    c = probe.Claret(dylib, home, config)
+    try:
+        check_paths(c)
+    finally:
+        c.close()
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+        probe_path = Path(folder) / "probe.dylib"
+        probe.build_probe(probe_path)
+        run(probe_path, Path(folder) / "home")
+    print("Launcher paths passed")

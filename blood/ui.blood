@@ -103,7 +103,7 @@ priv fn apply_ui_config(cfg: Config, walk_sig: u64) needs { MacUI } {
 
 priv fn push_ui_rows(rows: Vec<UiRow>, recent_apps: Vec<str>, previous_first: bool, mode_flags: u32) needs { MacUI } {
     MacUI.clear_results()
-    let choose = if (mode_flags & mode_flag_new_user()) != 0u32 && (mode_flags & (mode_flag_opening() | mode_flag_browsing())) == 0u32 && rows.len() > 1u64 { "↑↓ to choose  ·  " } else { "" }
+    let choose = if (mode_flags & mode_flag_new_user()) != 0u32 && rows.len() > 1u64 { "↑↓ to choose  ·  " } else { "" }
     let browsing = (mode_flags & mode_flag_browsing()) != 0u32
     let file_actions = false
     let k: u64 = 0u64
@@ -285,8 +285,7 @@ priv fn render_ui_query(
     boosts: BoostLookup,
     qh: Vec<QueryHistEntry>,
     recent_apps: Vec<str>,
-    cur_ts: u64,
-    scroll: u64,
+    state: LauncherState,
     qstr: str,
     mut deck: Deck,
     mut m: fuzzy.Matcher,
@@ -294,6 +293,8 @@ priv fn render_ui_query(
     mut top: Vec<Hit>,
     mut rows: Vec<UiRow>,
 ) needs { std.sys.Fs, MacUI } {
+    let cur_ts = state.cur_ts
+    let scroll = state.scroll
     let norm_q = if qh.is_empty() { "" } else { normalize_history_query(qstr) }
     let fetch_limit: u64 = if norm_q.is_empty() { max_result_rows() + 1u64 } else { 24u64 }
     let previous_first = false
@@ -310,7 +311,12 @@ priv fn render_ui_query(
     let lowest = lowest_score()
     let others = Vec.new<UiRow>()
     let files = Vec.new<UiRow>()
-    if is_help_query(qstr) {
+    let note = ""
+    let scoped = scoped_rows(qstr, state.cfg.commands, mut rows)
+    if scoped {
+        note = if qstr.starts_with("!") { "Saved scripts" } else { "Web search" }
+    } else if is_help_query(qstr) {
+        note = "⌘ means Command"
         help_rows(mut rows)
     } else if qstr.starts_with(">") {
         query_file_index(fi, recent_fi, boosts, qstr, fetch_limit, mut m, mut rows)
@@ -345,8 +351,10 @@ priv fn render_ui_query(
         }
         append_inline_files(mut rows, files)
     }
-    add_cartridge_rows(mut deck, qstr, cur_ts, mut rows)
-    send_asks(mut deck)
+    if !scoped {
+        add_cartridge_rows(mut deck, qstr, cur_ts, mut rows)
+        send_asks(mut deck)
+    }
     if scroll > 0u64 && more {
         query_file_index(fi, recent_fi, boosts, qstr, max_found_files(), mut m, mut files)
     }
@@ -355,7 +363,16 @@ priv fn render_ui_query(
     let total = rows.len()
     let first = scroll_start(scroll, total)
     keep_rows_from(first, mut rows)
-    MacUI.set_note(list_note(mode_flags, first, rows.len(), found), first.to_u32(), total.to_u32())
+    if total == 0u64 && trim_file_prefix(qstr).len > 0u64 {
+        mode_flags |= mode_flag_finder()
+    }
+    if note.is_empty() {
+        note = list_note(mode_flags, first, rows.len(), found)
+        if (mode_flags & (mode_flag_file_search() | mode_flag_browsing() | mode_flag_opening())) == 0u32 {
+            note = if rows.is_empty() { "⌘G Search Google" } else { "⌘F Files only" }
+        }
+    }
+    MacUI.set_note(note, first.to_u32(), total.to_u32())
     push_ui_rows(rows, recent_apps, previous_first, mode_flags)
 }
 
@@ -622,9 +639,9 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
     let scratch = make_query_scratch()
     let top = Vec.with_capacity<Hit>(24)
     let rows = Vec.with_capacity<UiRow>(24)
-    let qbuf = Vec.filled<u8>(512u64, 0u8)
+    let qbuf = Vec.filled<u8>(4096u64, 0u8)
 
-    render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state.cur_ts, state.scroll, "", mut deck, mut m, mut scratch, mut top, mut rows)
+    render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state, "", mut deck, mut m, mut scratch, mut top, mut rows)
 
     for id in deck.on { let _ = MacUI.cartridge_start(id, "launch") }
 
@@ -663,7 +680,12 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
         let lev = decode_ui_event(ev, qstr, ev_ts, ev_stamp)
         let picks = lev is LauncherEvent.ActivateRow { .. } || lev is LauncherEvent.RowSecondary { .. }
         if picks && !config_path.is_empty() && MacUI.config_stamp(config_path) != state.last_cfg_stamp {
-            if reload_config(config_path) is .Some(saved) { state.cfg.cartridges = saved.cartridges }
+            if reload_config(config_path) is .Some(saved) {
+                state.cfg.cartridges = saved.cartridges
+                state.cfg.commands = saved.commands
+            } else {
+                state.cfg.commands.clear()
+            }
         }
         let effects = step_launcher(mut state, lev, rows)
         let ei: u64 = 0u64
@@ -676,7 +698,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     MacUI.set_query(query, if select_all { 1u32 } else { 0u32 })
                 }
                 LauncherEffect.RenderQuery { query } => {
-                    render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state.cur_ts, state.scroll, query, mut deck, mut m, mut scratch, mut top, mut rows)
+                    render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state, query, mut deck, mut m, mut scratch, mut top, mut rows)
                 }
                 LauncherEffect.RenderActions { row } => {
                     MacUI.set_title(row.name)
@@ -687,6 +709,8 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     push_ui_rows(rows, recent_apps, false, mode_flag_actions())
                 }
                 LauncherEffect.RenderOpenWith { row } => {
+                    MacUI.set_title("Open ${row.name} with")
+                    MacUI.set_note("", 0u32, 0u32)
                     let got = MacUI.apps_for_file_copy(row.target, mut apps_buf.view_of_mut())
                     app_choice_rows(std.text.from_utf8_lossy(apps_buf.view_of()[0u64..got]), mut rows)
                     push_ui_rows(rows, recent_apps, false, mode_flag_actions())
@@ -797,7 +821,11 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 }
                 LauncherEffect.ReloadConfig { force_walk } => {
                     let prev_walk_sig = state.walk_sig
-                    if reload_config(config_path) is .Some(new_cfg) { state.cfg = new_cfg }
+                    if reload_config(config_path) is .Some(new_cfg) {
+                        state.cfg = new_cfg
+                    } else {
+                        state.cfg.commands.clear()
+                    }
                     let new_walk_sig = walk_config_signature(state.cfg)
                     state.walk_sig = new_walk_sig
                     for id in deck.on {
@@ -840,7 +868,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     if ingest_file_snapshot() is .Some(fi_new) {
                         file_index = fi_new
                         if rerender_query is .Some(rq) {
-                            render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state.cur_ts, state.scroll, rq, mut deck, mut m, mut scratch, mut top, mut rows)
+                            render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state, rq, mut deck, mut m, mut scratch, mut top, mut rows)
                         }
                     }
                 }
@@ -848,7 +876,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     if ingest_recent_snapshot(mut recent_buf) is .Some(ri_new) {
                         recent_index = ri_new
                         if rerender_query is .Some(rq) {
-                            render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state.cur_ts, state.scroll, rq, mut deck, mut m, mut scratch, mut top, mut rows)
+                            render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state, rq, mut deck, mut m, mut scratch, mut top, mut rows)
                         }
                     }
                 }
