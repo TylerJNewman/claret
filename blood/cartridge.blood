@@ -90,3 +90,31 @@ pub fn screen_row(news: str) -> Row {
 pub fn renew_screen_row() -> Row {
     Row { name: "Already on?", detail: "Remove with −, add with +, then reopen", icon: "arrow.clockwise", keys: "Return to open System Settings", does: .Open("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") }
 }
+
+priv fn web_escape(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len() + 16u64)
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        let plain = (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 45u8 || b == 46u8 || b == 95u8 || b == 126u8
+        if plain {
+            out.push_byte(b)
+        } else {
+            out.push_byte(37u8)
+            out.push_byte(web_hex(b >> 4u8))
+            out.push_byte(web_hex(b & 15u8))
+        }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn web_hex(n: u8) -> u8 {
+    if n < 10u8 { 48u8 + n } else { 55u8 + n }
+}
+
+pub fn google_row(words: str) -> Row {
+    Row { name: "Search Google", detail: words.clone(), icon: "magnifyingglass", keys: "Return to search the web", does: .Open("https://www.google.com/search?q=${web_escape(words)}") }
+}
+
+pub fn github_row(words: str) -> Row {
+    Row { name: "Search GitHub", detail: words.clone(), icon: "chevron.left.forwardslash.chevron.right", keys: "Return to search GitHub", does: .Open("https://github.com/search?q=${web_escape(words)}") }
+}

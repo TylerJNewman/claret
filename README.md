@@ -31,11 +31,11 @@ https://github.com/user-attachments/assets/98524576-e66b-410a-b7f4-dc8b83640998
 - Shows up to three matching files under the apps once you type three characters.
 - Searches user files when you type `>` (or choose `Search Files`) using a background walker that caches to `~/.local/state/claret/files.bin` (`0600`) and refreshes `Desktop` and `Downloads` asynchronously on open. Supports diacritics, macOS NFD paths, Damerau-1 typo fallback, noise-file downranking, slash paths (`> downloads/pdf`), space-separated folder and filename terms in any order (`> downloads invoice` or `> invoice downloads`), and acronyms (`> lphl`).
 - Browses any directory live when you type `~/` or `/`.
-- Opens a file with any app that can read it, and quits running apps, from `Cmd+K`.
+- Opens a file in the app you choose with `Cmd+O`. Press `Cmd+K` for more actions, including quitting a running app.
 - Has 10 looks to choose from, each a symbol with a matching color: type `look` and press `Return`.
 - Runs everyday Mac commands: `Sleep`, `Start Screen Saver`, and `Toggle Dark Mode`.
 - Comes back and says what went wrong when an app or file can't be opened.
-- Includes built-in window tiling commands, `Cmd+Y` Quick Look previews, Finder reveal, and live-reloaded user config (`~/.config/claret/config.tsv`) for themes, hotkeys, extra folders, and custom commands, with zero network requests.
+- Includes window tiling, Quick Look, Finder reveal and live-reloaded settings. App and file searches run on your Mac. Web searches open in your default browser only when you choose the result.
 
 ## Basic metrics
 
@@ -169,9 +169,15 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 | `Up` / `Down` or `Ctrl+P` / `Ctrl+N` | Move selection |
 | `Option+Up` / `Option+Down` | Jump eight rows. Every list scrolls when there are more results than fit |
 | `Return` | Open or switch to app, or open file, folder, or command. While browsing, go into a folder. With no match, search in Finder |
-| `>` | Search files |
+| `Cmd+F` | Narrow a search to files and folders. Press again to search everything |
+| `>` or `Space` before typing | Start a file search |
 | `~/` or `/` | Browse folders live |
-| `Tab` / `Shift+Tab` | Go into a folder, or back up |
+| `Tab` or `Cmd+Down` on a folder | Look inside |
+| `Shift+Tab` or `Cmd+Up` | Go up a folder, or browse the parent of a selected file or folder |
+| `Cmd+O` on a file | Choose an app to open it with |
+| `Cmd+G` | Preview a Google search with the current words. Press again to go back to local search |
+| `g weather` or `gh claret` | Search Google or GitHub. Press `Return` to open the search |
+| `!` | List saved scripts. Type part of a name to filter, then press `Return` to run the selected script |
 | `Cmd+K` or right-click | List everything you can do with the selected row |
 | `Cmd+Y` | Quick Look preview |
 | `Cmd+Return` or `Cmd+Shift+O` | Reveal in Finder |
@@ -185,6 +191,14 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 | `Cmd+W` / `Cmd+Q` | Close the window. Claret keeps running; quit it from the menu bar icon |
 
 Type `help` or `?` to see how to use Claret.
+
+Click **Actions** to see the options for a search result. If there are no local matches, click **Search in Finder** or press `Return`.
+
+Web shortcuts work without a cartridge. Type lowercase `g` or `gh`, then a space or `Tab`. A bare keyword stays local.
+
+The script list includes only `shell` commands saved in [your config](#customize). The letters after `!` filter names and never become part of the command. You can still find a saved command by typing its name directly.
+
+After building, run `python3 eval/launcher_paths.py` to exercise these shortcuts in a hidden panel with temporary files and intercepted launches.
 
 ## Searches that failed
 

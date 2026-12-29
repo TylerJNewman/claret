@@ -1,37 +1,9 @@
 namespace cartridge.ask
 
-priv fn web_escape(text: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(text.len() + 16u64)
-    for i in 0..text.len() {
-        let b = text.byte(i)
-        let plain = (b >= 48u8 && b <= 57u8) || (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 45u8 || b == 46u8 || b == 95u8 || b == 126u8
-        if plain {
-            out.push_byte(b)
-        } else {
-            out.push_byte(37u8)
-            out.push_byte(web_hex(b >> 4u8))
-            out.push_byte(web_hex(b & 15u8))
-        }
-    }
-    out.to_str() ?? ""
-}
-
-priv fn web_hex(n: u8) -> u8 {
-    if n < 10u8 { 48u8 + n } else { 55u8 + n }
-}
-
-priv fn google_row(words: str) -> cartridge.Row {
-    cartridge.Row { name: "Search Google", detail: words.clone(), icon: "magnifyingglass", keys: "Return to search the web", does: .Open("https://www.google.com/search?q=${web_escape(words)}") }
-}
-
-priv fn github_row(words: str) -> cartridge.Row {
-    cartridge.Row { name: "Search GitHub", detail: words.clone(), icon: "chevron.left.forwardslash.chevron.right", keys: "Return to search GitHub", does: .Open("https://github.com/search?q=${web_escape(words)}") }
-}
-
 priv fn ask_rows(news: str, question: str) -> Vec<cartridge.Row> {
     let out = Vec.new<cartridge.Row>()
     add_ask_rows(news, question, false, mut out)
-    out.push(google_row(question))
+    out.push(cartridge.google_row(question))
     add_ask_rows(news, question, true, mut out)
     out
 }
@@ -58,9 +30,9 @@ pub fn answer(question: cartridge.Question) -> cartridge.Answer {
     if !asked.is_empty() {
         answer.first = ask_rows(question.news, asked)
     } else if !web.is_empty() {
-        answer.first.push(google_row(web))
+        answer.first.push(cartridge.google_row(web))
     } else if !code.is_empty() {
-        answer.first.push(github_row(code))
+        answer.first.push(cartridge.github_row(code))
     } else if text.ends_with("?") && text.contains(" ") {
         answer.last = ask_rows(question.news, text)
     }

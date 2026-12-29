@@ -131,8 +131,8 @@ void bc_ui_set_note(const uint8_t *note_ptr, size_t note_len, uint32_t first, ui
     if (g_api != NULL) g_api->set_note(note_ptr, note_len, first, total);
 }
 
-void bc_ui_set_title(const uint8_t *title_ptr, size_t title_len) {
-    if (g_api != NULL) g_api->set_title(title_ptr, title_len);
+void bc_ui_set_header(const uint8_t *title_ptr, size_t title_len, const uint8_t *context_ptr, size_t context_len) {
+    if (g_api != NULL) g_api->set_header(title_ptr, title_len, context_ptr, context_len);
 }
 
 void bc_ui_show_notice(const uint8_t *msg_ptr, size_t msg_len, uint32_t capture) {

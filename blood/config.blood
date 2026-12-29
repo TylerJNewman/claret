@@ -34,7 +34,7 @@ pub fn default_config() -> Config {
         accent_rgb: 0u32,
         has_bg: false,
         bg_rgb: 0u32,
-        placeholder: "Claret",
+        placeholder: "Search apps and files",
         panel_width: 640u32,
         resume_secs: 10u32,
         default_folders: true,

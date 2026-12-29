@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 enum {
-    BC_UI_ABI_VERSION = 12,
+    BC_UI_ABI_VERSION = 14,
 };
 
 enum {
@@ -31,6 +31,9 @@ enum {
     BC_EV_SCROLL = 19,
     BC_EV_FAILED = 20,
     BC_EV_CARTRIDGE = 21,
+    BC_EV_TOGGLE_FILES = 22,
+    BC_EV_TOGGLE_WEB = 23,
+    BC_EV_OPEN_WITH = 24,
 };
 
 enum {
@@ -52,6 +55,7 @@ enum {
     BC_CAP_DRAGGABLE = 1u << 13,
     BC_CAP_OTHER_STAYS = 1u << 14,
     BC_CAP_ALERT = 1u << 15,
+    BC_CAP_ACTIONS = 1u << 20,
 };
 
 enum {
@@ -62,6 +66,7 @@ enum {
     BC_MODE_BROWSING = 1u << 4,
     BC_MODE_OPENING = 1u << 5,
     BC_MODE_CAREFUL = 1u << 6,
+    BC_MODE_FINDER = 1u << 7,
 };
 
 typedef struct {
@@ -112,7 +117,7 @@ typedef struct {
         int64_t mtime
     );
     void (*render_results)(uint32_t mode_flags);
-    void (*set_title)(const uint8_t *title_ptr, size_t title_len);
+    void (*set_header)(const uint8_t *title_ptr, size_t title_len, const uint8_t *context_ptr, size_t context_len);
     void (*set_note)(const uint8_t *note_ptr, size_t note_len, uint32_t first, uint32_t total);
     void (*show_notice)(const uint8_t *msg_ptr, size_t msg_len, uint32_t capture);
     int32_t (*try_hotkey)(const uint8_t *spec_ptr, size_t spec_len);
@@ -212,7 +217,7 @@ void bc_ui_push_result(
     int64_t mtime
 );
 void bc_ui_render_results(uint32_t mode_flags);
-void bc_ui_set_title(const uint8_t *title_ptr, size_t title_len);
+void bc_ui_set_header(const uint8_t *title_ptr, size_t title_len, const uint8_t *context_ptr, size_t context_len);
 void bc_ui_set_note(const uint8_t *note_ptr, size_t note_len, uint32_t first, uint32_t total);
 void bc_ui_show_notice(const uint8_t *msg_ptr, size_t msg_len, uint32_t capture);
 int32_t bc_ui_try_hotkey(const uint8_t *spec_ptr, size_t spec_len);
