@@ -19,11 +19,15 @@ static uint64_t g_clips_number = 0;
 static uint64_t g_clips_run = 0;
 
 static BOOL clips_allowed(void) {
-    if (@available(macOS 15.4, *)) {
-        NSPasteboardAccessBehavior may = NSPasteboard.generalPasteboard.accessBehavior;
-        return may != NSPasteboardAccessBehaviorAsk && may != NSPasteboardAccessBehaviorAlwaysDeny;
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+    if (![board respondsToSelector:@selector(accessBehavior)]) {
+        return YES;
     }
-    return YES;
+    NSPasteboardAccessBehavior may = board.accessBehavior;
+    return may != NSPasteboardAccessBehaviorAsk && may != NSPasteboardAccessBehaviorAlwaysDeny;
+#pragma clang diagnostic pop
 }
 
 static void clips_tell(void) {

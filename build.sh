@@ -26,7 +26,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   shopt -s nullglob
   CARTRIDGES=("$ROOT_DIR"/blood/cartridges/*/*.m)
   shopt -u nullglob
-  clang -shared -Oz -std=c23 -fobjc-arc -Wall -Wextra \
+  clang -shared -Oz -std=c23 -fobjc-arc -Wall -Wextra -mmacosx-version-min=15.0 \
     -I"$ROOT_DIR/blood" \
     -framework AppKit -framework ApplicationServices -framework Carbon -framework Foundation -framework Quartz -framework QuartzCore -framework Security \
     -install_name "@executable_path/libclaret_ui.dylib" \
