@@ -1,6 +1,6 @@
 cask "claret" do
-  version "0.16.0"
-  sha256 "4e132f338838d74d4def625ea3ca07128402be6936f19d77e10ff187067ce26f"
+  version "0.16.1"
+  sha256 "fe5444b16eec21215e08af5f2e000e1bd1ffe002d18f6c5587237cd2cedb10b9"
 
   url "https://github.com/TylerJNewman/claret/releases/download/v#{version}/Claret-v#{version}-macos-arm64.zip"
   name "Claret"
