@@ -4,7 +4,7 @@ Find an open tab, a bookmark or a page you have been to, in Chrome, Thorium and 
 
 ## Add it
 
-You need Claret 0.15 or later, and Apple's command line tools (`xcode-select --install`). From this repository:
+You need a Claret newer than 0.14.0, and Apple's command line tools (`xcode-select --install`). From this repository:
 
 ```bash
 bash drop-ins/browser/build.sh ~/.config/claret/cartridges/browser
