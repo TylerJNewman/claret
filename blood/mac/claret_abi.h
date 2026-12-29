@@ -163,7 +163,7 @@ typedef struct {
     uint64_t (*cartridge_copy)(const uint8_t *id_ptr, size_t id_len, uint8_t *buf_ptr, size_t buf_cap);
     uint64_t (*page_copy)(uint8_t *buf_ptr, size_t buf_cap);
     void (*page_stop)(void);
-    void (*show_page)(const uint8_t *text_ptr, size_t text_len, const uint8_t *keys_ptr, size_t keys_len);
+    void (*show_page)(const uint8_t *text_ptr, size_t text_len, const uint8_t *other_ptr, size_t other_len, uint32_t early);
     void (*shutdown)(void);
 } bc_ui_api_t;
 
@@ -263,7 +263,7 @@ int32_t bc_ui_cartridge_start(const uint8_t *id_ptr, size_t id_len, const uint8_
 uint64_t bc_ui_cartridge_copy(const uint8_t *id_ptr, size_t id_len, uint8_t *buf_ptr, size_t buf_cap);
 uint64_t bc_ui_page_copy(uint8_t *buf_ptr, size_t buf_cap);
 void bc_ui_page_stop(void);
-void bc_ui_show_page(const uint8_t *text_ptr, size_t text_len, const uint8_t *keys_ptr, size_t keys_len);
+void bc_ui_show_page(const uint8_t *text_ptr, size_t text_len, const uint8_t *other_ptr, size_t other_len, uint32_t early);
 void bc_ui_shutdown(void);
 
 #endif

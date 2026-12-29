@@ -75,7 +75,7 @@ extern service MacUI {
     fn cartridge_copy(id: [u8], mut buf: [u8]) -> u64 = "bc_ui_cartridge_copy";
     fn page_copy(mut buf: [u8]) -> u64 = "bc_ui_page_copy";
     fn page_stop() = "bc_ui_page_stop";
-    fn show_page(text: [u8], keys: [u8]) = "bc_ui_show_page";
+    fn show_page(text: [u8], other: [u8], early: u32) = "bc_ui_show_page";
     fn shutdown() = "bc_ui_shutdown";
 }
 
@@ -396,7 +396,7 @@ priv fn render_looks(current: str, scroll: u64, mut rows: Vec<UiRow>) needs { Ma
     let first = scroll_start(scroll, total)
     keep_rows_from(first, mut rows)
     MacUI.set_title("Choose a look")
-    MacUI.set_note("${first + 1u64}–${first + rows.len()} of ${total}", first.to_u32(), total.to_u32())
+    show_place(first, rows.len(), total)
     MacUI.clear_results()
     let i: u64 = 0u64
     while i < rows.len() {
@@ -407,13 +407,17 @@ priv fn render_looks(current: str, scroll: u64, mut rows: Vec<UiRow>) needs { Ma
     MacUI.render_results(mode_flag_actions())
 }
 
+priv fn show_place(first: u64, shown: u64, total: u64) needs { MacUI } {
+    MacUI.set_note(if total > shown { "${first + 1u64}–${first + shown} of ${total}" } else { "" }, first.to_u32(), total.to_u32())
+}
+
 priv fn render_deck(deck: Deck, scroll: u64, mut rows: Vec<UiRow>) needs { MacUI } {
     let title = deck_rows(deck, mut rows)
     let total = rows.len()
     let first = scroll_start(scroll, total)
     keep_rows_from(first, mut rows)
     MacUI.set_title(title)
-    MacUI.set_note(if total > rows.len() { "${first + 1u64}–${first + rows.len()} of ${total}" } else { "" }, first.to_u32(), total.to_u32())
+    show_place(first, rows.len(), total)
     push_ui_rows(rows, Vec.new<str>(), false, mode_flag_actions())
 }
 
@@ -527,6 +531,14 @@ priv fn commit_usage_after_action(
             act_ts,
         )
     }
+}
+
+priv fn watch_saved(config_dir: str, config_path: str) -> u64 needs { MacUI } {
+    let stamp = MacUI.config_stamp(config_path)
+    if !config_dir.is_empty() {
+        MacUI.watch_config(config_dir)
+    }
+    stamp
 }
 
 priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, MacUI } {
@@ -675,14 +687,11 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                         let saved = save_config_line(config_path, "hotkey", spec)
                         if saved {
                             state.cfg = load_config(config_path)
-                            state.last_cfg_stamp = MacUI.config_stamp(config_path)
-                            if !config_dir.is_empty() {
-                                MacUI.watch_config(config_dir)
-                            }
+                            state.last_cfg_stamp = watch_saved(config_dir, config_path)
                         }
                         state.mode = PanelMode.Visible { query: "" }
                         MacUI.set_title("")
-                        MacUI.show_notice(if saved { "Done. ${label} now opens Claret." } else { "${label} works until you quit. Claret could not save it." }, 0u32)
+                        MacUI.show_notice("${if saved { "Done. " } else { "" }}${label}${if saved { " now opens Claret." } else { " works until you quit. Claret could not save it." }}", 0u32)
                     }
                 }
                 LauncherEffect.RenderLooks => {
@@ -691,10 +700,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 LauncherEffect.SaveLook { look } => {
                     if save_config_line(config_path, "look", look) {
                         state.cfg = load_config(config_path)
-                        state.last_cfg_stamp = MacUI.config_stamp(config_path)
-                        if !config_dir.is_empty() {
-                            MacUI.watch_config(config_dir)
-                        }
+                        state.last_cfg_stamp = watch_saved(config_dir, config_path)
                     } else {
                         state.cfg.look = look.clone()
                     }
@@ -713,10 +719,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     }
                     let on = toggled_cartridges(state.cfg.cartridges, id)
                     if save_config_line(config_path, "cartridges", cartridge_list_value(on)) {
-                        state.last_cfg_stamp = MacUI.config_stamp(config_path)
-                        if !config_dir.is_empty() {
-                            MacUI.watch_config(config_dir)
-                        }
+                        state.last_cfg_stamp = watch_saved(config_dir, config_path)
                     }
                     set_deck_on(mut deck, on)
                     let _ = MacUI.cartridge_start(id, if vec_contains_str(on, id) { "on" } else { "off" })
@@ -738,8 +741,8 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 LauncherEffect.StopPage => {
                     MacUI.page_stop()
                 }
-                LauncherEffect.ShowPage { text } => {
-                    MacUI.show_page(if text.is_empty() { "Working…" } else { text }, if text.is_empty() { "Esc to go back" } else { "↑↓ to scroll  ·  Return to copy  ·  Esc to go back" })
+                LauncherEffect.ShowPage { text, other, early } => {
+                    MacUI.show_page(text, other, if early { 1u32 } else { 0u32 })
                 }
                 LauncherEffect.RenderPick { id, file, query } => {
                     let asks = state.mode is PanelMode.PickingFor { asks: true, .. }

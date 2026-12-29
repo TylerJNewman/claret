@@ -30,6 +30,7 @@ void bc_cartridge_event(void);
 void bc_cartridge_put(NSString *id, NSString *news, BOOL answer);
 int32_t bc_dropin_start(NSString *id, NSString *request);
 void bc_dropin_page_stop(void);
+NSString *bc_text(const uint8_t *ptr, size_t len);
 void bc_dropins_shutdown(void);
 void bc_wake_if_deferred_ready(void);
 void bc_hide_app_if_panel_hidden(void);

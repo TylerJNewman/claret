@@ -77,7 +77,7 @@ static void terminal_look(void) {
 
 static void terminal_page(NSString *command, uint64_t stops) {
     terminal_show_t show = ^(NSString *text, BOOL last) {
-        terminal_say(last ? @{ @"request": command, @"page": text } : @{ @"request": command, @"page": text, @"busy": @YES });
+        terminal_say(@{ @"request": command, @"page": text, @"busy": @(!last), @"fixed": @YES });
     };
     terminal_run(command, stops, show);
 }

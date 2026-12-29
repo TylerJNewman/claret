@@ -422,3 +422,103 @@ test "a text that can't be shown in full is refused, never cut" {
         assert st.mode is PanelMode.PickingFor { file, asks: true, .. } && file == text
     }
 }
+
+priv fn page_with_other(asked: bool, move other: cartridge.Does) -> LauncherState {
+    let none = Vec.new<UiRow>()
+    let st = demo_state()
+    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "typed" }, none)
+    if asked { let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, [test_row("a", .Confirm("rm x:y"))]) }
+    let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, [row_with_other(.Page("rm x:y"), other)])
+    st
+}
+
+priv fn command_return(row_index: u64) -> LauncherEvent {
+    LauncherEvent.RowSecondary { op: SecondaryOp.Reveal, row_index: row_index, now_ts: 1004u64 }
+}
+
+test "Command Return on a page stops it, then does the row's other thing once" {
+    let none = Vec.new<UiRow>()
+    for busy in [true, false] {
+        for early in [true, false] {
+            let st = page_with_other(false, .Run("there x"))
+            if !early { let _ = step_launcher(mut st, LauncherEvent.CartridgeNews { page: "half" }, none) }
+            let did = step_launcher(mut st, command_return(if busy { page_row() - 1u64 } else { page_row() }), none)
+            assert did[0] is LauncherEffect.StopPage && did[1] is LauncherEffect.HidePanel
+            assert did[2] is LauncherEffect.ExecuteAction { action: ItemAction.RunCartridge { id: "demo", request: "there x" }, .. }
+            let stops = 0u64
+            for e in did { if e is LauncherEffect.StopPage { stops += 1u64 } }
+            assert stops == 1u64 && st.mode is PanelMode.Hidden { .. }
+            assert step_launcher(mut st, command_return(page_row()), none).is_empty()
+        }
+    }
+}
+
+test "Command Return on a page that was asked about only asks the same thing again" {
+    let none = Vec.new<UiRow>()
+    let st = page_with_other(true, .Run("there rm x"))
+    assert step_launcher(mut st, command_return(page_row()), none).is_empty()
+    let _ = step_launcher(mut st, LauncherEvent.CartridgeNews { page: "half" }, none)
+    assert step_launcher(mut st, command_return(page_row() - 1u64), none).is_empty()
+    assert st.mode is PanelMode.Page { .. }
+    let did = step_launcher(mut st, command_return(page_row()), none)
+    assert !does_anything(did) && did[0] is LauncherEffect.StopPage
+    assert did[2] is LauncherEffect.RenderPick { id: "demo", file: "rm x:y", query: "" }
+    assert st.mode is PanelMode.PickingFor { query: "", id: "demo", file: "rm x:y", asks: true, .. }
+    assert step_launcher(mut st, command_return(page_row()), none).is_empty()
+    let ran = step_launcher(mut st, command_return(0u64), [row_with_other(.Page("rm x:y"), .Run("there rm x"))])
+    assert ran[1] is LauncherEffect.ExecuteAction { action: ItemAction.RunCartridge { request: "there rm x", .. }, .. }
+}
+
+test "a page opened with Command Return, without another action, or with a late key press does nothing more" {
+    let none = Vec.new<UiRow>()
+    for way in 0u64..3u64 {
+        let st = demo_state()
+        let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+        let rows: Vec<UiRow> = [if way == 0u64 { row_with_other(.Run("x"), .Page("y")) } else if way == 1u64 { test_row("a", .Page("y")) } else { row_with_other(.Page("y"), .Run("x")) }]
+        let _ = step_launcher(mut st, if way == 0u64 { command_return(0u64) } else { LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 } }, rows)
+        let filled = step_launcher(mut st, LauncherEvent.CartridgeNews { page: "text" }, none)
+        assert filled[1] is LauncherEffect.ShowPage { other, .. } && other.is_empty() == (way != 2u64)
+        for at in [0u64, 1u64, page_row() - 1u64, page_row()] {
+            if way != 2u64 || at < 2u64 { assert step_launcher(mut st, command_return(at), rows).is_empty() }
+        }
+        assert st.mode is PanelMode.Page { .. }
+    }
+}
+
+test "Command Return on a page does nothing once its cartridge is off" {
+    let none = Vec.new<UiRow>()
+    for asked in [true, false] {
+        let st = page_with_other(asked, .Run("x"))
+        let _ = step_launcher(mut st, LauncherEvent.CartridgeNews { page: "text" }, none)
+        st.cfg.cartridges.clear()
+        let did = step_launcher(mut st, command_return(page_row()), none)
+        assert !does_anything(did) && did[0] is LauncherEffect.StopPage
+        assert st.mode is PanelMode.Visible { query: "" }
+    }
+}
+
+priv fn page_hint(detail: str, keys: str, move other: str, asked: bool) -> str {
+    let none = Vec.new<UiRow>()
+    let st = demo_state()
+    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, none)
+    if asked { let _ = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, [test_row("a", .Confirm("rm x"))]) }
+    let said = ""
+    let opened = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1003u64 }, [cartridge_row("a", detail, "", keys, "page:demo:x", other)])
+    for e in opened { if e is LauncherEffect.ShowPage { text: "", other: hint, early } { assert early != asked; said = hint.clone() } }
+    let filled = step_launcher(mut st, LauncherEvent.CartridgeNews { page: "text" }, none)
+    assert filled[1] is LauncherEffect.ShowPage { text: "text", other: hint, early } && hint == said && early != asked
+    said
+}
+
+test "the line under a page says what Command Return does, and only when it does something" {
+    let keys = "Return to see it  ·  ⌘Return to run  ·  Esc to go back"
+    assert page_hint("Home  ·  ⌘Return for Rex", keys, "", false).is_empty()
+    assert page_hint("Home  ·  ⌘Return for Rex", keys, "", true).is_empty()
+    assert page_hint("Home  ·  ⌘Return for Rex", keys, "run:demo:x", false) == "⌘Return for Rex"
+    assert page_hint("⌘Return for Rex  ·  Home", keys, "run:demo:x", false) == "⌘Return for Rex"
+    assert page_hint("Home", keys, "run:demo:x", false) == "⌘Return to run"
+    assert page_hint("⌘Return for a name that is far too long to fit here", keys, "run:demo:x", false) == "⌘Return for the other action"
+    assert page_hint("", "", "run:demo:x", false) == "⌘Return for the other action"
+    assert page_hint("Home  ·  ⌘Return for Rex", keys, "run:demo:x", true) == "⌘Return to choose again"
+}

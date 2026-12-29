@@ -1519,22 +1519,24 @@ priv fn order_event(which: u64) -> LauncherEvent {
     else if which == 7u64 { LauncherEvent.CartridgeNews { page: "late answer" } }
     else if which == 8u64 { LauncherEvent.FilesReady }
     else if which == 9u64 { LauncherEvent.ShowActions { row_index: 1u64 } }
-    else { LauncherEvent.RowSecondary { op: SecondaryOp.Reveal, row_index: 1u64, now_ts: 1001u64 } }
+    else if which == 10u64 { LauncherEvent.RowSecondary { op: SecondaryOp.Reveal, row_index: 1u64, now_ts: 1001u64 } }
+    else { LauncherEvent.RowSecondary { op: SecondaryOp.Reveal, row_index: page_row() - 1u64, now_ts: 1001u64 } }
 }
 
 test "every order of late results and key presses keeps a closed panel closed and one page running" {
     let rows = Vec.new<UiRow>()
-    rows.push(UiRow { kind: 4u8, name: "Ask", target: "page:ask:codex why", id: "", score: 1, entry_idx: 0u64, mtime: 0u64 })
+    rows.push(UiRow { kind: 4u8, name: "Ask", target: "page:ask:codex why", id: "", score: 1, entry_idx: 0u64, mtime: 0u64, other: "page:ask:claude why" })
     rows.push(UiRow { kind: 0u8, name: "Mail", target: "/Applications/Mail.app", id: "app:/Applications/Mail.app", score: 1, entry_idx: 0u64, mtime: 0u64 })
     let code: u64 = 0u64
-    while code < 161051u64 {
+    while code < 248832u64 {
         let st = make_launcher_state("", default_config(), 0u64, 100u64, 1000u64)
+        st.cfg.cartridges.push("ask")
         let pages: u64 = 0u64
         let rest = code
         let at: u64 = 0u64
         while at < 5u64 {
-            let which = rest % 11u64
-            rest = rest / 11u64
+            let which = rest % 12u64
+            rest = rest / 12u64
             at += 1u64
             let closed = st.mode is PanelMode.Hidden { .. }
             let effects = step_launcher(mut st, order_event(which), rows)

@@ -262,8 +262,9 @@ static void bc_drop_say(NSString *name, NSString *title, NSArray<NSDictionary *>
         }
         for (NSDictionary *each in g_drop_page != nil || g_drop_ran != nil ? said : nil) {
             NSString *key = bc_drop_key(name, each[@"request"]);
-            NSNumber *busy = each[@"busy"];
-            if ([each[@"page"] isKindOfClass:NSString.class] && [g_drop_page isEqualToString:key] && (busy == nil || [busy isKindOfClass:NSNumber.class])) {
+            NSNumber *busy = each[@"busy"], *fixed = each[@"fixed"];
+            if ([each[@"page"] isKindOfClass:NSString.class] && [g_drop_page isEqualToString:key] && (busy == nil || [busy isKindOfClass:NSNumber.class]) && (fixed == nil || [fixed isKindOfClass:NSNumber.class])) {
+                g_page_fixed = fixed.boolValue;
                 g_page_busy = busy.boolValue;
                 bc_page_put(bc_clean(each[@"page"], BC_DROP_TEXT * 5, YES));
                 break;

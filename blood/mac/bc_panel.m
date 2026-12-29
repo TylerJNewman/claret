@@ -1798,6 +1798,10 @@ static void bc_capture_key(NSEvent *event) {
             bc_trigger_path_action(BC_EV_REVEAL, (uint32_t)g_selected);
             return YES;
         }
+        if (g_page_keys != nil) {
+            bc_emit_event(BC_EV_REVEAL, UINT32_MAX - (uint32_t)g_page_busy);
+            return YES;
+        }
     }
     if (mods == (NSEventModifierFlagCommand | NSEventModifierFlagShift) && chars.length == 1) {
         unichar ch = [chars characterAtIndex:0];
@@ -2976,7 +2980,7 @@ void bc_ui_show_notice(const uint8_t *msg_ptr, size_t msg_len, uint32_t capture)
     }
 }
 
-void bc_ui_show_page(const uint8_t *text_ptr, size_t text_len, const uint8_t *keys_ptr, size_t keys_len) {
+void bc_ui_show_page(const uint8_t *text_ptr, size_t text_len, const uint8_t *other_ptr, size_t other_len, uint32_t early) {
     @autoreleasepool {
         if (g_page_keys == nil) {
             bc_ui_clear_results();
@@ -2997,13 +3001,21 @@ void bc_ui_show_page(const uint8_t *text_ptr, size_t text_len, const uint8_t *ke
             g_page.documentView = made;
             [g_vev addSubview:g_page];
         }
-        g_page_keys = g_page_busy ? @"↑↓ to scroll  ·  Esc or click away to stop" : [[NSString alloc] initWithBytes:keys_ptr length:keys_len encoding:NSUTF8StringEncoding] ?: @"";
-        NSString *text = [[NSString alloc] initWithBytes:text_ptr length:text_len encoding:NSUTF8StringEncoding] ?: @"";
+        BOOL busy = g_page_busy, ended = !busy && text_len > 0;
+        NSString *other = other_len > 0 && (early != 0u || ended) ? [bc_text(other_ptr, other_len) stringByAppendingString:@"  ·  "] : @"";
+        g_page_keys = [other stringByAppendingString:busy ? @"↑↓ to scroll  ·  Esc or click away to stop" : ended ? @"↑↓ to scroll  ·  Return to copy  ·  Esc to go back" : @"Esc to go back"];
+        NSString *text = text_len > 0 ? bc_text(text_ptr, text_len) : @"Working…";
         NSMutableParagraphStyle *roomy = [[NSMutableParagraphStyle alloc] init];
         roomy.lineSpacing = 3.0;
+        NSFont *font = [NSFont systemFontOfSize:14.0];
+        if (g_page_fixed) {
+            font = [NSFont monospacedSystemFontOfSize:11.5 weight:NSFontWeightRegular];
+            roomy.tabStops = @[];
+            roomy.defaultTabInterval = 8.0 * font.maximumAdvancement.width;
+        }
         NSTextView *tv = (NSTextView *)g_page.documentView;
         [tv.textStorage setAttributedString:[[NSAttributedString alloc] initWithString:text attributes:@{
-            NSFontAttributeName: [NSFont systemFontOfSize:14.0],
+            NSFontAttributeName: font,
             NSForegroundColorAttributeName: bc_rgba(g_theme.txt_pri_r, g_theme.txt_pri_g, g_theme.txt_pri_b, g_theme.txt_pri_a),
             NSParagraphStyleAttributeName: roomy,
         }]];

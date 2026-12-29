@@ -26,9 +26,10 @@ def later(secs, answer):
 
 
 def rows_for(query, text, when):
-    ways = [{"name": f"Do {text}", "run": f"{when} {text}", "other": {"run": f"other {when} {text}"}}, {"name": "See it", "page": f"see {text}"}]
+    ways = [{"name": f"Do {text}", "run": f"{when} {text}", "other": {"run": f"other {when} {text}"}}, {"name": "See it", "page": f"see {text}", "other": {"run": f"window {when} {text}"}}]
     rows = [{"name": f"Ask {text}", "ask": {"text": "🩸" * 600 if text == "most" else text, "rows": ways}},
             {"name": f"Both {text}", "run": f"first {text}", "other": {"run": f"second {text}"}},
+            {"name": f"Watch {text}", "detail": "⌘Return for Zap", "page": f"see {text}", "other": {"run": f"away {text}"}},
             {"name": "Too long", "ask": {"text": "x" * 601, "rows": ways}},
             {"name": "Broken", "run": f"broken {text}", "ask": {"text": "a\nb", "rows": ways}}]
     return {"query": query, "rows": rows}
@@ -42,7 +43,7 @@ def page_for(request):
             if os.path.exists(HOME + "/finish"):
                 break
             time.sleep(0.1)
-        say({"request": request, "page": "whole"})
+        say({"request": request, "page": "whole", "fixed": True})
     elif word == "die":
         say({"request": request, "page": "half", "busy": True})
         time.sleep(0.8)

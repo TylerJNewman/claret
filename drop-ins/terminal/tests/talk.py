@@ -129,6 +129,7 @@ def jobs(folder, home, tmp, res):
     while pages[-1].get("busy"):
         pages.append(t.until(lambda a: "request" in a))
     res["page: says it is running at once, then shows what comes"] = pages[0]["page"] == "Running…" and any(p["page"].strip() == "one" for p in pages) and pages[-1]["page"] == "one\ntwo\n"
+    res["page: every answer asks for the fixed-width font"] = all(p["fixed"] is True for p in pages)
     res["page: a failure is told"] = t.page("echo no; exit 3")["page"] == "no\n\nFailed with exit status 3."
     res["page: a command gets no input"] = t.page("cat; echo end")["page"] == "end\n"
     fds = t.page(OPEN_FILES)["page"]

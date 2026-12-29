@@ -45,7 +45,7 @@ Answer `typed` with rows, and with the same `query`, so that Claret can drop an 
 {"query": "count a b", "rows": [{"name": "2 words", "detail": "a b", "icon": "textformat.123", "copy": "2 words"}]}
 ```
 
-Answer `page` with `{"request": "…", "page": "the text"}`, with the same `request`. Send it again to replace the text. Add `"busy": true` while more is coming: `Return` then waits, and `Esc` still closes the page. The next answer without it ends that, and so does your program stopping.
+Answer `page` with `{"request": "…", "page": "the text"}`, with the same `request`. Send it again to replace the text. Add `"busy": true` while more is coming: `Return` then waits, and `Esc` still closes the page. The next answer without it ends that, and so does your program stopping. Add `"fixed": true` to each answer that needs a fixed-width font, so that columns line up. Claret 0.15 and earlier ignore it.
 
 If a `run` request goes wrong, send `{"request": "…", "failed": "what went wrong"}`. Claret shows it once, after your name from `card`. In the first 5 seconds Claret opens to show it. Later, or while Claret is open, it is a small message that disappears by itself and leaves what the person is typing alone. It is dropped if they have started something else since.
 
@@ -68,6 +68,8 @@ Add `other`, with one of the first six, to say what `Cmd+Return` does:
 ```
 
 Claret writes the line that says what the keys do, so it is always true.
+
+When `Return` opens a page, `Cmd+Return` on that page does the row's `other` too. It works while the page is busy: Claret sends you `stop` first, then the new request. If the page came from an `ask`, `Cmd+Return` waits until the page is no longer busy, and then shows the same question again, so nothing is done twice without asking. The line under the page says all this. To name an app there, put `⌘Return for` and its name in the row's `detail`, in at most 40 bytes, with `  ·  ` between it and anything else.
 
 **Ask before anything that can lose work.** `ask` has the `text` to confirm and 1 to 4 `rows`, which are the ways to say yes:
 
@@ -175,7 +177,7 @@ pub fn answer(question: cartridge.Question) -> cartridge.Answer
 
 `Run`, `Page`, `Pick` and `Confirm` always go to your own cartridge.
 
-A row can also have an `other`, such as `other: .Some(.Run("there"))`. It is what `Cmd+Return` does. Say so in `keys`.
+A row can also have an `other`, such as `other: .Some(.Run("there"))`. It is what `Cmd+Return` does. Say so in `keys`. If the row opens a page, `Cmd+Return` on that page does it too, or asks again if the page came from a `Confirm`.
 
 While `confirming`, Claret itself shows the whole text of the `Confirm` above your rows, so put everything that will happen in it. A text with more than 600 characters, a line break or a hidden control character is refused, never cut: Claret says so and runs nothing. Above 300 bytes, only your first 4 rows are shown. Only `Return` and `Cmd+Return` answer, not a click, and not in the first 0.4 seconds. Typing closes the question, and so does `Esc`. News that arrives does not change it. Once it is answered, what was typed is not brought back when Claret opens again, so nothing runs twice by accident.
 
@@ -230,6 +232,7 @@ The turn number drops an answer that arrives after `off` or after a newer reques
 | `bc_cartridge_answer(name, text)` | The same, and moves the selection back to the top row. If that row changes, `Return` waits 0.4 seconds, so nobody picks a row they have not seen. Use it when the person is waiting for the result |
 | `bc_page_put(text)` | Shows the text on the page a `Page` row opened. `stop` is called when the page closes |
 | `g_page_busy = YES` | Says more text is coming, so `Return` waits. Set it to `NO` before the last `bc_page_put` |
+| `g_page_fixed = YES` | Shows the page in a fixed-width font. Set it before `bc_page_put`. It is `NO` again when the page closes |
 | `bc_begin()` then `bc_fail(turn, message)` | Says what went wrong, unless the person has moved on to something else |
 | `bc_turn()` | The current turn, without starting one |
 | `bc_quitting()` | `YES` when Claret is quitting, for long loops |

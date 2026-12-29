@@ -60,7 +60,7 @@ def jobs(c, home, shots):
 
     s = rows("this")
     shot("rows")
-    res["rows: a question that is too long or broken is left out"] = names(s)[:2] == ["Ask this", "Both this"] and not {"Too long", "Broken"} & set(names(s))
+    res["rows: a question that is too long or broken is left out"] = names(s)[:3] == ["Ask this", "Both this", "Watch this"] and not {"Too long", "Broken"} & set(names(s))
     s = question("this")
     shot("question")
     res["ask: one Return only asks, with the whole text"] = asking(s) and s["whole"] == "this" and s["whole_fits"] and names(s) == ["Do this", "See it"] and did() == []
@@ -154,6 +154,51 @@ def jobs(c, home, shots):
     res["busy: a program that stops ends it"] = shown and not s["visible"]
     c.fresh()
     time.sleep(1.5)
+
+    def watch(text):
+        rows(text)
+        c.key("down")
+        c.key("down")
+        c.key("return")
+        return settled(lambda s: any(t in s["text"] for t in ("half", f"seen {text}")))
+
+    s = watch("this")
+    shot("page")
+    res["pop out: the line under the page says what Command Return does"] = "⌘Return for Zap  ·  ↑↓ to scroll  ·  Return to copy  ·  Esc to go back" in s["text"]
+    s = c.key("return", CMD)
+    time.sleep(0.5)
+    res["pop out: Command Return on a page does the row's second action"] = did() == ["away this"] and not s["visible"]
+    s = watch("work")
+    shot("page-busy")
+    said = "⌘Return for Zap  ·  ↑↓ to scroll  ·  Esc or click away to stop" in s["text"]
+    s = c.key("return", CMD)
+    time.sleep(0.5)
+    res["pop out: also while the work runs"] = said and did() == ["away work"] and not s["visible"]
+    s = open_page("work")
+    said = not any("⌘Return" in t for t in s["text"])
+    s = c.key("return", CMD)
+    time.sleep(0.5)
+    res["pop out: but not while work that was asked about runs"] = said and did() == [] and s["visible"] and "half" in s["text"]
+    font = s["page_font"]
+    (home / "finish").touch()
+    s = settled(lambda s: "whole" in s["text"])
+    (home / "finish").unlink()
+    shot("page-asked")
+    res["page: only a page that says so has the fixed-width font"] = "Mono" not in font and "Mono" in s["page_font"]
+    said = "⌘Return to choose again  ·  ↑↓ to scroll  ·  Return to copy  ·  Esc to go back" in s["text"]
+    c.key_now("return", CMD)
+    s = c.key("return", CMD)
+    res["pop out: after a question, Command Return asks the same thing again, and two at once do no more"] = said and asking(s) and s["whole"] == "work" and names(s) == ["Do work", "See it"] and did() == []
+    c.do("repeat", on=True)
+    time.sleep(0.6)
+    c.key("return", CMD)
+    c.do("repeat", on=False)
+    time.sleep(0.3)
+    res["pop out: and neither does a held key"] = asking(c.do()) and did() == []
+    c.key("down")
+    c.key("return", CMD)
+    time.sleep(0.5)
+    res["pop out: the second answer does it"] = did() == ["window early work"]
 
     question("stuck")
     time.sleep(0.5)
