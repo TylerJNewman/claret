@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 enum {
-    BC_UI_ABI_VERSION = 11,
+    BC_UI_ABI_VERSION = 12,
 };
 
 enum {
