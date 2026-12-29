@@ -88,6 +88,16 @@ jobs:
             exit 1
           fi
 
+      - name: Check that both files are built for macOS 15 and later
+        run: |
+          set -euo pipefail
+          for file in blood/claret blood/libclaret_ui.dylib; do
+            built_for="$(vtool -show-build "$file" | awk '$1 == "minos" { print $2 }')"
+            echo "$file: macOS $built_for"
+            [[ "$built_for" == "15.0" ]]
+          done
+          grep -A1 LSMinimumSystemVersion install-app.sh | grep -q '<string>15.0</string>'
+
       - name: Check custom commands
         run: bash eval/command_check.sh
 
