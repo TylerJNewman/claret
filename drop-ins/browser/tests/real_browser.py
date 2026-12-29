@@ -5,7 +5,7 @@ from pathlib import Path
 if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
     sys.exit("This edits macOS's permission list and a browser's bookmarks, so it only runs on GitHub's throwaway Macs.")
 
-faulthandler.dump_traceback_later(840 if os.environ.get('PROBE') else 240, exit=True)
+faulthandler.dump_traceback_later(240, exit=True)
 sys.stdout.reconfigure(line_buffering=True)
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -114,26 +114,16 @@ def main():
     refused = [r["name"] for r in settled(b, "tabs ", bool)]
     print("refused:", refused)
     res["it says when tabs are off"] = refused == [f"{NAME}’s Open Tabs Are Off"]
-    if os.environ.get("PROBE"):
-        mine = ((str(folder / "real"), 1), ("claret-browser", 0))
-        for turn in range(8):
-            for value in (2, 0):
-                for client, kind in mine:
-                    let(client, kind, value)
-                for wait in (0, 3, 8, 12):
-                    time.sleep(wait)
-                    b.send({"event": "open"})
-                    old = len([r for r in b.rows("tabs lantern") or [] if "run" in r])
-                    c = Browser(folder, Path.home(), WORK)
-                    new = len([r for r in c.rows("tabs lantern") or [] if "run" in r])
-                    c.kill()
-                    pids = subprocess.run(["pgrep", "-x", "tccd"], capture_output=True, text=True).stdout.split()
-                    print("PROBE", turn, "allow" if value else "refuse", "after", wait, "| same process:", old, "| fresh process:", new, "| osascript:", script("get title of active tab of front window"), "| tccd", pids)
-                    if (old == 4) == bool(value) and old == new:
-                        break
-        sys.exit(1)
-    for client, kind in ((str(folder / "real"), 1), ("claret-browser", 0)):
-        let(client, kind, 2)
+    off = [f"{NAME}’s Open Tabs Are Off"]
+    for turn in range(3):
+        for client, kind in ((str(folder / "real"), 1), ("claret-browser", 0)):
+            let(client, kind, 2)
+        fresh = Browser(folder, Path.home(), WORK)
+        seen = fresh.names("tabs lantern")
+        fresh.kill()
+        if seen != off:
+            break
+        print("macOS still refuses a newly started copy, so allowing it again:", script("get title of active tab of front window"))
     b.send({"event": "open"})
     began = time.time()
     rows = settled(b, "tabs lantern", lambda rows: len(rows) == 4)
