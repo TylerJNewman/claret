@@ -113,6 +113,9 @@ static void check_unseen_address(void) {
     CHECK([names_of(@"chrome co", known) isEqualToArray:(@[ @"Copper", @"Inbox", @"Drafts" ])]);
     CHECK([names_of(@"chrome company", known) isEqualToArray:(@[ @"Inbox", @"Drafts" ])]);
     CHECK([names_of(@"chrome crm", known) isEqualToArray:@[ @"Copper" ]]);
+    BrowserPage *inside = made(BROWSER_PAGE, CHROME, @"Inbox", @"https://mail.example/b", 1000000, 0);
+    BrowserPage *start = made(BROWSER_PAGE, CHROME, @"Other", @"https://site.example/b", 1000, 0);
+    CHECK([names_of(@"chrome b", known_of(@[ start, inside ], BROWSER_ALLOWED)) isEqualToArray:(@[ @"Inbox", @"Other" ])]);
 }
 
 static void check_kinds(void) {
