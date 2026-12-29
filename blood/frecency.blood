@@ -498,6 +498,20 @@ pub fn query_history_boosts(qh: Vec<QueryHistEntry>, norm_q: str, now_ts: u64) -
     out
 }
 
+pub fn max_other_name_memory() -> i64 { 160 }
+
+priv fn sort_rows(mut rows: Vec<UiRow>) {
+    let s: u64 = 1u64
+    while s < rows.len() {
+        let p = s
+        while p > 0u64 && ui_row_better(rows[p], rows[p - 1u64]) {
+            rows.swap(p, p - 1u64)
+            p -= 1u64
+        }
+        s += 1u64
+    }
+}
+
 pub fn apply_query_history_to_rows(
     index: Index,
     allow_index_inject: bool,
@@ -520,10 +534,11 @@ pub fn apply_query_history_to_rows(
         }
         return
     }
+    let terms = terms_of_query(norm_q)
     let i: u64 = 0u64
     while i < rows.len() {
         if qboosts.lookup(rows[i].id) is .Some(qb) {
-            rows[i].score += qb
+            rows[i].score += if qb > max_other_name_memory() && found_by_other_name(index, rows[i], terms) { max_other_name_memory() } else { qb }
         }
         i += 1u64
     }
@@ -558,15 +573,7 @@ pub fn apply_query_history_to_rows(
             k += 1u64
         }
     }
-    let s: u64 = 1u64
-    while s < rows.len() {
-        let p = s
-        while p > 0u64 && ui_row_better(rows[p], rows[p - 1u64]) {
-            rows.swap(p, p - 1u64)
-            p -= 1u64
-        }
-        s += 1u64
-    }
+    sort_rows(mut rows)
     if rows.len() > limit {
         rows.truncate(limit)
     }

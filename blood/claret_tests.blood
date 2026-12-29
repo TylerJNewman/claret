@@ -876,6 +876,54 @@ test "apps match their shown name and old names once, and Finder is listed" {
     }
 }
 
+priv fn first_rows_for(index: Index, q: str, qh: Vec<QueryHistEntry>, now_ts: u64) -> Vec<UiRow> {
+    let m = fuzzy.Matcher.new(.Insensitive)
+    let scratch = make_query_scratch()
+    let top = Vec.with_capacity<Hit>(24u64)
+    let rows = Vec.with_capacity<UiRow>(24u64)
+    query_index(index, q, 24u64, 4u8, mut m, mut scratch, mut top)
+    populate_rows_from_hits(index, top, mut rows)
+    put_own_names_first(index, q, mut rows)
+    tidy_app_rows(q, mut rows)
+    apply_query_history_to_rows(index, true, qh, q, now_ts, 24u64, mut rows)
+    rows
+}
+
+test "an app's own name comes before a busier app's other name" {
+    provide { std.sys.MemFs } {
+        let now: u64 = 1798516061u64
+        std.sys.Fs.make_dir_all("/Applications/ChatGPT.app")?
+        std.sys.Fs.make_dir_all("/Applications/Codex.app")?
+        std.sys.Fs.make_dir_all("/Applications/Copper.app")?
+        std.sys.Fs.make_dir_all("/Applications/Capture One.app")?
+        std.sys.Fs.make_dir_all("/Applications/Cua Driver.app")?
+        std.sys.Fs.make_dir_all("/Applications/Cursor.app")?
+        std.sys.Fs.make_dir_all("/Applications/Google Chrome.app")?
+        std.sys.Fs.make_dir_all("/Applications/Chrome DevTools.app")?
+        let apps = parse_app_facts("/Applications/ChatGPT.app\tcom.openai.codex\tChatGPT\tChatGPT\tChatGPT\tCodex\n/Applications/Codex.app\tcom.openai.codex\tCodex\tChatGPT\tChatGPT\tCodex\n/Applications/Cursor.app\tcom.cursor\tGrok Build\tCursor\tCursor\n/Applications/Google Chrome.app\tcom.google.Chrome\tGoogle Chrome\tGoogle Chrome\tChrome\n")
+        let used = Map.new<str, FrecencyStat>()
+        used.insert("app:/Applications/ChatGPT.app", FrecencyStat { count: 118u64, last_ts: now })
+        used.insert("app:/Applications/Copper.app", FrecencyStat { count: 22u64, last_ts: now })
+        used.insert("app:/Applications/Cursor.app", FrecencyStat { count: 6u64, last_ts: now - 172800u64 })
+        used.insert("app:/Applications/Google Chrome.app", FrecencyStat { count: 3u64, last_ts: now })
+        used.insert("app:/Applications/Chrome DevTools.app", FrecencyStat { count: 2u64, last_ts: now - 259200u64 })
+        let idx = load_live_index("/home/u", default_config(), make_boost_lookup(used, now), name_apps(apps, Map.new<str, Vec<str>>()))
+        let qh = Vec.new<QueryHistEntry>()
+        qh.push(QueryHistEntry { query: "co", id: "app:/Applications/ChatGPT.app", count: 13u64, last_ts: now })
+        qh.push(QueryHistEntry { query: "cop", id: "app:/Applications/Copper.app", count: 19u64, last_ts: now })
+        qh.push(QueryHistEntry { query: "chrome", id: "app:/Applications/Google Chrome.app", count: 1u64, last_ts: now })
+
+        let co = first_rows_for(idx, "co", qh, now)
+        assert co[0].name == "Copper"
+        assert co[1].name == "ChatGPT"
+        assert first_rows_for(idx, "cod", qh, now)[0].name == "ChatGPT"
+        assert first_rows_for(idx, "codex", qh, now)[0].name == "ChatGPT"
+        assert first_rows_for(idx, "ch", qh, now)[0].name == "ChatGPT"
+        assert first_rows_for(idx, "cu", qh, now)[0].name == "Grok Build"
+        assert first_rows_for(idx, "chrome", qh, now)[0].name == "Google Chrome"
+    }
+}
+
 test "the previous app leads the empty list and running apps are marked" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/Applications/Alpha.app")?
