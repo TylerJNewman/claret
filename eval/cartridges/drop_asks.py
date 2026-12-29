@@ -126,6 +126,11 @@ def jobs(c, home, shots):
     s = c.do(wait=3.5)
     res["failed: it is dropped once the person started something else"] = did() == ["first this"] and not any("It took a while" in t for t in s["text"])
 
+    def let_go():
+        (home / "finish").touch()
+        time.sleep(0.5)
+        (home / "finish").unlink()
+
     def open_page(text):
         question(text)
         c.key("down")
@@ -145,8 +150,7 @@ def jobs(c, home, shots):
     open_page("work")
     s = c.key("esc")
     res["busy: Esc closes it at once"] = "half" not in s["text"]
-    (home / "finish").touch()
-    time.sleep(0.5)
+    let_go()
     open_page("die")
     s = settled(lambda s: any("cartridge stopped" in t for t in s["text"]))
     shown = any("cartridge stopped" in t for t in s["text"])
@@ -174,6 +178,7 @@ def jobs(c, home, shots):
     s = c.key("return", CMD)
     time.sleep(0.5)
     res["pop out: also while the work runs"] = said and did() == ["away work"] and not s["visible"]
+    let_go()
     s = open_page("work")
     said = not any("⌘Return" in t for t in s["text"])
     s = c.key("return", CMD)
