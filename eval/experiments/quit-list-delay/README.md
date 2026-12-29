@@ -6,3 +6,17 @@ A throwaway experiment, not part of Claret and not for merging. It asks whether 
 - All apps in the lists are made up. This copy never passes a quit request on, so nothing real can be closed.
 - `list` delays the stand-in list and Return inside the app. `reader` delays each message the test sends to the app.
 - The rules in `run.py` were written before the first run.
+
+## Round 2: take out the last timing guess
+
+Round 1 left two gaps. The fixed test still fails when the list takes longer than its 0.4 s wait, and the broken copy was caught by earlier checks, so the target check was never shown to catch it alone.
+
+`round2.py` runs the two checks alone, each two ways. `fixed` waits a set time. `steady` waits until the app has answered, for 5 s at most, then 0.3 s more so a wrong quit can still show.
+
+Written before the first run:
+
+- `steady` passes 10 of 10 on the good copy at every delay, for both checks.
+- `fixed` fails "quits nothing" at least 8 of 10 when the list is 0.5 s late.
+- "wrong app" copy: `steady` fails "chosen app" 5 of 5 at every delay, with a quit for the wrong app in the log.
+- "no pause" copy: `steady` fails "quits nothing" 5 of 5 at every delay, with a quit in the log.
+- Stop if `steady` misses any broken copy, fails once on the good copy, or 40 minutes pass.

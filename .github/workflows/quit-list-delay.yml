@@ -54,4 +54,4 @@ jobs:
         run: bash build.sh
 
       - name: Run the experiment
-        run: python3 -u eval/experiments/quit-list-delay/run.py
+        run: python3 -u eval/experiments/quit-list-delay/round2.py
