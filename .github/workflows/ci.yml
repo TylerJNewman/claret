@@ -220,24 +220,34 @@ jobs:
       - name: Check scrolling past the first eight results
         run: python3 eval/scroll_check.py
 
-  capture:
+  capture-and-anydoc:
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.anydoc == 'true'
     runs-on: macos-15
     steps:
       - *checkout
 
       - name: Check marking up the screen
+        if: needs.changes.outputs.app == 'true'
         run: |
           bash eval/cartridges/screen_access_check.sh
           bash eval/cartridges/mark_check.sh
           bash eval/cartridges/mark_judge.sh
 
       - name: Check recording the screen
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.changes.outputs.app == 'true' }}
         env:
           RECORD_CHECK_NOTHING_PRIVATE: "1"
         run: bash eval/cartridges/record_check.sh
+
+      - name: Install and test the anydoc formula
+        if: ${{ !cancelled() && needs.changes.outputs.anydoc == 'true' }}
+        run: |
+          set -euo pipefail
+          brew tap-new --no-git claret/check
+          cp Formula/anydoc.rb "$(brew --repository claret/check)/Formula/"
+          brew install claret/check/anydoc
+          brew test claret/check/anydoc
 
   drop-ins:
     needs: changes
@@ -280,23 +290,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  anydoc:
-    needs: changes
-    if: needs.changes.outputs.anydoc == 'true'
-    runs-on: macos-15
-    steps:
-      - *checkout
-
-      - name: Install and test the anydoc formula
-        run: |
-          set -euo pipefail
-          brew tap-new --no-git claret/check
-          cp Formula/anydoc.rb "$(brew --repository claret/check)/Formula/"
-          brew install claret/check/anydoc
-          brew test claret/check/anydoc
-
   check:
-    needs: [changes, core, panels, cartridges, capture, drop-ins, anydoc]
+    needs: [changes, core, panels, cartridges, capture-and-anydoc, drop-ins]
     if: always()
     runs-on: ubuntu-latest
     steps:

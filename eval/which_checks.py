@@ -6,9 +6,8 @@ JOBS = {
     "core": ("app",),
     "panels": ("app",),
     "cartridges": ("app",),
-    "capture": ("app",),
+    "capture-and-anydoc": ("app", "anydoc"),
     "drop-ins": ("terminal", "browser"),
-    "anydoc": ("anydoc",),
 }
 EVERYTHING = frozenset(CHECKS)
 NO_CHECK = ("Casks/", "docs/")
