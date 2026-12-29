@@ -79,8 +79,17 @@ browser_access_t browser_access(size_t browser, BOOL ask) {
 }
 
 static void browser_add_tabs(size_t browser, pid_t pid, NSMutableArray<BrowserPage *> *pages) {
-    NSArray<NSString *> *windows = browser_windows(pid, 'ID  '), *modes = browser_windows(pid, 'mode');
-    for (NSUInteger w = 0; w < windows.count && windows.count == modes.count; w++) {
+    NSArray<NSString *> *windows = nil, *modes = nil;
+    BOOL paired = NO;
+    for (int turn = 0; turn < 3 && !paired; turn++) {
+        windows = browser_windows(pid, 'ID  ');
+        modes = windows == nil ? nil : browser_windows(pid, 'mode');
+        if (modes == nil) {
+            return;
+        }
+        paired = windows.count == modes.count && [browser_windows(pid, 'ID  ') isEqualToArray:windows];
+    }
+    for (NSUInteger w = 0; paired && w < windows.count; w++) {
         NSArray<NSString *> *ids = nil, *titles = nil, *urls = nil;
         for (int turn = 0; turn < 2 && [modes[w] isEqualToString:@"normal"]; turn++) {
             ids = browser_in_window(pid, windows[w], 'ID  ');
