@@ -8,6 +8,7 @@ LINE = re.search(r'stringWithFormat:@"(trap[^;]*?)", command', (Path(__file__).r
 def left_with_a_shell(shell, command, typed):
     pid, fd = pty.fork()
     if pid == 0:
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
         os.environ.update(SHELL="/bin/bash", HOME="/private/tmp", BASH_SILENCE_DEPRECATION_WARNING="1")
         os.execv(shell, [shell, "-c", LINE.replace("%@", command)])
     out, asked, began = b"", 0.0, time.time()
@@ -31,8 +32,8 @@ def left_with_a_shell(shell, command, typed):
                 break
             out += got
     os.kill(pid, signal.SIGKILL)
-    os.waitpid(pid, 0)
     os.close(fd)
+    os.waitpid(pid, 0)
     return b"alive=4" in out, out
 
 
