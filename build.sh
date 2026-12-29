@@ -31,7 +31,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     -framework AppKit -framework ApplicationServices -framework Carbon -framework Foundation -framework Quartz -framework QuartzCore -framework Security \
     -install_name "@executable_path/libclaret_ui.dylib" \
     -flto -Wl,-dead_strip -Wl,-exported_symbol,_bc_ui_api -Wl,-objc_stubs_small -Wl,-mllvm,-machine-outliner-reruns=3 \
-    -Wl,-rename_section,__TEXT,__cstring,__DATA_CONST,__cstring -Wl,-rename_section,__TEXT,__ustring,__DATA_CONST,__ustring -Wl,-rename_section,__TEXT,__objc_classname,__DATA,__objc_classname \
+    -Wl,-rename_section,__TEXT,__cstring,__DATA_CONST,__cstring -Wl,-rename_section,__TEXT,__ustring,__DATA,__ustring -Wl,-rename_section,__TEXT,__objc_classname,__DATA,__objc_classname \
     "$ROOT_DIR/blood/mac/bc_panel.m" \
     "$ROOT_DIR/blood/mac/bc_actions.m" \
     "$ROOT_DIR/blood/mac/bc_command.m" \
