@@ -58,6 +58,12 @@ def check_paths(c):
 
     s = query("!")
     assert [r["name"] for r in s["rows"]] == ["Build site", "Build"]
+    assert c.key("down")["selected"] == 1
+    after = c.do("answer", name="documents", text="late")
+    launched = c.key("return")["did"]
+    assert launched == ["run_shell_cmd:printf exact"], launched
+    assert after["selected"] == 1
+    c.fresh()
     query("!build; printf extra")
     assert not c.key("return")["did"]
     query("!build")

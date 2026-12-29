@@ -34,7 +34,7 @@ extern service MacUI {
     fn clear_results() = "bc_ui_clear_results";
     fn push_result(kind: u8, caps: u32, name: [u8], target: [u8], detail: [u8], keys: [u8], mtime: i64) = "bc_ui_push_result";
     fn render_results(mode_flags: u32) = "bc_ui_render_results";
-    fn set_title(title: [u8]) = "bc_ui_set_title";
+    fn set_header(title: [u8], context: [u8]) = "bc_ui_set_header";
     fn set_note(note: [u8], first: u32, total: u32) = "bc_ui_set_note";
     fn show_notice(message: [u8], capture: u32) = "bc_ui_show_notice";
     fn try_hotkey(spec: [u8]) -> i32 = "bc_ui_try_hotkey";
@@ -305,7 +305,7 @@ priv fn render_ui_query(
     if qstr.is_empty() {
         mode_flags |= mode_flag_opening()
     }
-    MacUI.set_title("")
+    MacUI.set_header("", search_context(qstr))
     let found: u64 = 0u64
     let more = false
     let lowest = lowest_score()
@@ -433,7 +433,7 @@ priv fn render_looks(current: str, scroll: u64, mut rows: Vec<UiRow>) needs { Ma
     let total = rows.len()
     let first = scroll_start(scroll, total)
     keep_rows_from(first, mut rows)
-    MacUI.set_title("Choose a look")
+    MacUI.set_header("Choose a look", "")
     show_place(first, rows.len(), total)
     MacUI.clear_results()
     let i: u64 = 0u64
@@ -454,7 +454,7 @@ priv fn render_deck(deck: Deck, scroll: u64, mut rows: Vec<UiRow>) needs { MacUI
     let total = rows.len()
     let first = scroll_start(scroll, total)
     keep_rows_from(first, mut rows)
-    MacUI.set_title(title)
+    MacUI.set_header(title, "")
     show_place(first, rows.len(), total)
     push_ui_rows(rows, Vec.new<str>(), false, mode_flag_actions())
 }
@@ -701,7 +701,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state, query, mut deck, mut m, mut scratch, mut top, mut rows)
                 }
                 LauncherEffect.RenderActions { row } => {
-                    MacUI.set_title(row.name)
+                    MacUI.set_header(row.name, "")
                     MacUI.set_note("", 0u32, 0u32)
                     action_rows(row, row_is_running(row, recent_apps), mut rows)
                     add_cartridge_actions(mut deck, row, state.cur_ts, mut rows)
@@ -709,7 +709,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     push_ui_rows(rows, recent_apps, false, mode_flag_actions())
                 }
                 LauncherEffect.RenderOpenWith { row } => {
-                    MacUI.set_title("Open ${row.name} with")
+                    MacUI.set_header("Open ${row.name} with", "")
                     MacUI.set_note("", 0u32, 0u32)
                     let got = MacUI.apps_for_file_copy(row.target, mut apps_buf.view_of_mut())
                     app_choice_rows(std.text.from_utf8_lossy(apps_buf.view_of()[0u64..got]), mut rows)
@@ -720,7 +720,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 }
                 LauncherEffect.AskHotkey { message } => {
                     rows.clear()
-                    MacUI.set_title("Press a new shortcut")
+                    MacUI.set_header("Press a new shortcut", "")
                     MacUI.set_note("", 0u32, 0u32)
                     MacUI.show_notice(message, 1u32)
                 }
@@ -735,7 +735,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                             state.last_cfg_stamp = watch_saved(config_dir, config_path)
                         }
                         state.mode = PanelMode.Visible { query: "" }
-                        MacUI.set_title("")
+                        MacUI.set_header("", "")
                         MacUI.show_notice("${if saved { "Done. " } else { "" }}${label}${if saved { " now opens Claret." } else { " works until you quit. Claret could not save it." }}", 0u32)
                     }
                 }
@@ -779,7 +779,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 }
                 LauncherEffect.StartPage { id, request, title } => {
                     rows.clear()
-                    MacUI.set_title(title)
+                    MacUI.set_header(title, "")
                     MacUI.set_note("", 0u32, 0u32)
                     let _ = MacUI.cartridge_start(id, request)
                 }
@@ -794,7 +794,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     let found = if asks { Vec.new<UiRow>() } else { find_places(home, index, file_index, recent_index, boosts, file, query, mut apps_buf, mut m, mut scratch, mut top) }
                     let title = pick_rows(mut deck, id, asks, file, query, state.cur_ts, found, mut rows)
                     send_asks(mut deck)
-                    MacUI.set_title(title)
+                    MacUI.set_header(title, "")
                     MacUI.set_note(if asks { file } else { "" }, 0u32, 0u32)
                     push_ui_rows(rows, recent_apps, false, mode_flag_actions() | (if asks { mode_flag_careful() } else { 0u32 }))
                 }
@@ -806,7 +806,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 }
                 LauncherEffect.ShowFailure { message } => {
                     rows.clear()
-                    MacUI.set_title("")
+                    MacUI.set_header("", "")
                     MacUI.show_notice(message, 0u32)
                 }
                 LauncherEffect.PresentPanel => {

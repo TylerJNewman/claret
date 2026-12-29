@@ -504,6 +504,14 @@ pub fn keep_rows_from(first: u64, mut rows: Vec<UiRow>) {
     rows.truncate(i)
 }
 
+pub fn search_context(query: str) -> str {
+    if query.starts_with(">") { return "Files only" }
+    if !is_path_query(query) || query == "~" || query == "~/" || query == "/" { return "" }
+    let parent = path_query_parent(query)
+    let name = if parent == "~/" { "Home" } else if parent == "/" { "/" } else { std.text.from_utf8_lossy(leaf_name_of_path(parent)) }
+    "⌘↑  Up to ${name}"
+}
+
 pub fn list_note(mode_flags: u32, first: u64, shown: u64, found: u64) -> str {
     if (mode_flags & mode_flag_browsing()) != 0u32 && found > shown {
         "${first + 1u64}–${first + shown} of ${found}"

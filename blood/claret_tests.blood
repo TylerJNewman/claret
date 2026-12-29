@@ -1084,6 +1084,20 @@ test "Shift+Tab goes up one folder and stops at the top" {
     assert path_query_parent("/") == "/"
 }
 
+test "Search context names the destination of the parent shortcut" {
+    assert search_context("") == ""
+    assert search_context("invoice") == ""
+    assert search_context("> invoice") == "Files only"
+    assert search_context("~") == ""
+    assert search_context("~/") == ""
+    assert search_context("/") == ""
+    assert search_context("/Users/") == "⌘↑  Up to /"
+    assert search_context("~/Documents/") == "⌘↑  Up to Home"
+    assert search_context("~/New York/Tr") == "⌘↑  Up to New York"
+    assert search_context("/Résumé/Trips/") == "⌘↑  Up to Résumé"
+    assert search_context("/a/~/Trips/") == "⌘↑  Up to ~"
+}
+
 test "Cmd+K lists actions for a row, runs them on that row, and Esc returns to the search" {
     let st = make_launcher_state("/home/u", default_config(), 0u64, 100u64, 1000u64)
     let rows = Vec.new<UiRow>()

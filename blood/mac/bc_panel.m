@@ -51,6 +51,7 @@ static char g_picked_hotkey[64] = "";
 static char g_failure[256] = "";
 static uint32_t g_look = 0;
 static NSString *g_title = @"";
+static NSString *g_search_context = @"";
 static BOOL g_title_waits = NO;
 static NSImage *g_title_icon = nil;
 static int g_pending_select_all = 0;
@@ -331,6 +332,9 @@ static void bc_reselect_kept_row(void) {
     BOOL answered = g_top_is_new;
     g_kept_row = nil;
     g_top_is_new = NO;
+    if (answered) {
+        g_selected = 0;
+    }
     if (kept == nil || ((uint32_t)g_selected < g_result_count && [bc_row_identity((uint32_t)g_selected) isEqual:kept])) {
         return;
     }
@@ -1234,16 +1238,7 @@ static NSString *bc_header_context(void) {
     if (bc_is_welcome() && g_hotkey_label.length > 0) {
         return [g_hotkey_label stringByAppendingString:@" opens Claret"];
     }
-    if (g_mode_flags & BC_MODE_FILE_SEARCH) {
-        return @"Files only";
-    }
-    if (g_mode_flags & BC_MODE_BROWSING) {
-        NSString *parent = g_current_query.stringByDeletingLastPathComponent.lastPathComponent;
-        if (parent.length > 0 && ![g_current_query isEqual:@"/"] && ![g_current_query isEqual:@"~/"]) {
-            return [@"⌘↑  Up to " stringByAppendingString:[parent isEqual:@"~"] ? @"Home" : parent];
-        }
-    }
-    return @"";
+    return (g_mode_flags & (BC_MODE_FILE_SEARCH | BC_MODE_BROWSING)) ? g_search_context : @"";
 }
 
 static void bc_layout_footer(void) {
@@ -2781,6 +2776,7 @@ int32_t bc_ui_wait_event(
     out_ev->query_len = 0;
     out_ev->row_index = 0;
     g_kept_row = nil;
+    g_top_is_new = NO;
     if (atomic_load(&g_should_stop)) {
         return 0;
     }
@@ -2822,12 +2818,8 @@ int32_t bc_ui_wait_event(
         } else if (g_cartridge_flag) {
             out_ev->kind = BC_EV_CARTRIDGE;
             g_cartridge_flag = NO;
-            BOOL answered = g_cartridge_answer && g_first == 0u && (g_mode_flags & BC_MODE_ACTIONS) == 0u;
+            g_top_is_new = g_cartridge_answer && g_first == 0u && (g_mode_flags & BC_MODE_ACTIONS) == 0u;
             g_cartridge_answer = NO;
-            if (answered) {
-                g_selected = 0;
-                g_top_is_new = YES;
-            }
             if (bc_has_selection()) {
                 g_kept_row = bc_row_identity((uint32_t)g_selected);
             }
@@ -3002,8 +2994,11 @@ void bc_ui_set_note(const uint8_t *note_ptr, size_t note_len, uint32_t first, ui
     }
 }
 
-void bc_ui_set_title(const uint8_t *title_ptr, size_t title_len) {
+void bc_ui_set_header(const uint8_t *title_ptr, size_t title_len, const uint8_t *context_ptr, size_t context_len) {
     @autoreleasepool {
+        g_search_context = context_len > 0
+            ? ([[NSString alloc] initWithBytes:context_ptr length:context_len encoding:NSUTF8StringEncoding] ?: @"")
+            : @"";
         NSString *t = (title_ptr != NULL && title_len > 0)
             ? ([[NSString alloc] initWithBytes:title_ptr length:title_len encoding:NSUTF8StringEncoding] ?: @"")
             : @"";
@@ -3188,7 +3183,7 @@ static const bc_ui_api_t G_UI_API = {
     .clear_results = bc_ui_clear_results,
     .push_result = bc_ui_push_result,
     .render_results = bc_ui_render_results,
-    .set_title = bc_ui_set_title,
+    .set_header = bc_ui_set_header,
     .set_note = bc_ui_set_note,
     .show_notice = bc_ui_show_notice,
     .try_hotkey = bc_ui_try_hotkey,
