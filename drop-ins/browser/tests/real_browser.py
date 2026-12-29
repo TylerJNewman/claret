@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import faulthandler, http.server, json, os, sqlite3, subprocess, sys, tempfile, threading, time
+import faulthandler, getpass, http.server, json, os, shutil, sqlite3, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
@@ -30,13 +30,39 @@ class Page(http.server.BaseHTTPRequestHandler):
         pass
 
 
+def tccd(signal):
+    subprocess.run(["killall", f"-{signal}", "-u", getpass.getuser(), "tccd"], check=True)
+
+
 def let(client, kind, value):
-    db = sqlite3.connect(TCC)
-    db.execute("INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags) VALUES ('kTCCServiceAppleEvents', ?, ?, ?, 3, 1, 0, ?, 0)", (client, kind, value, BUNDLE))
-    db.commit()
-    db.close()
-    subprocess.run(["killall", "tccd"], stderr=subprocess.DEVNULL)
+    for turn in range(20):
+        db = sqlite3.connect(TCC, timeout=0.2)
+        tccd("STOP")
+        try:
+            db.execute("INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags) VALUES ('kTCCServiceAppleEvents', ?, ?, ?, 3, 1, 0, ?, 0)", (client, kind, value, BUNDLE))
+            db.commit()
+            break
+        except sqlite3.OperationalError as busy:
+            print("writing the entry again:", busy)
+        finally:
+            db.close()
+            tccd("CONT")
+        time.sleep(0.1)
+    else:
+        sys.exit("macOS never let go of its permission list.")
     time.sleep(1)
+
+
+def keep_this_version():
+    updater = Path.home() / "Library/Application Support/Google/GoogleUpdater"
+    shutil.rmtree(updater, ignore_errors=True)
+    updater.parent.mkdir(parents=True, exist_ok=True)
+    updater.write_text("")
+
+
+def on_disk():
+    at = Path(APP) / "Contents/Info.plist"
+    return at.exists() and (at.stat().st_ino, at.stat().st_mtime)
 
 
 def script(text):
@@ -55,6 +81,31 @@ def shot(name):
     subprocess.run(["screencapture", "-x", str(SHOTS / f"{NAME}-{name}.png")], check=False)
 
 
+def why():
+    out = SHOTS / f"{NAME}-why.txt"
+    if out.exists():
+        return
+    db = sqlite3.connect(TCC)
+    rows = db.execute("SELECT client, client_type, auth_value, auth_reason, indirect_object_identifier, datetime(last_modified, 'unixepoch') FROM access WHERE service = 'kTCCServiceAppleEvents'").fetchall()
+    db.close()
+    said = ["entries:", *map(str, rows)]
+    for ask in (
+        ["date"],
+        ["ps", "-axo", "pid,user,lstart,command"],
+        ["defaults", "read", f"{APP}/Contents/Info", "CFBundleShortVersionString"],
+        ["stat", "-x", f"{APP}/Contents/Info.plist"],
+        ["codesign", "--verify", "--verbose=2", APP],
+        ["lsappinfo", "list"],
+        ["log", "show", "--last", "4m", "--info", "--debug", "--style", "compact", "--predicate", 'process == "tccd" OR process == "appleeventsd" OR subsystem == "com.apple.TCC"'],
+    ):
+        try:
+            done = subprocess.run(ask, capture_output=True, text=True, timeout=40)
+            said += ["", "$ " + " ".join(ask), done.stdout, done.stderr]
+        except subprocess.TimeoutExpired:
+            said += ["", "$ " + " ".join(ask), "took too long"]
+    out.write_text("\n".join(said))
+
+
 def settled(b, query, true, secs=6):
     b.send({"event": "typed", "query": query, "now": int(time.time())})
     last = []
@@ -67,6 +118,7 @@ def settled(b, query, true, secs=6):
     if b.until(ready, secs) is None:
         print("not as expected for", query, [r["name"] for r in last])
         print(subprocess.run(["sample", str(b.p.pid), "1"], capture_output=True, text=True).stdout[:6000])
+        why()
     return last
 
 
@@ -86,6 +138,8 @@ def main():
     run.chmod(0o755)
 
     subprocess.run(["xattr", "-cr", APP], check=False)
+    keep_this_version()
+    installed = on_disk()
 
     def start(*urls, more=()):
         subprocess.run(["open", "-na", APP, "--args", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", *more, *urls], check=True, timeout=30)
@@ -114,16 +168,8 @@ def main():
     refused = [r["name"] for r in settled(b, "tabs ", bool)]
     print("refused:", refused)
     res["it says when tabs are off"] = refused == [f"{NAME}’s Open Tabs Are Off"]
-    off = [f"{NAME}’s Open Tabs Are Off"]
-    for turn in range(3):
-        for client, kind in ((str(folder / "real"), 1), ("claret-browser", 0)):
-            let(client, kind, 2)
-        fresh = Browser(folder, Path.home(), WORK)
-        seen = fresh.names("tabs lantern")
-        fresh.kill()
-        if seen != off:
-            break
-        print("macOS still refuses a newly started copy, so allowing it again:", script("get title of active tab of front window"))
+    for client, kind in ((str(folder / "real"), 1), ("claret-browser", 0)):
+        let(client, kind, 2)
     b.send({"event": "open"})
     began = time.time()
     rows = settled(b, "tabs lantern", lambda rows: len(rows) == 4)
@@ -174,9 +220,10 @@ def main():
     res["nothing from the incognito window is found"] = secret == []
     b.kill()
     script("quit")
+    res["the browser was not updated during the test"] = on_disk() == installed
     print("error output:", (WORK / "errors").read_text()[:2000])
     print(json.dumps(res, indent=1, ensure_ascii=False))
-    sys.exit(any(v is not True for v in res.values()) or len(res) < 10)
+    sys.exit(any(v is not True for v in res.values()) or len(res) < 11)
 
 
 if __name__ == "__main__":
