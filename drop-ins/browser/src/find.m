@@ -160,7 +160,7 @@ static int64_t browser_score(BrowserPage *page, NSArray<NSString *> *words, uint
         if (found < 0) {
             return -1;
         }
-        all_shown = all_shown && (in_title >= 0 || browser_site_has(page->match_site, word));
+        all_shown = all_shown && (in_title >= 0 || [page->match_title containsString:word] || browser_site_has(page->match_site, word));
         total += found;
     }
     int64_t match = words.count > 0 ? total * 4 / (int64_t)words.count : kinds[page->kind] * 10;
