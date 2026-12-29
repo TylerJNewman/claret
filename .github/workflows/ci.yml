@@ -210,10 +210,12 @@ jobs:
 
       - name: Try the Browser drop-in with the real Chrome
         if: always()
+        timeout-minutes: 5
         run: python3 drop-ins/browser/tests/real_browser.py "/Applications/Google Chrome.app" Chrome com.google.Chrome Google/Chrome chrome "$RUNNER_TEMP/evidence"
 
       - name: Try it once with the real Thorium
         if: always()
+        timeout-minutes: 5
         continue-on-error: true
         run: |
           set -euo pipefail

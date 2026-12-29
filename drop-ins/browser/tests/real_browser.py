@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-import http.server, json, os, sqlite3, subprocess, sys, tempfile, threading, time
+import faulthandler, http.server, json, os, sqlite3, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
     sys.exit("This edits macOS's permission list and a browser's bookmarks, so it only runs on GitHub's throwaway Macs.")
 
+faulthandler.dump_traceback_later(240, exit=True)
+sys.stdout.reconfigure(line_buffering=True)
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import made_up
