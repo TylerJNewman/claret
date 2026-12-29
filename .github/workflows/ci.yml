@@ -61,6 +61,9 @@ jobs:
       - name: Build and run Blood unit tests
         run: bash build.sh
 
+      - name: Check that no unit tests went missing
+        run: bash eval/test_floor.sh
+
       - name: Run Blood lint with zero warnings
         run: |
           set -euo pipefail
