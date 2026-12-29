@@ -9,13 +9,61 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build-and-test:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.pick.outputs.app }}
+      terminal: ${{ steps.pick.outputs.terminal }}
+      browser: ${{ steps.pick.outputs.browser }}
+      anydoc: ${{ steps.pick.outputs.anydoc }}
+      tree: ${{ steps.pick.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Test how checks are picked
+        run: python3 eval/which_checks_test.py
+
+      - name: Pick the checks this change can fail
+        id: pick
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 eval/which_checks.py | tee -a "$GITHUB_OUTPUT"
+
+      - name: Enforce architecture fences
+        run: |
+          set -euo pipefail
+          DLSYM_CNT="$(grep -c 'dlsym(' blood/mac/claret_bridge.c || true)"
+          if [[ "$DLSYM_CNT" -gt 1 ]]; then
+            echo "claret_bridge.c must use a single dlsym vtable lookup (found $DLSYM_CNT)" >&2
+            exit 1
+          fi
+          if grep -nE '"search files"|"open:"|"shell:"|"open config"|"reload config"|hasPrefix:@">"|g_resume_|activateIgnoringOtherApps' blood/mac/bc_panel.m; then
+            echo "Domain policy or activating focus call leaked into bc_panel.m" >&2
+            exit 1
+          fi
+          if grep -rnE '^\s*(//|/\*)' blood/*.blood blood/cartridges docs/example-cartridge drop-ins blood/mac/*.h blood/mac/*.c blood/mac/*.m; then
+            echo "Code comments found in blood/ sources" >&2
+            exit 1
+          fi
+
+      - name: Validate Homebrew syntax
+        run: |
+          ruby -c Casks/claret.rb
+          ruby -c Formula/anydoc.rb
+
+  core:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: macos-15
     env: &blood
       BLOOD_VER: "0.0.22"
@@ -58,7 +106,8 @@ jobs:
           ln -sfn "../default/blood" "$HOME/.blood/bin/blood"
           "$HOME/.blood/bin/blood" --version
 
-      - name: Build and run Blood unit tests
+      - &build
+        name: Build and run Blood unit tests
         run: bash build.sh
 
       - name: Run Blood lint with zero warnings
@@ -68,23 +117,6 @@ jobs:
           LINT_OUT="$("$HOME/.blood/bin/blood" lint 2>&1)"
           printf '%s\n' "$LINT_OUT"
           if printf '%s\n' "$LINT_OUT" | grep -qE ': (warning|error) |silent_try_discard'; then
-            exit 1
-          fi
-
-      - name: Enforce architecture fences
-        run: |
-          set -euo pipefail
-          DLSYM_CNT="$(grep -c 'dlsym(' blood/mac/claret_bridge.c || true)"
-          if [[ "$DLSYM_CNT" -gt 1 ]]; then
-            echo "claret_bridge.c must use a single dlsym vtable lookup (found $DLSYM_CNT)" >&2
-            exit 1
-          fi
-          if grep -nE '"search files"|"open:"|"shell:"|"open config"|"reload config"|hasPrefix:@">"|g_resume_|activateIgnoringOtherApps' blood/mac/bc_panel.m; then
-            echo "Domain policy or activating focus call leaked into bc_panel.m" >&2
-            exit 1
-          fi
-          if grep -rnE '^\s*(//|/\*)' blood/*.blood blood/cartridges docs/example-cartridge drop-ins blood/mac/*.h blood/mac/*.c blood/mac/*.m; then
-            echo "Code comments found in blood/ sources" >&2
             exit 1
           fi
 
@@ -101,33 +133,11 @@ jobs:
       - name: Check custom commands
         run: bash eval/command_check.sh
 
-      - name: Check the clipboard history and emoji
-        run: |
-          bash eval/cartridges/clips_check.sh
-          python3 eval/cartridges/finds.py
-          python3 eval/cartridges/confirm.py
-
-      - name: Check what quit puts first
-        run: |
-          bash eval/cartridges/quit_check.sh
-          python3 eval/cartridges/quit_list.py
-
-      - name: Check saving failed searches
-        run: python3 eval/failed_searches_check.py
-
-      - name: Check scrolling past the first eight results
-        run: python3 eval/scroll_check.py
-
       - name: Check drop-in cartridges
         run: |
           bash eval/cartridges/drop_in_check.sh
           python3 eval/cartridges/drop_ins.py
           python3 eval/cartridges/drop_asks.py
-
-      - name: Check the Terminal drop-in
-        run: |
-          bash drop-ins/terminal/tests/check.sh
-          python3 drop-ins/terminal/tests/on_screen.py
 
       - name: Check that a signed update is still the same app
         run: bash eval/signing_check.sh
@@ -164,19 +174,9 @@ jobs:
           assert d["ui_startup"], "startup was not measured"
           ' "$OUT"
 
-      - name: Validate Homebrew Cask syntax
-        run: ruby -c Casks/claret.rb
-
-      - name: Install and test the anydoc formula
-        run: |
-          set -euo pipefail
-          ruby -c Formula/anydoc.rb
-          brew tap-new --no-git claret/check
-          cp Formula/anydoc.rb "$(brew --repository claret/check)/Formula/"
-          brew install claret/check/anydoc
-          brew test claret/check/anydoc
-
-  cartridges:
+  panels:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     runs-on: macos-15
     env: *blood
     steps:
@@ -184,8 +184,30 @@ jobs:
       - *cache
       - *install
 
-      - name: Fetch packages
-        run: bash fetch.sh
+      - *build
+
+      - name: Check the clipboard history and emoji
+        run: |
+          bash eval/cartridges/clips_check.sh
+          python3 eval/cartridges/finds.py
+          python3 eval/cartridges/confirm.py
+
+      - name: Check what quit puts first
+        run: |
+          bash eval/cartridges/quit_check.sh
+          python3 eval/cartridges/quit_list.py
+
+  cartridges:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: macos-15
+    env: *blood
+    steps:
+      - *checkout
+      - *cache
+      - *install
+
+      - *build
 
       - name: Check that every cartridge can be removed, and a new one added
         run: bash eval/cartridges/check_removable.sh
@@ -193,28 +215,44 @@ jobs:
       - name: Check asking Claude and Codex
         run: bash eval/cartridges/ask_check.sh
 
-  mark:
+      - name: Check saving failed searches
+        run: python3 eval/failed_searches_check.py
+
+      - name: Check scrolling past the first eight results
+        run: python3 eval/scroll_check.py
+
+  capture-and-anydoc:
+    needs: changes
+    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.anydoc == 'true'
     runs-on: macos-15
     steps:
       - *checkout
 
       - name: Check marking up the screen
+        if: needs.changes.outputs.app == 'true'
         run: |
           bash eval/cartridges/screen_access_check.sh
           bash eval/cartridges/mark_check.sh
           bash eval/cartridges/mark_judge.sh
 
-  record:
-    runs-on: macos-15
-    steps:
-      - *checkout
-
       - name: Check recording the screen
+        if: ${{ !cancelled() && needs.changes.outputs.app == 'true' }}
         env:
           RECORD_CHECK_NOTHING_PRIVATE: "1"
         run: bash eval/cartridges/record_check.sh
 
-  browser:
+      - name: Install and test the anydoc formula
+        if: ${{ !cancelled() && needs.changes.outputs.anydoc == 'true' }}
+        run: |
+          set -euo pipefail
+          brew tap-new --no-git claret/check
+          cp Formula/anydoc.rb "$(brew --repository claret/check)/Formula/"
+          brew install claret/check/anydoc
+          brew test claret/check/anydoc
+
+  drop-ins:
+    needs: changes
+    if: needs.changes.outputs.terminal == 'true' || needs.changes.outputs.browser == 'true'
     runs-on: macos-15
     timeout-minutes: 20
     env: *blood
@@ -223,24 +261,59 @@ jobs:
       - *cache
       - *install
 
+      - *build
+
+      - name: Check the Terminal drop-in
+        if: needs.changes.outputs.terminal == 'true'
+        run: |
+          bash drop-ins/terminal/tests/check.sh
+          python3 drop-ins/terminal/tests/on_screen.py
+
       - name: Check the Browser drop-in
+        if: ${{ !cancelled() && needs.changes.outputs.browser == 'true' }}
         run: bash drop-ins/browser/tests/check.sh
 
       - name: Try the Browser drop-in with the real Chrome
-        if: always()
+        if: ${{ !cancelled() && needs.changes.outputs.browser == 'true' }}
         timeout-minutes: 5
         run: python3 drop-ins/browser/tests/real_browser.py "/Applications/Google Chrome.app" Chrome com.google.Chrome Google/Chrome chrome "$RUNNER_TEMP/evidence"
 
       - name: Try it in a test copy of Claret
-        if: always()
+        if: ${{ !cancelled() && needs.changes.outputs.browser == 'true' }}
         run: |
-          bash build.sh
           python3 drop-ins/browser/tests/on_screen.py "$RUNNER_TEMP/evidence"
 
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: ${{ !cancelled() && needs.changes.outputs.browser == 'true' }}
         with:
           name: real-browser
           path: ${{ runner.temp }}/evidence
           if-no-files-found: ignore
+          retention-days: 14
+
+  check:
+    needs: [changes, core, panels, cartridges, capture-and-anydoc, drop-ins]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Require every picked check to have passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 eval/which_checks.py --passed
+
+      - name: Name the exact files that passed
+        if: github.event_name == 'pull_request'
+        run: echo "$TREE" > passed.txt
+        env:
+          TREE: ${{ needs.changes.outputs.tree }}
+
+      - name: Remember them for main
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: passed-${{ needs.changes.outputs.tree }}
+          path: passed.txt
+          overwrite: true
           retention-days: 14
