@@ -145,17 +145,22 @@ static int64_t browser_finds(NSString *text, NSString *word, int64_t start, int6
     return best;
 }
 
+static BOOL browser_site_has(NSString *place, NSString *word) {
+    NSUInteger end = [place rangeOfString:@"/" options:NSLiteralSearch].location;
+    return [place rangeOfString:word options:NSLiteralSearch range:NSMakeRange(0, MIN(end, place.length))].location != NSNotFound;
+}
+
 static int64_t browser_score(BrowserPage *page, NSArray<NSString *> *words, uint64_t now) {
     static const int64_t kinds[] = { 150, 80, 0 };
-    NSString *shown_site = browser_before(page->match_site, @"/");
     BOOL all_shown = YES;
     int64_t total = 0;
     for (NSString *word in words) {
-        int64_t found = MAX(browser_finds(page->match_title, word, 100, 40), browser_finds(page->match_site, word, 90, 25));
-        all_shown = all_shown && ([page->match_title containsString:word] || [shown_site containsString:word]);
+        int64_t in_title = browser_finds(page->match_title, word, 100, 40);
+        int64_t found = MAX(in_title, browser_finds(page->match_site, word, 90, 25));
         if (found < 0) {
             return -1;
         }
+        all_shown = all_shown && (in_title >= 0 || browser_site_has(page->match_site, word));
         total += found;
     }
     int64_t match = words.count > 0 ? total * 4 / (int64_t)words.count : kinds[page->kind] * 10;

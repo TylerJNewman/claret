@@ -41,8 +41,8 @@ jobs:
         with:
           path: |
             ~/.blood/toolchains/v0.0.22
-            blood/.blood/pkgs
-          key: blood-v0.0.22-macos-arm64-${{ hashFiles('blood/package.lock') }}
+            packages/.blood/pkgs
+          key: blood-v0.0.22-macos-arm64-${{ hashFiles('packages/package.lock') }}
 
       - name: Install Blood
         run: |
