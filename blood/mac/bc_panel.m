@@ -1914,9 +1914,13 @@ static void bc_capture_key(NSEvent *event) {
                 return YES;
             }
         }
-        if ((ch == 'o' || ch == 'O') && bc_has_selection() && g_result_kinds[g_selected] == 2 && !(g_mode_flags & BC_MODE_ACTIONS)) {
+        if ((ch == 'o' || ch == 'O') && bc_has_selection() && (g_result_caps[g_selected] & BC_CAP_FILE)) {
             if (!event.isARepeat) {
-                bc_trigger_actions(BC_EV_OPEN_WITH, (uint32_t)g_selected);
+                if (g_mode_flags & BC_MODE_ACTIONS) {
+                    bc_emit_event(BC_EV_OPEN_WITH, (uint32_t)g_selected);
+                } else if (g_result_kinds[g_selected] == 2) {
+                    bc_trigger_actions(BC_EV_OPEN_WITH, (uint32_t)g_selected);
+                }
             }
             return YES;
         }

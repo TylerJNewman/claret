@@ -1136,6 +1136,9 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
         LauncherEvent.OpenWith { row_index } => {
             if state.mode is PanelMode.Visible { .. } && row_index < rows.len() && rows[row_index].kind == 2u8 {
                 choose_app(mut state, rows[row_index], mut out)
+            } else if state.mode is PanelMode.Actions { row, .. } && row.kind == 2u8 {
+                let file = clone_ui_row(row)
+                choose_app(mut state, file, mut out)
             }
         }
         LauncherEvent.ShowActions { row_index } => {

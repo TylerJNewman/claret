@@ -30,6 +30,11 @@ def check_paths(c):
     apps = chord(31, "o")
     assert apps["rows"] and all(r["kind"] == 0 for r in apps["rows"])
     assert c.key("esc")["query"] == "seed plan"
+    menu = c.key("k", probe.CMD)
+    assert "⌘O" in " ".join(menu["text"])
+    c.key("down")
+    assert chord(31, "o")["rows"] == apps["rows"]
+    assert c.key("esc")["query"] == "seed plan"
     miss = query("qzxvkw")
     assert not miss["rows"] and "Search in Finder" in " ".join(miss["text"])
     assert c.key("return")["did"] == ["search_finder:qzxvkw"]

@@ -1538,6 +1538,10 @@ test "Open With lists apps for a file, opens it in the chosen one, and Esc goes 
     action_rows(rows[0], false, mut acts)
     assert acts[1].target == "act:openwith"
     assert (row_caps_of(1u8, "act:openwith") & cap_dismiss_on_activate()) == 0u32
+    let shortcut = step_launcher(mut st, LauncherEvent.OpenWith { row_index: 0u64 }, acts)
+    assert shortcut.len() == 2u64 && shortcut[1] is LauncherEffect.RenderOpenWith { .. }
+    assert step_launcher(mut st, LauncherEvent.Back, rows)[1] is LauncherEffect.RenderQuery { query: "a.txt" }
+    let _ = step_launcher(mut st, LauncherEvent.ShowActions { row_index: 0u64 }, rows)
     let picking = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 1u64, now_ts: 1002u64 }, acts)
     assert picking[0] is LauncherEffect.SyncQuery { .. }
     assert picking[1] is LauncherEffect.RenderOpenWith { .. }
