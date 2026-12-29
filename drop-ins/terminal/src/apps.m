@@ -80,7 +80,7 @@ NSArray<NSArray<NSString *> *> *terminal_hosts(void) {
 }
 
 static NSString *terminal_line(size_t app, NSString *command) {
-    return app == 0 ? [command stringByAppendingString:@"\nexec \"$SHELL\" -l"] : app == 1 ? [command stringByAppendingString:@"\n"] : command;
+    return app == 0 ? [NSString stringWithFormat:@"trap : INT\n%@\nexec \"$SHELL\" -l", command] : app == 1 ? [command stringByAppendingString:@"\n"] : command;
 }
 
 static OSStatus terminal_order(size_t app, NSString *host, NSString *command, AEDesc *reply) {

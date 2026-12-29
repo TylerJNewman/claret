@@ -89,6 +89,25 @@ def jobs(c, home, shots):
     s = c.key("return")
     res["read-only: Return then copies it"] = s["did"] == ["copy_text:hello\n"] and not s["visible"]
 
+    typed("echo hello")
+    c.key("return")
+    s = settled(says("hello\n"))
+    until(lambda: says("⌘Return for Rex  ·  ↑↓ to scroll  ·  Return to copy  ·  Esc to go back")(c.do()), 3)
+    s = c.do()
+    res["pop out: the page says it, and has a fixed-width font"] = says("⌘Return for Rex  ·  ↑↓ to scroll  ·  Return to copy  ·  Esc to go back")(s) and "Mono" in s["page_font"]
+    s = c.key("return", CMD)
+    res["pop out: Command Return on the page opens the same command in the app"] = opened() == "Rex||echo hello\n" and not s["visible"]
+    log = home / "log"
+    log.write_text("began\n")
+    follow = lambda: pids("-f", f"^tail -f {log}$")
+    typed(f"tail -f {log}")
+    c.key("return")
+    s = settled(says("began\n"))
+    shot("following")
+    began = bool(until(follow)) and says("⌘Return for Rex  ·  ↑↓ to scroll  ·  Esc or click away to stop")(s)
+    s = c.key("return", CMD)
+    res["pop out: a command that never ends is stopped here and opened there"] = began and opened() == f"Rex||tail -f {log}\n" and not s["visible"] and until(lambda: not follow())
+
     s = asked("touch made")
     shot("question")
     res["asked: one Return shows the exact command and runs nothing"] = "Do this?" in s["text"] and s["whole"] == "touch made" and s["whole_fits"] and names(s) == ["Run touch made", "Open in Rex", "Open in Ghostty", "Run on devbox"] and not (home / "made").exists()
@@ -99,6 +118,14 @@ def jobs(c, home, shots):
     c.key("return")
     s = settled(says("It printed nothing."))
     res["asked: a second Return runs it"] = says("It printed nothing.")(s) and (home / "made").exists()
+
+    s = settled(says("⌘Return to choose again"))
+    c.key("return", CMD)
+    time.sleep(0.6)
+    s = c.do()
+    res["pop out: after a question, it asks again and opens nothing"] = "Do this?" in s["text"] and s["whole"] == "touch made" and names(s)[0] == "Run touch made" and opened() == ""
+    c.key("return", CMD)
+    res["pop out: and opens it on the second answer"] = opened() == "Rex||touch made\n"
 
     typed("echo away")
     s = c.key("return", CMD)
@@ -126,6 +153,8 @@ def jobs(c, home, shots):
     shot("busy")
     s = c.key("return")
     res["busy: Return waits while the command runs"] = began and s["visible"] and says("began\n")(s) and not s["did"] and bool(napping(1))
+    c.key("return", CMD)
+    res["busy: nor does Command Return do anything to a command that was asked about"] = began and says("began\n")(c.do()) and bool(napping(1)) and opened() == ""
     c.key("esc")
     res["busy: Esc stops the command"] = began and until(lambda: not napping(1))
     _, began = working(2)

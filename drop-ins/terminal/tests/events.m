@@ -172,7 +172,7 @@ static void the_events(void) {
     [commands addObject:[@"echo " stringByAppendingString:[@"" stringByPaddingToLength:246 withString:@"🩸" startingAtIndex:0]]];
     BOOL here = YES, there = YES, ghostty = YES, terminal = YES, front = YES;
     for (NSString *command in commands) {
-        NSString *kept = [command stringByAppendingString:@"\nexec \"$SHELL\" -l"];
+        NSString *kept = [NSString stringWithFormat:@"trap : INT\n%@\nexec \"$SHELL\" -l", command];
         reset(FINE);
         BOOL said = terminal_open(@"Rex", @"", command) == nil && g_count == 2;
         NSAppleEventDescriptor *event = said ? sent(0) : nil;

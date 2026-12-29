@@ -46,7 +46,7 @@ pub enum PanelMode {
     PickingHotkey,
     PickingLook,
     PickingCartridges,
-    Page { query: str, text: str },
+    Page { query: str, text: str, row: UiRow, asked: bool },
     PickingFor { query: str, id: str, file: str, typed: str, asks: bool },
 }
 
@@ -116,13 +116,15 @@ pub enum LauncherEffect {
     ReadCartridges,
     StartPage { id: str, request: str, title: str },
     StopPage,
-    ShowPage { text: str },
+    ShowPage { text: str, other: str, early: bool },
     RenderPick { id: str, file: str, query: str },
     RenderQuestionAgain,
     CopyPage { text: str },
     ShowFailure { message: str },
     Stop,
 }
+
+pub fn page_row() -> u64 { 0xFFFFFFFFu64 }
 
 pub fn cap_dismiss_on_activate() -> u32 { 1u32 }
 pub fn cap_revealable() -> u32 { 2u32 }
@@ -633,18 +635,11 @@ pub fn decode_ui_event(ev: UiEvent, qstr: str, now_ts: u64, cfg_stamp: u64) -> L
         LauncherEvent.RefreshRequested { manual: ev.row_index == 0u32, cfg_stamp: cfg_stamp, now_ts: now_ts }
     } else if ev.kind == 4u32 {
         LauncherEvent.Shown { now_ts: now_ts, cfg_stamp: cfg_stamp }
-    } else if ev.kind == 5u32 {
-        LauncherEvent.RowSecondary { op: SecondaryOp.Reveal, row_index: ev.row_index.to_u64(), now_ts: now_ts }
-    } else if ev.kind == 6u32 {
-        LauncherEvent.RowSecondary { op: SecondaryOp.Copy, row_index: ev.row_index.to_u64(), now_ts: now_ts }
-    } else if ev.kind == 18u32 {
-        LauncherEvent.RowSecondary { op: SecondaryOp.CopyFile, row_index: ev.row_index.to_u64(), now_ts: now_ts }
-    } else if ev.kind == 7u32 {
-        LauncherEvent.RowSecondary { op: SecondaryOp.Tab, row_index: ev.row_index.to_u64(), now_ts: now_ts }
+    } else if ev.kind == 5u32 || ev.kind == 6u32 || ev.kind == 18u32 || ev.kind == 7u32 || ev.kind == 9u32 {
+        let op = if ev.kind == 5u32 { SecondaryOp.Reveal } else if ev.kind == 6u32 { SecondaryOp.Copy } else if ev.kind == 18u32 { SecondaryOp.CopyFile } else if ev.kind == 7u32 { SecondaryOp.Tab } else { SecondaryOp.QuickLook }
+        LauncherEvent.RowSecondary { op: op, row_index: ev.row_index.to_u64(), now_ts: now_ts }
     } else if ev.kind == 8u32 {
         LauncherEvent.FilesReady
-    } else if ev.kind == 9u32 {
-        LauncherEvent.RowSecondary { op: SecondaryOp.QuickLook, row_index: ev.row_index.to_u64(), now_ts: now_ts }
     } else if ev.kind == 10u32 {
         LauncherEvent.RecentReady
     } else if ev.kind == 11u32 {
@@ -757,6 +752,20 @@ priv fn why_not_ask(text: str) -> str {
     if letters > 600u64 { "That is too long to show in full. Nothing was run." } else { "" }
 }
 
+priv fn words_for_other(row: UiRow) -> str {
+    let said = if row.detail.contains("⌘Return ") { row.detail } else { row.keys }
+    let at = said.find("⌘Return ") ?? said.len()
+    let end = said.find_from("  ·  ", at) ?? said.len()
+    if at < end && end <= at + 40u64 { said[at..end].clone() } else { "⌘Return for the other action" }
+}
+
+priv fn do_other(mut state: LauncherState, move row: UiRow, now_ts: u64, mut out: Vec<LauncherEffect>) {
+    row.kind = 4u8
+    row.target = row.other.clone()
+    row.other = ""
+    activate_row(mut state, row, now_ts, mut out)
+}
+
 priv fn refuse(mut state: LauncherState, why: str, mut out: Vec<LauncherEffect>) {
     go_to_query(mut state, "", false, mut out)
     out.push(LauncherEffect.ShowFailure { message: why.clone() })
@@ -799,10 +808,15 @@ priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out:
                 out.push(LauncherEffect.RenderDeck)
             }
             ItemAction.OpenPage { id, request } => {
-                state.mode = PanelMode.Page { query: cur_q, text: "" }
+                let again = if state.mode is PanelMode.PickingFor { id, file, asks: true, .. } { "sure:${id}:${file}" } else { "" }
+                let asked = !again.is_empty()
+                let kept = clone_ui_row(row)
+                kept.keys = if row.other.is_empty() { "" } else if asked { "⌘Return to choose again" } else { words_for_other(row) }
+                if asked { kept.other = again }
                 show_query("", false, mut out)
                 out.push(LauncherEffect.StartPage { id: id.clone(), request: request.clone(), title: row.name.clone() })
-                out.push(LauncherEffect.ShowPage { text: "" })
+                out.push(LauncherEffect.ShowPage { text: "", other: kept.keys.clone(), early: !asked })
+                state.mode = PanelMode.Page { query: cur_q, text: "", row: move kept, asked: asked }
             }
             ItemAction.PickFor { id, file, asks } => {
                 state.mode = PanelMode.PickingFor { query: cur_q, id: id.clone(), file: file.clone(), typed: "", asks: asks }
@@ -939,14 +953,11 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
         LauncherEvent.Hidden { reason, now_ts } => {
             state.cur_ts = now_ts
             let keep = reason is DismissReason.Blur || reason is DismissReason.HotkeyToggle
-            if state.mode is PanelMode.Hidden { .. } {
-                if !keep {
-                    state.mode = PanelMode.Hidden { resume_query: "", dismissed_at: 0u64 }
-                }
-            } else if keep {
-                state.mode = PanelMode.Hidden { resume_query: active_query_of(state.mode), dismissed_at: now_ts }
-            } else {
-                state.mode = PanelMode.Hidden { resume_query: "", dismissed_at: 0u64 }
+            let closed = state.mode is PanelMode.Hidden { .. }
+            if !(closed && keep) {
+                state.mode = PanelMode.Hidden { resume_query: if keep { active_query_of(state.mode) } else { "" }, dismissed_at: if keep { now_ts } else { 0u64 } }
+            }
+            if !closed && !keep {
                 show_query("", false, mut out)
                 render_query("", mut out)
             }
@@ -1033,12 +1044,9 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                 if state.scroll == 0u64 && !rows.is_empty() { state.top_id = rows[0].id.clone() }
                 state.scroll = first
                 render_query(query, mut out)
-            } else if state.mode is PanelMode.PickingLook {
+            } else if state.mode is PanelMode.PickingLook || state.mode is PanelMode.PickingCartridges {
                 state.scroll = first
-                out.push(LauncherEffect.RenderLooks)
-            } else if state.mode is PanelMode.PickingCartridges {
-                state.scroll = first
-                out.push(LauncherEffect.RenderDeck)
+                out.push(if state.mode is PanelMode.PickingLook { LauncherEffect.RenderLooks } else { LauncherEffect.RenderDeck })
             }
         }
         LauncherEvent.Failed { message } => {
@@ -1046,10 +1054,10 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
         }
         LauncherEvent.CartridgeNews { page } => {
             out.push(LauncherEffect.ReadCartridges)
-            if state.mode is PanelMode.Page { query, .. } {
+            if state.mode is PanelMode.Page { query, row, asked, .. } {
                 if !page.is_empty() {
-                    state.mode = PanelMode.Page { query: query.clone(), text: page.clone() }
-                    out.push(LauncherEffect.ShowPage { text: page.clone() })
+                    out.push(LauncherEffect.ShowPage { text: page.clone(), other: row.keys.clone(), early: !asked })
+                    state.mode = PanelMode.Page { query: query.clone(), text: page.clone(), row: clone_ui_row(row), asked: asked }
                 }
             } else if state.mode is PanelMode.Visible { query } {
                 state.top_id = ""
@@ -1114,13 +1122,19 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             }
         }
         LauncherEvent.RowSecondary { op, row_index, now_ts } => {
-            if row_index < rows.len() && !(state.mode is PanelMode.PickingLook) {
+            if state.mode is PanelMode.Page { text, row, asked, .. } {
+                let ended = row_index == page_row() && !text.is_empty()
+                if op is SecondaryOp.Reveal && !row.keys.is_empty() && (ended || (!asked && row_index >= page_row() - 1u64)) {
+                    state.cur_ts = now_ts
+                    let from = clone_ui_row(row)
+                    out.push(LauncherEffect.StopPage)
+                    had_page = false
+                    do_other(mut state, move from, now_ts, mut out)
+                }
+            } else if row_index < rows.len() && !(state.mode is PanelMode.PickingLook) {
                 state.cur_ts = now_ts
                 if op is SecondaryOp.Reveal && !rows[row_index].other.is_empty() {
-                    let row = clone_ui_row(rows[row_index])
-                    row.kind = 4u8
-                    row.target = row.other.clone()
-                    activate_row(mut state, row, now_ts, mut out)
+                    do_other(mut state, clone_ui_row(rows[row_index]), now_ts, mut out)
                 } else if acted_row_of(state.mode) is .Some(acted) {
                     run_secondary(mut state, op, acted, now_ts, mut out)
                 } else {

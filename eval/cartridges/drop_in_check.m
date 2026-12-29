@@ -6,7 +6,7 @@ static NSString *g_failed_with = nil;
 static int g_failed = 0, g_told = 0;
 static uint64_t g_turn = 0, g_failed_turn = 0;
 static NSDate *g_failed_began = nil;
-_Atomic BOOL g_page_busy = NO;
+_Atomic BOOL g_page_busy = NO, g_page_fixed = NO;
 
 void bc_cartridge_put(NSString *id, NSString *news, BOOL answer) { (void)answer; g_put[id] = news; g_told++; }
 void bc_page_put(NSString *text) { g_page = text; }
@@ -169,6 +169,13 @@ static void check_script(void) {
     check(until(2, ^{ return [g_page isEqualToString:@"whole"]; }) && !g_page_busy, "the next answer ends it");
     reply(@"{\"request\":\"work\",\"page\":\"odd\",\"busy\":\"yes\"}", @"pwork");
     check(!until(0.5, ^{ return [g_page isEqualToString:@"odd"]; }) && !g_page_busy, "an answer with an odd busy is left out");
+    check(!g_page_fixed, "a page has the usual font");
+    reply(@"{\"request\":\"work\",\"page\":\"col\\tumns\",\"fixed\":true}", @"pwork");
+    check(until(2, ^{ return [g_page isEqualToString:@"col\tumns"]; }) && g_page_fixed && !g_page_busy, "unless it asks for the fixed-width one, which keeps tabs");
+    reply(@"{\"request\":\"work\",\"page\":\"odd\",\"fixed\":\"yes\"}", @"pwork");
+    check(!until(0.5, ^{ return [g_page isEqualToString:@"odd"]; }), "an answer with an odd fixed is left out");
+    reply(@"{\"request\":\"work\",\"page\":\"plain\"}", @"pwork");
+    check(until(2, ^{ return [g_page isEqualToString:@"plain"]; }) && !g_page_fixed, "and the next answer decides again");
     reply(@"{\"request\":\"old\",\"page\":\"old\",\"busy\":true}", @"pwork");
     check(!until(0.5, ^{ return (BOOL)g_page_busy; }), "another page's answer can't make this one busy");
     bc_dropin_page_stop();

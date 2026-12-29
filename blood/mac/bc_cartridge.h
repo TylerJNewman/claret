@@ -38,7 +38,7 @@ void bc_cartridge_news(const char *name, NSString *news);
 void bc_cartridge_answer(const char *name, NSString *news);
 NSString *bc_screen_refusal(BOOL allowed);
 void bc_page_put(NSString *text);
-extern _Atomic BOOL g_page_busy;
+extern _Atomic BOOL g_page_busy, g_page_fixed;
 
 uint64_t bc_begin(void);
 uint64_t bc_turn(void);

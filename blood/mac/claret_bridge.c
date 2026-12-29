@@ -282,8 +282,8 @@ void bc_ui_page_stop(void) {
     if (g_api != NULL) g_api->page_stop();
 }
 
-void bc_ui_show_page(const uint8_t *text_ptr, size_t text_len, const uint8_t *keys_ptr, size_t keys_len) {
-    if (g_api != NULL) g_api->show_page(text_ptr, text_len, keys_ptr, keys_len);
+void bc_ui_show_page(const uint8_t *text_ptr, size_t text_len, const uint8_t *other_ptr, size_t other_len, uint32_t early) {
+    if (g_api != NULL) g_api->show_page(text_ptr, text_len, other_ptr, other_len, early);
 }
 
 void bc_ui_shutdown(void) {
