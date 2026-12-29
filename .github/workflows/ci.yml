@@ -83,7 +83,7 @@ jobs:
             echo "Domain policy or activating focus call leaked into bc_panel.m" >&2
             exit 1
           fi
-          if grep -rnE '^\s*(//|/\*)' blood/*.blood blood/cartridges docs/example-cartridge blood/mac/*.h blood/mac/*.c blood/mac/*.m; then
+          if grep -rnE '^\s*(//|/\*)' blood/*.blood blood/cartridges docs/example-cartridge drop-ins blood/mac/*.h blood/mac/*.c blood/mac/*.m; then
             echo "Code comments found in blood/ sources" >&2
             exit 1
           fi
@@ -110,6 +110,19 @@ jobs:
           bash eval/cartridges/drop_in_check.sh
           python3 eval/cartridges/drop_ins.py
           python3 eval/cartridges/drop_asks.py
+
+      - name: Check the Browser drop-in
+        run: |
+          bash drop-ins/browser/tests/check.sh
+          python3 drop-ins/browser/tests/on_screen.py "$RUNNER_TEMP/browser"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-drop-in
+          path: ${{ runner.temp }}/browser
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Check that a signed update is still the same app
         run: bash eval/signing_check.sh
@@ -195,3 +208,20 @@ jobs:
         env:
           RECORD_CHECK_NOTHING_PRIVATE: "1"
         run: bash eval/cartridges/record_check.sh
+
+  browser:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - *checkout
+
+      - name: Try the Browser drop-in with the real Chrome
+        run: python3 drop-ins/browser/tests/real_browser.py "/Applications/Google Chrome.app" Chrome com.google.Chrome Google/Chrome chrome "$RUNNER_TEMP/evidence"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-browser
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: ignore
+          retention-days: 14
