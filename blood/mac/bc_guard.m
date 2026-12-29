@@ -6,6 +6,7 @@
 #import <sys/wait.h>
 
 static const int BC_GUARD_MISSES = 3;
+static const int BC_GUARD_COPY_TENTHS = 50;
 static dispatch_source_t g_guard_timer = nil;
 static atomic_ullong g_guard_answered;
 
@@ -70,7 +71,7 @@ static uint64_t bc_guard_started(pid_t pid) {
     struct kinfo_proc info = {0};
     size_t size = sizeof(info);
     int what[] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, pid };
-    if (sysctl(what, 4, &info, &size, NULL, 0) != 0 || size == 0) {
+    if (sysctl(what, 4, &info, &size, NULL, 0) != 0 || size == 0 || info.kp_proc.p_stat == SZOMB) {
         return UINT64_MAX;
     }
     struct timeval at = info.kp_proc.p_starttime;
@@ -84,6 +85,7 @@ void bc_guard_only_copy(BOOL tell) {
             return;
         }
         uint64_t mine = bc_guard_started(getpid());
+        int waits = BC_GUARD_COPY_TENTHS;
         for (NSRunningApplication *other in [NSRunningApplication runningApplicationsWithBundleIdentifier:me]) {
             pid_t pid = other.processIdentifier;
             if (pid <= 0 || pid == getpid() || other.isTerminated) {
@@ -91,6 +93,13 @@ void bc_guard_only_copy(BOOL tell) {
             }
             uint64_t theirs = bc_guard_started(pid);
             if (theirs > mine || (theirs == mine && pid > getpid())) {
+                continue;
+            }
+            while (waits > 0 && bc_guard_started(pid) == theirs) {
+                usleep(100000);
+                waits--;
+            }
+            if (bc_guard_started(pid) != theirs) {
                 continue;
             }
             NSString *where = other.bundleURL.path.stringByAbbreviatingWithTildeInPath ?: @"another folder";

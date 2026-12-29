@@ -46,6 +46,12 @@ grep -q "already running from .*/applications/Claret.app" "$WORK_DIR/downloads.l
 kill -0 "$FIRST" || fail "the first copy quit too"
 echo "ok: a second copy quits, and the first keeps running"
 
+if FOUND="$("$ROOT_DIR/packaging/still-running.sh" test.claret.second-copy 1)"; then fail "the installer would miss a copy that is still running"; fi
+[[ "$FOUND" == */applications/Claret.app ]] || fail "the installer would name the wrong copy: $FOUND"
+"$ROOT_DIR/packaging/still-running.sh" test.claret.not-running 1 || fail "the installer would stop when no copy is running"
+kill -0 "$FIRST" || fail "looking for running copies quit one"
+echo "ok: the installer finds a copy that is still running, and leaves it alone"
+
 start other || fail "an app with another ID was stopped"
 echo "ok: an app with another ID still runs"
 
@@ -58,6 +64,20 @@ echo "ok: the other copy starts once the first has quit"
 
 kill "$SECOND"
 wait "$SECOND" 2>/dev/null || true
+sleep 1
+start applications slow || fail "the first copy did not start"
+SLOW=$PID
+sleep 1
+kill "$SLOW"
+sleep 0.2
+kill -0 "$SLOW" || fail "the slow copy quit too soon for this check"
+start downloads || fail "a copy quit because the old one took 2 seconds to exit, so none was left"
+NEXT=$PID
+kill -0 "$SLOW" 2>/dev/null && fail "the slow copy was still running"
+echo "ok: a copy waits for an old one that takes 2 seconds to exit"
+
+kill "$NEXT"
+wait "$NEXT" 2>/dev/null || true
 sleep 1
 start applications unguarded || fail "the first copy did not start"
 sleep 1

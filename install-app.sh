@@ -24,6 +24,16 @@ for arg in "$@"; do
   esac
 done
 
+stop_if_still_running() {
+  local where
+  if ! where="$("$ROOT_DIR/packaging/still-running.sh" com.tylerjnewman.claret 5)"; then
+    echo "Installed $APP_DIR, but did not start it: another Claret is still running." >&2
+    echo "$where" >&2
+    echo "Quit it from its menu bar icon, then run: open \"$APP_DIR\"" >&2
+    exit 1
+  fi
+}
+
 bash "$ROOT_DIR/build.sh"
 
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
@@ -188,10 +198,12 @@ SWIFT
       launchctl print "gui/$(id -u)/com.tylerjnewman.claret" >/dev/null 2>&1 || break
       sleep 0.2
     done
+    stop_if_still_running
     launchctl bootstrap "gui/$(id -u)" "$PLIST_PATH"
     launchctl kickstart -k "gui/$(id -u)/com.tylerjnewman.claret"
   fi
 elif [[ "$OPEN_NOW" == "1" ]]; then
+  stop_if_still_running
   open "$APP_DIR"
 fi
 
