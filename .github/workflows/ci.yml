@@ -221,6 +221,16 @@ jobs:
         timeout-minutes: 5
         run: python3 drop-ins/browser/tests/real_browser.py "/Applications/Google Chrome.app" Chrome com.google.Chrome Google/Chrome chrome "$RUNNER_TEMP/evidence"
 
+      - name: Find out why tabs stayed off
+        if: always()
+        timeout-minutes: 15
+        env:
+          PROBE: 1
+        run: |
+          pkill -x "Google Chrome" || true
+          sleep 3
+          python3 drop-ins/browser/tests/real_browser.py "/Applications/Google Chrome.app" Chrome com.google.Chrome Google/Chrome chrome "$RUNNER_TEMP/probe"
+
       - name: Try it in a test copy of Claret
         if: always()
         run: |
