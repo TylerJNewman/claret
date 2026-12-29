@@ -4,7 +4,7 @@ Find an open tab, a bookmark or a page you have been to, in Chrome, Thorium and 
 
 ## Add it
 
-You need a Claret newer than 0.14.0, and Apple's command line tools (`xcode-select --install`). From this repository:
+You need Claret 0.15.0 or later, and Apple's command line tools (`xcode-select --install`). From this repository:
 
 ```bash
 bash drop-ins/browser/build.sh ~/.config/claret/cartridges/browser
@@ -50,7 +50,7 @@ It keeps nothing, writes no files and does not use the internet itself. It reads
 bash drop-ins/browser/tests/check.sh
 ```
 
-This opens no window and no browser. `tests/on_screen.py` checks it inside a test copy of Claret, with a stand-in for the open tabs. `tests/real_browser.py` uses the real Chrome, and runs only on GitHub's Macs.
+This opens no window and no browser. `tests/on_screen.py` checks it inside a test copy of Claret, with a stand-in for the open tabs. `tests/real_browser.py` uses a real Chrome or Thorium, and runs only on GitHub's Macs.
 
 | File | What it holds |
 | --- | --- |

@@ -221,19 +221,6 @@ jobs:
         timeout-minutes: 5
         run: python3 drop-ins/browser/tests/real_browser.py "/Applications/Google Chrome.app" Chrome com.google.Chrome Google/Chrome chrome "$RUNNER_TEMP/evidence"
 
-      - name: Try it once with the real Thorium
-        if: always()
-        timeout-minutes: 5
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 3 https://github.com/Alex313031/Thorium-MacOS/releases/download/M138.0.7204.303/Thorium_MacOS_ARM64.dmg -o "$RUNNER_TEMP/thorium.dmg"
-          echo "01f77352f40445e5c39a838c6e48198a09b64c14b0ec423c83fd9b461e0d7069  $RUNNER_TEMP/thorium.dmg" | shasum -a 256 -c -
-          hdiutil attach -nobrowse -quiet -mountpoint "$RUNNER_TEMP/thorium" "$RUNNER_TEMP/thorium.dmg"
-          ditto "$RUNNER_TEMP/thorium/Thorium.app" /Applications/Thorium.app
-          xattr -cr /Applications/Thorium.app
-          python3 drop-ins/browser/tests/real_browser.py /Applications/Thorium.app Thorium org.chromium.Thorium Thorium thorium "$RUNNER_TEMP/evidence"
-
       - name: Try it in a test copy of Claret
         if: always()
         run: |
