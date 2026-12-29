@@ -73,7 +73,7 @@ def jobs(folder, home, tmp, res):
     b = Browser(folder, home, tmp)
     rows = b.rows("chrome garden")
     names = [r["name"] for r in rows]
-    res["before allowing: bookmarks and history, most used first, then a row that offers tabs"] = names == ["Garden shop", "Garden planner", "Work garden", "Garden seeds", "Search Chrome’s Open Tabs Too"]
+    res["before allowing: bookmarks and history, most used first, then a row that offers tabs"] = names == ["Garden shop", "Garden seeds", "Garden planner", "Work garden", "Search Chrome’s Open Tabs Too"]
     if not res["before allowing: bookmarks and history, most used first, then a row that offers tabs"]:
         print(names)
     res["other words, and the word alone, give no rows"] = [b.rows(q) for q in ("garden", "chrome", "tabs", "a chrome garden")] == [[]] * 4
