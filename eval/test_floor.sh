@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-MIN_TESTS=146
+MIN_TESTS=148
 
 ROOT_DIR="$(cd "${1:-$(dirname "$0")/..}" && pwd)"
 COUNT="$(find "$ROOT_DIR/blood" -name '*_tests.blood' -not -path '*/.blood/*' -exec grep -hE '^test "' {} + | wc -l | tr -d '[:space:]')"
