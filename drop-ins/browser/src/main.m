@@ -50,7 +50,6 @@ static void browser_answer(void) {
 static void browser_add(BrowserKnown *known, BrowserKnown *open) {
     known->access = open->access;
     known->pages = browser_with_visits([open->pages arrayByAddingObjectsFromArray:known->pages]);
-    return YES;
 }
 
 static BrowserKnown *browser_look(size_t browser) {
