@@ -142,6 +142,19 @@ def jobs(folder, home, tmp, res):
     res["a closed input ends it"] = b.p.wait(2) == 0
     b.kill()
 
+    (home / "slow").touch()
+    b = Browser(folder, home, tmp)
+    began = time.time()
+    first = b.names("bookmarks garden")
+    took = time.time() - began
+    b.send({"event": "typed", "query": "chrome garden", "now": 0})
+    late = b.until(lambda a: a.get("query") == "chrome garden" and any(r["name"].startswith("Tab ") for r in a["rows"]), 1)
+    b.send({"event": "typed", "query": "tabs 499", "now": 0})
+    tabs = b.until(lambda a: a.get("query") == "tabs 499" and a["rows"], 5)
+    res["a browser that does not answer holds nothing up, and its tabs come later"] = len(first) == 3 and took < 1.6 and late is None and tabs["rows"][0]["name"].startswith("Tab 499")
+    b.kill()
+    (home / "slow").unlink()
+
     big.write_bytes(b"SQLite format 3\0" + b"\xff" * 5000)
     (home / made_up.SUPPORT / "Google/Chrome/Default/Bookmarks").write_text('{"roots": {"other": {"children": [5, {"type": "url"}, {"type": "url", "name": 7, "url": []}]}, "x": 5}}')
     b = Browser(folder, home, tmp)

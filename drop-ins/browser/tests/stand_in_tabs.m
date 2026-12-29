@@ -8,6 +8,9 @@ browser_access_t browser_access(size_t browser, BOOL ask) {
     if (browser != 0) {
         return BROWSER_CLOSED;
     }
+    if ([NSFileManager.defaultManager fileExistsAtPath:stand_in_path(@"slow")]) {
+        [NSThread sleepForTimeInterval:3];
+    }
     if (ask) {
         [@"" writeToFile:stand_in_path(@"allowed") atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     }

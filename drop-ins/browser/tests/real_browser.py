@@ -55,6 +55,21 @@ def shot(name):
     subprocess.run(["screencapture", "-x", str(SHOTS / f"{NAME}-{name}.png")], check=False)
 
 
+def settled(b, query, true, secs=6):
+    b.send({"event": "typed", "query": query, "now": int(time.time())})
+    last = []
+
+    def ready(answer):
+        if answer.get("query") == query:
+            last[:] = answer["rows"]
+        return answer.get("query") == query and true(answer["rows"])
+
+    if b.until(ready, secs) is None:
+        print("not as expected for", query, [r["name"] for r in last])
+        print(subprocess.run(["sample", str(b.p.pid), "1"], capture_output=True, text=True).stdout[:6000])
+    return last
+
+
 def main():
     SHOTS.mkdir(parents=True, exist_ok=True)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
@@ -70,8 +85,10 @@ def main():
     run.write_text(f'#!/bin/sh\nexec "{WORK}/apart" "{folder}/real"\n')
     run.chmod(0o755)
 
+    subprocess.run(["xattr", "-cr", APP], check=False)
+
     def start(*urls, more=()):
-        subprocess.run(["open", "-na", APP, "--args", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", *more, *urls], check=True)
+        subprocess.run(["open", "-na", APP, "--args", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", *more, *urls], check=True, timeout=30)
 
     start(f"{site}/red-lantern", f"{site}/blue-lantern", f"{site}/green-lantern")
     time.sleep(8)
@@ -94,14 +111,14 @@ def main():
     for client, kind in ((str(folder / "real"), 1), ("claret-browser", 0)):
         let(client, kind, 0)
     b.send({"event": "open"})
-    refused = b.names("tabs ")
+    refused = [r["name"] for r in settled(b, "tabs ", bool)]
     print("refused:", refused)
     res["it says when tabs are off"] = refused == [f"{NAME}’s Open Tabs Are Off"]
     for client, kind in ((str(folder / "real"), 1), ("claret-browser", 0)):
         let(client, kind, 2)
     b.send({"event": "open"})
     began = time.time()
-    rows = b.rows("tabs lantern")
+    rows = settled(b, "tabs lantern", lambda rows: len(rows) == 4)
     print(f"tabs, in {(time.time() - began) * 1000:.0f} ms:", json.dumps(rows, ensure_ascii=False))
     names = sorted(r["name"] for r in rows)
     res["it lists the open tabs of both windows, and not the incognito one"] = names == ["Blue Lantern", "Green Lantern", "Red Lantern", "Second Window Lantern"]

@@ -12,7 +12,7 @@ bash drop-ins/browser/build.sh ~/.config/claret/cartridges/browser
 
 Open Claret, type `cartridges`, and turn on Browser. Claret warns you first, because a drop-in can do anything a program you start can do. Read [`src`](src) before you turn it on.
 
-Bookmarks and history work right away. For open tabs, pick `Search Chrome's Open Tabs Too` once, and macOS asks whether to allow it. It asks once for each browser, and again after you build this with changes.
+Bookmarks and history work right away. For open tabs, pick `Search Chrome's Open Tabs Too` once, and macOS asks whether to allow it. If a browser is too busy to answer, bookmarks and history are shown first and its tabs follow. macOS asks once for each browser, and again after you build this with changes.
 
 To remove it, turn it off and delete `~/.config/claret/cartridges/browser`.
 

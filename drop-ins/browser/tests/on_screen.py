@@ -45,7 +45,7 @@ def jobs(c, home, shots):
 
     s = typed("chrome garden", "Garden shop")
     shot("before")
-    res["bookmarks and history come first, with a row that offers tabs"] = names(s)[:5] == ["Garden shop", "Garden planner", "Work garden", "Garden seeds", "Search Chrome’s Open Tabs Too"] and s["selected"] == 0
+    res["bookmarks and history come first, with a row that offers tabs"] = names(s)[:5] == ["Garden shop", "Garden seeds", "Garden planner", "Work garden", "Search Chrome’s Open Tabs Too"] and s["selected"] == 0
     reach(c, "Search Chrome’s Open Tabs Too")
     c.key("return")
     end = time.time() + 3

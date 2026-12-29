@@ -6,7 +6,9 @@
 
 enum { BROWSER_KEEP = 60 };
 
-static dispatch_queue_t g_work = nil;
+static dispatch_queue_t g_work = nil, g_asking = nil;
+static NSString *g_query = @"";
+static uint64_t g_now = 0;
 static NSMutableDictionary<NSNumber *, BrowserKnown *> *g_known = nil;
 static uint64_t g_used = 0;
 static _Atomic uint64_t g_newest = 0;
@@ -33,24 +35,55 @@ static void browser_say(NSDictionary *answer) {
     [turn unlock];
 }
 
+static NSArray<BrowserKnown *> *browser_all(void) {
+    NSMutableArray<BrowserKnown *> *all = [NSMutableArray array];
+    for (size_t i = 0; i < BROWSER_COUNT; i++) {
+        [all addObject:g_known[@(i)] ?: [BrowserKnown new]];
+    }
+    return all;
+}
+
+static void browser_answer(void) {
+    browser_say(@{ @"query": g_query, @"rows": browser_rows(g_query, browser_all(), g_now) });
+}
+
+static BOOL browser_add(BrowserKnown *known, BrowserKnown *open) {
+    known->access = open->access;
+    known->pages = browser_with_visits([open->pages arrayByAddingObjectsFromArray:known->pages]);
+    return YES;
+}
+
 static BrowserKnown *browser_look(size_t browser) {
     BrowserKnown *known = [BrowserKnown new];
-    known->pages = @[];
-    if (access(browser_folder(browser).fileSystemRepresentation, R_OK) == 0) {
-        known->access = browser_access(browser, NO);
-        NSArray<BrowserPage *> *tabs = known->access == BROWSER_ALLOWED ? browser_tabs(browser) : @[];
-        known->pages = browser_with_visits([tabs arrayByAddingObjectsFromArray:browser_saved(browser)]);
+    if (access(browser_folder(browser).fileSystemRepresentation, R_OK) != 0) {
+        return known;
+    }
+    BrowserKnown *open = [BrowserKnown new];
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    __block BOOL added = NO;
+    dispatch_async(g_asking, ^{
+        open->access = browser_access(browser, NO);
+        open->pages = open->access == BROWSER_ALLOWED ? browser_tabs(browser) : @[];
+        dispatch_semaphore_signal(done);
+        dispatch_async(g_work, ^{
+            if (!added && g_known[@(browser)] == known) {
+                added = browser_add(known, open);
+                browser_answer();
+            }
+        });
+    });
+    known->pages = browser_with_visits(browser_saved(browser));
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)) == 0) {
+        added = browser_add(known, open);
     }
     return known;
 }
 
-static NSArray<BrowserKnown *> *browser_known(unsigned wanted) {
-    NSMutableArray<BrowserKnown *> *all = [NSMutableArray array];
+static void browser_learn(unsigned wanted) {
     for (size_t i = 0; i < BROWSER_COUNT; i++) {
         if ((wanted & 1u << i) != 0 && g_known[@(i)] == nil) {
             g_known[@(i)] = browser_look(i);
         }
-        [all addObject:g_known[@(i)] ?: [BrowserKnown new]];
     }
     uint64_t used = ++g_used;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, BROWSER_KEEP * (int64_t)NSEC_PER_SEC), g_work, ^{
@@ -58,15 +91,19 @@ static NSArray<BrowserKnown *> *browser_known(unsigned wanted) {
             [g_known removeAllObjects];
         }
     });
-    return all;
 }
 
 static void browser_typed(NSString *query, uint64_t now) {
     unsigned wanted = browser_scope(query).browsers;
-    browser_say(@{ @"query": query, @"rows": wanted == 0 ? @[] : browser_rows(query, browser_known(wanted), now) });
+    g_query = query;
+    g_now = now;
+    if (wanted != 0) {
+        browser_learn(wanted);
+    }
+    browser_answer();
     unsigned soon = wanted == 0 ? browser_scope([query stringByAppendingString:@" "]).browsers : 0;
     if (soon != 0) {
-        browser_known(soon);
+        browser_learn(soon);
     }
 }
 
@@ -149,6 +186,7 @@ int main(void) {
     @autoreleasepool {
         signal(SIGPIPE, SIG_IGN);
         g_work = dispatch_queue_create("claret.browser", DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL);
+        g_asking = dispatch_queue_create("claret.browser.asking", DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL);
         g_known = [NSMutableDictionary dictionary];
         [NSThread detachNewThreadWithBlock:^{
             browser_listen();
