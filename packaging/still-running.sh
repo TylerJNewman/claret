@@ -5,9 +5,10 @@ ID="$1"
 SECONDS_TO_WAIT="$2"
 
 copies() {
-  local app
+  local app path
   lsappinfo find "bundleid=$ID" | { grep -oE 'ASN:0x[0-9a-f]+-0x[0-9a-f]+' || true; } | while read -r app; do
-    lsappinfo info -only bundlepath "$app" | sed -n 's/.*bundle path="\(.*\)"$/\1/p'
+    path="$(lsappinfo info -only bundlepath "$app" | sed -n 's/.*="\(\/.*\)"$/\1/p' || true)"
+    echo "${path:-$ID, in a folder macOS did not name}"
   done
 }
 
