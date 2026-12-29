@@ -32,8 +32,8 @@ jobs:
         with:
           path: |
             ~/.blood/toolchains/v0.0.22
-            blood/.blood/pkgs
-          key: blood-v0.0.22-macos-arm64-${{ hashFiles('blood/package.lock') }}
+            packages/.blood/pkgs
+          key: blood-v0.0.22-macos-arm64-${{ hashFiles('packages/package.lock') }}
           restore-keys: |
             blood-v0.0.22-macos-arm64-
 
@@ -185,7 +185,7 @@ jobs:
       - *install
 
       - name: Fetch packages
-        run: cd blood && "$HOME/.blood/bin/blood" pkg fetch
+        run: bash fetch.sh
 
       - name: Check that every cartridge can be removed, and a new one added
         run: bash eval/cartridges/check_removable.sh

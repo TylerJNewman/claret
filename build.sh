@@ -16,8 +16,8 @@ if [[ ! -x "$BLOOD_BIN" ]]; then
 fi
 
 "$ROOT_DIR/plug.sh"
+BLOOD_BIN="$BLOOD_BIN" "$ROOT_DIR/fetch.sh"
 cd "$ROOT_DIR/blood"
-"$BLOOD_BIN" pkg fetch --offline >/dev/null 2>&1 || "$BLOOD_BIN" pkg fetch
 "$BLOOD_BIN" check
 "$BLOOD_BIN" test
 [[ "$(uname -s)" == "Darwin" ]] && export BLOOD_CC="${BLOOD_CC:-$ROOT_DIR/blood/mac/link/clang}"
@@ -48,5 +48,6 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   strip -x "$ROOT_DIR/blood/libclaret_ui.dylib"
   codesign --force --sign - "$ROOT_DIR/blood/claret" 2>/dev/null
   codesign --force --sign - "$ROOT_DIR/blood/libclaret_ui.dylib" 2>/dev/null
+  echo "Size: $(cat "$ROOT_DIR/blood/claret" "$ROOT_DIR/blood/libclaret_ui.dylib" | wc -c | tr -d ' ') of 1000000 bytes"
 fi
 echo "Built $ROOT_DIR/blood/claret ($(ls -lh "$ROOT_DIR/blood/claret" | awk '{print $5}'))"

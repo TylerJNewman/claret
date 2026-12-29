@@ -2,7 +2,7 @@ Package {
     name: "claret",
     entry: "claret.main",
     deps: [
-        Dep { name: "fuzzy", source: .Blood },
+        Dep { name: "fuzzy", source: .Path { path: "pkg/fuzzy" } },
     ],
     ffi: Ffi {
         symbols: ["bc_*"],

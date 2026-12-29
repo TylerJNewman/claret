@@ -2,6 +2,8 @@
 __pycache__/
 *.pyc
 blood/.blood/
+blood/pkg/
+packages/.blood/
 blood/claret
 blood/claret-*
 blood/libclaret_ui.dylib

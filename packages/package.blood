@@ -1,0 +1,6 @@
+Package {
+    name: "claret_packages",
+    deps: [
+        Dep { name: "fuzzy", source: .Blood },
+    ],
+}
