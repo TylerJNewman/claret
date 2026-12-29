@@ -61,6 +61,7 @@ pub struct LauncherState {
     last_recent_ts: u64,
     cur_ts: u64,
     scroll: u64,
+    top_id: str,
 }
 
 pub enum LauncherEvent {
@@ -154,11 +155,13 @@ pub fn shows_inline_files(q: str) -> bool {
     q.len() >= min_inline_file_query() && !q.starts_with(">") && !is_path_query(q)
 }
 pub fn min_inline_file_score() -> i64 { 300 }
+pub fn lowest_score() -> i64 { -1000000000000000 }
 
 pub fn append_inline_files(mut rows: Vec<UiRow>, files: Vec<UiRow>) {
-    let strong = Vec.with_capacity<UiRow>(max_inline_files())
+    let room = std.num.max(max_inline_files(), max_result_rows() - std.num.min(rows.len(), max_result_rows()))
+    let strong = Vec.with_capacity<UiRow>(room)
     let i: u64 = 0u64
-    while i < files.len() && strong.len() < max_inline_files() {
+    while i < files.len() && strong.len() < room {
         if files[i].score >= min_inline_file_score() {
             strong.push(clone_ui_row(files[i]))
         }
@@ -172,6 +175,16 @@ pub fn append_inline_files(mut rows: Vec<UiRow>, files: Vec<UiRow>) {
     while j < strong.len() {
         rows.push(clone_ui_row(strong[j]))
         j += 1u64
+    }
+}
+
+pub fn add_unseen_rows(from: Vec<UiRow>, lowest: i64, mut rows: Vec<UiRow>) {
+    let seen = Set.new<str>()
+    for r in rows {
+        let _ = seen.insert(if r.id.is_empty() { "file:${r.target}" } else { r.id.clone() })
+    }
+    for r in from {
+        if r.score >= lowest && seen.insert(r.id.clone()) { rows.push(clone_ui_row(r)) }
     }
 }
 
@@ -398,6 +411,7 @@ pub fn row_detail_of(kind: u8, target: str) -> str {
 }
 
 pub fn max_browse_rows() -> u64 { 256u64 }
+pub fn max_found_files() -> u64 { 100u64 }
 
 pub fn scroll_start(first: u64, total: u64) -> u64 {
     if total <= 8u64 { 0u64 } else if first > total - 8u64 { total - 8u64 } else { first }
@@ -592,6 +606,7 @@ pub fn make_launcher_state(home: str, move cfg: Config, walk_sig: u64, cfg_stamp
         last_recent_ts: 0u64,
         cur_ts: now_ts,
         scroll: 0u64,
+        top_id: "",
     }
 }
 
@@ -844,9 +859,9 @@ priv fn note_failed_search(state: LauncherState, ev: LauncherEvent, rows: Vec<Ui
         _ => false,
     }
     if gave_up && state.cfg.failed_searches && state.mode is PanelMode.Visible { query } {
-        let answered = !rows.is_empty() && rows[0].id.is_empty()
-        if query.len() >= min_inline_file_query() && !is_path_query(query) && !is_help_query(query) && !answered {
-            out.push(LauncherEffect.SaveFailedSearch { query: query.clone(), top_id: if rows.is_empty() { "nothing" } else { rows[0].id.clone() } })
+        let top = if state.scroll > 0u64 { state.top_id.clone() } else if rows.is_empty() { "nothing" } else { rows[0].id.clone() }
+        if query.len() >= min_inline_file_query() && !is_path_query(query) && !is_help_query(query) && !top.is_empty() {
+            out.push(LauncherEffect.SaveFailedSearch { query: query.clone(), top_id: top })
         }
     }
 }
@@ -1015,6 +1030,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
         }
         LauncherEvent.ScrollTo { first } => {
             if state.mode is PanelMode.Visible { query } {
+                if state.scroll == 0u64 && !rows.is_empty() { state.top_id = rows[0].id.clone() }
                 state.scroll = first
                 render_query(query, mut out)
             } else if state.mode is PanelMode.PickingLook {
@@ -1036,6 +1052,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                     out.push(LauncherEffect.ShowPage { text: page.clone() })
                 }
             } else if state.mode is PanelMode.Visible { query } {
+                state.top_id = ""
                 render_query(query, mut out)
             } else if state.mode is PanelMode.PickingCartridges {
                 out.push(LauncherEffect.RenderDeck)

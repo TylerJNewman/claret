@@ -166,9 +166,10 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 |---|---|
 | `Cmd+Space` (fallback `Option+Space`) | Toggle Claret |
 | `Up` / `Down` or `Ctrl+P` / `Ctrl+N` | Move selection |
+| `Option+Up` / `Option+Down` | Jump eight rows. Every list scrolls when there are more results than fit |
 | `Return` | Open or switch to app, or open file, folder, or command. While browsing, go into a folder. With no match, search in Finder |
 | `>` | Search files |
-| `~/` or `/` | Browse folders live, scrolling past the first eight |
+| `~/` or `/` | Browse folders live |
 | `Tab` / `Shift+Tab` | Go into a folder, or back up |
 | `Cmd+K` or right-click | List everything you can do with the selected row |
 | `Cmd+Y` | Quick Look preview |

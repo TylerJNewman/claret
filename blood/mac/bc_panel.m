@@ -1331,12 +1331,12 @@ static void bc_show_keys(BOOL shown) {
 
 static BOOL bc_scroll_to(int64_t first) {
     int64_t last = (int64_t)g_total - (int64_t)g_result_count;
-    first = MAX(0, MIN(first, last));
-    if (last <= 0 || first == (int64_t)g_first) {
+    first = MAX(0, first);
+    if (last <= 0 || MIN(first, last) == (int64_t)g_first) {
         return NO;
     }
-    g_first = (uint32_t)first;
-    bc_emit_event(BC_EV_SCROLL, g_first);
+    g_first = (uint32_t)MIN(first, last);
+    bc_emit_event(BC_EV_SCROLL, (uint32_t)first);
     return YES;
 }
 
@@ -1372,8 +1372,9 @@ static void bc_move_selection(int32_t by) {
             g_announce = YES;
             return;
         }
-        g_selected = down ? 0 : n - 1;
-        if (bc_scroll_to(down ? 0 : (int64_t)g_total)) {
+        BOOL page = by * by > 1;
+        g_selected = down == page ? n - 1 : 0;
+        if (!page && bc_scroll_to(down ? 0 : UINT32_MAX)) {
             g_announce = YES;
             return;
         }
@@ -1730,6 +1731,11 @@ static void bc_capture_key(NSEvent *event) {
         return;
     }
     if (event.type == NSEventTypeKeyDown && event.isARepeat && (event.keyCode == 36 || event.keyCode == 76)) {
+        return;
+    }
+    if (event.type == NSEventTypeKeyDown && (event.keyCode == 125 || event.keyCode == 126) &&
+        (event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagControl | NSEventModifierFlagOption)) == NSEventModifierFlagOption) {
+        bc_move_selection(event.keyCode == 125 ? BC_MAX_RESULTS : -BC_MAX_RESULTS);
         return;
     }
     [super sendEvent:event];
@@ -2771,7 +2777,7 @@ int32_t bc_ui_wait_event(
         } else if (g_cartridge_flag) {
             out_ev->kind = BC_EV_CARTRIDGE;
             g_cartridge_flag = NO;
-            BOOL answered = g_cartridge_answer && (g_mode_flags & BC_MODE_ACTIONS) == 0u;
+            BOOL answered = g_cartridge_answer && g_first == 0u && (g_mode_flags & BC_MODE_ACTIONS) == 0u;
             g_cartridge_answer = NO;
             if (answered) {
                 g_selected = 0;
