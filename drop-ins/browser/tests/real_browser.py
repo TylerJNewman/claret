@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import faulthandler, http.server, json, os, shutil, sqlite3, subprocess, sys, tempfile, threading, time
+import faulthandler, getpass, http.server, json, os, shutil, sqlite3, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
@@ -30,11 +30,26 @@ class Page(http.server.BaseHTTPRequestHandler):
         pass
 
 
+def tccd(signal):
+    subprocess.run(["killall", f"-{signal}", "-u", getpass.getuser(), "tccd"], check=True)
+
+
 def let(client, kind, value):
-    db = sqlite3.connect(TCC)
-    db.execute("INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags) VALUES ('kTCCServiceAppleEvents', ?, ?, ?, 3, 1, 0, ?, 0)", (client, kind, value, BUNDLE))
-    db.commit()
-    db.close()
+    for turn in range(20):
+        db = sqlite3.connect(TCC, timeout=0.2)
+        tccd("STOP")
+        try:
+            db.execute("INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags) VALUES ('kTCCServiceAppleEvents', ?, ?, ?, 3, 1, 0, ?, 0)", (client, kind, value, BUNDLE))
+            db.commit()
+            break
+        except sqlite3.OperationalError as busy:
+            print("writing the entry again:", busy)
+        finally:
+            db.close()
+            tccd("CONT")
+        time.sleep(0.1)
+    else:
+        sys.exit("macOS never let go of its permission list.")
     time.sleep(1)
 
 
@@ -153,17 +168,8 @@ def main():
     refused = [r["name"] for r in settled(b, "tabs ", bool)]
     print("refused:", refused)
     res["it says when tabs are off"] = refused == [f"{NAME}’s Open Tabs Are Off"]
-    off = [f"{NAME}’s Open Tabs Are Off"]
-    for turn in range(3):
-        for client, kind in ((str(folder / "real"), 1), ("claret-browser", 0)):
-            let(client, kind, 2)
-        fresh = Browser(folder, Path.home(), WORK)
-        seen = fresh.names("tabs lantern")
-        fresh.kill()
-        if seen != off:
-            break
-        print("macOS still refuses a newly started copy, so allowing it again:", script("get title of active tab of front window"))
-        why()
+    for client, kind in ((str(folder / "real"), 1), ("claret-browser", 0)):
+        let(client, kind, 2)
     b.send({"event": "open"})
     began = time.time()
     rows = settled(b, "tabs lantern", lambda rows: len(rows) == 4)
