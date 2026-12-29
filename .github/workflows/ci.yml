@@ -34,6 +34,7 @@ jobs:
 
       - name: Pick the checks this change can fail
         id: pick
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 eval/which_checks.py | tee -a "$GITHUB_OUTPUT"

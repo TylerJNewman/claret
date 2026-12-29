@@ -51,6 +51,7 @@ def problems(needs):
     picked = needs["changes"].get("outputs") or {}
     if needs["changes"]["result"] != "success":
         found.append(f"changes: {needs['changes']['result']}")
+    found += [f"{c}: no answer" for c in CHECKS if picked.get(c) not in ("true", "false")]
     for job, checks in JOBS.items():
         wanted = any(picked.get(c) == "true" for c in checks)
         result = needs[job]["result"]

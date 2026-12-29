@@ -65,6 +65,12 @@ class Passing(unittest.TestCase):
             self.assertTrue(problems(needs({"browser"}, drop_ins=result)))
         self.assertTrue(problems(needs(set(), changes="failure")))
 
+    def test_a_missing_answer_is_not_a_pass(self):
+        for missing in CHECKS:
+            broken = needs(set())
+            del broken["changes"]["outputs"][missing]
+            self.assertTrue(problems(broken))
+
     def test_the_workflow_has_the_same_jobs(self):
         listed = re.search(r"needs: \[changes, (.*)\]", WORKFLOW).group(1).split(", ")
         defined = re.findall(r"(?m)^  ([\w-]+):\n(?:    .*\n)*?    runs-on:", WORKFLOW[WORKFLOW.index("jobs:"):])
