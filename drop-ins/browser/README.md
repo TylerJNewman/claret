@@ -12,7 +12,7 @@ bash drop-ins/browser/build.sh ~/.config/claret/cartridges/browser
 
 Open Claret, type `cartridges`, and turn on Browser. Claret warns you first, because a drop-in can do anything a program you start can do. Read [`src`](src) before you turn it on.
 
-Bookmarks and history work right away. For open tabs, pick `Search Chrome's Open Tabs Too` once, and macOS asks whether to allow it. If a browser is too busy to answer, bookmarks and history are shown first and its tabs follow. macOS asks once for each browser, and again after you build this with changes.
+Bookmarks and history work right away. For open tabs, pick `Search Chrome's Open Tabs Too` once, and macOS asks whether to allow it. It asks once for each browser, and again after you build this with changes.
 
 To remove it, turn it off and delete `~/.config/claret/cartridges/browser`.
 
@@ -35,6 +35,7 @@ To remove it, turn it off and delete `~/.config/claret/cartridges/browser`.
 
 - `chrome` covers Chrome and Chrome Beta. All profiles are searched, but a page opens in the profile whose window you used last.
 - It looks at the 10,000 pages you visited last in each profile. Chrome itself forgets history after 90 days.
+- If a browser is too busy to list its tabs within a second, its bookmarks and history are shown first.
 - Incognito windows are left out.
 - Links that run code or open a file are left out.
 - Chrome has started to keep a second, encrypted copy of bookmarks. If it stops writing the plain one, bookmarks will no longer be found here.

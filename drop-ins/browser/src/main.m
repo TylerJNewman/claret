@@ -6,7 +6,7 @@
 
 enum { BROWSER_KEEP = 60 };
 
-static dispatch_queue_t g_work = nil, g_asking = nil;
+static dispatch_queue_t g_work = nil;
 static NSString *g_query = @"";
 static uint64_t g_now = 0;
 static NSMutableDictionary<NSNumber *, BrowserKnown *> *g_known = nil;
@@ -47,7 +47,7 @@ static void browser_answer(void) {
     browser_say(@{ @"query": g_query, @"rows": browser_rows(g_query, browser_all(), g_now) });
 }
 
-static BOOL browser_add(BrowserKnown *known, BrowserKnown *open) {
+static void browser_add(BrowserKnown *known, BrowserKnown *open) {
     known->access = open->access;
     known->pages = browser_with_visits([open->pages arrayByAddingObjectsFromArray:known->pages]);
     return YES;
@@ -61,20 +61,23 @@ static BrowserKnown *browser_look(size_t browser) {
     BrowserKnown *open = [BrowserKnown new];
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
     __block BOOL added = NO;
-    dispatch_async(g_asking, ^{
-        open->access = browser_access(browser, NO);
-        open->pages = open->access == BROWSER_ALLOWED ? browser_tabs(browser) : @[];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        @autoreleasepool {
+            open->access = browser_access(browser, NO);
+            open->pages = open->access == BROWSER_ALLOWED ? browser_tabs(browser) : @[];
+        }
         dispatch_semaphore_signal(done);
         dispatch_async(g_work, ^{
             if (!added && g_known[@(browser)] == known) {
-                added = browser_add(known, open);
+                browser_add(known, open);
                 browser_answer();
             }
         });
     });
     known->pages = browser_with_visits(browser_saved(browser));
     if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)) == 0) {
-        added = browser_add(known, open);
+        browser_add(known, open);
+        added = YES;
     }
     return known;
 }
@@ -186,7 +189,6 @@ int main(void) {
     @autoreleasepool {
         signal(SIGPIPE, SIG_IGN);
         g_work = dispatch_queue_create("claret.browser", DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL);
-        g_asking = dispatch_queue_create("claret.browser.asking", DISPATCH_QUEUE_SERIAL_WITH_AUTORELEASE_POOL);
         g_known = [NSMutableDictionary dictionary];
         [NSThread detachNewThreadWithBlock:^{
             browser_listen();
