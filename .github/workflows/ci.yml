@@ -83,7 +83,7 @@ jobs:
             echo "Domain policy or activating focus call leaked into bc_panel.m" >&2
             exit 1
           fi
-          if grep -rnE '^\s*(//|/\*)' blood/*.blood blood/cartridges docs/example-cartridge blood/mac/*.h blood/mac/*.c blood/mac/*.m; then
+          if grep -rnE '^\s*(//|/\*)' blood/*.blood blood/cartridges docs/example-cartridge drop-ins blood/mac/*.h blood/mac/*.c blood/mac/*.m; then
             echo "Code comments found in blood/ sources" >&2
             exit 1
           fi
@@ -113,6 +113,11 @@ jobs:
           bash eval/cartridges/drop_in_check.sh
           python3 eval/cartridges/drop_ins.py
           python3 eval/cartridges/drop_asks.py
+
+      - name: Check the Terminal drop-in
+        run: |
+          bash drop-ins/terminal/tests/check.sh
+          python3 drop-ins/terminal/tests/on_screen.py
 
       - name: Check that a signed update is still the same app
         run: bash eval/signing_check.sh
