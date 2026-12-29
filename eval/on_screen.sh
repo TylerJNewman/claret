@@ -17,7 +17,7 @@ trap 'pkill -x claret || true; [[ -z "${KEYCHAIN:-}" ]] || security delete-keych
 source "$ROOT_DIR/eval/throwaway_certificate.sh"
 mkdir -p "$OUT_DIR" "$HOME/Applications" "$HOME/.config/claret"
 sw_vers
-printf 'cartridges\tmark,record\n' > "$HOME/.config/claret/config.tsv"
+printf 'cartridges\trecord\n' > "$HOME/.config/claret/config.tsv"
 
 curl -fsSL --retry 3 "https://github.com/TylerJNewman/claret/releases/download/v$OLD_VERSION/Claret-v$OLD_VERSION-macos-arm64.zip" -o "$WORK_DIR/old.zip"
 mkdir "$WORK_DIR/old" "$WORK_DIR/new"
@@ -48,30 +48,31 @@ start_claret() {
   pgrep -x claret >/dev/null
 }
 
-draws() {
-  bash "$ROOT_DIR/eval/cartridges/mark_installed.sh" "$APP" "$OUT_DIR/$1"
+records() {
+  local since; since="$(date '+%Y-%m-%d %H:%M:%S')"
+  bash "$ROOT_DIR/eval/cartridges/record_installed.sh" "$APP" "$OUT_DIR/$1" && return
+  screencapture -x "$OUT_DIR/$1/screen.png" || true
+  log show --start "$since" --info --predicate 'process == "claret" OR process == "replayd"' > "$OUT_DIR/$1/macos.log" 2>&1 || true
+  uptime
+  return 1
 }
 
-approvals="$HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist"
-for client in "$APP/Contents/MacOS/claret" "$ID"; do
-  defaults write "$approvals" "$client" -date "3024-01-01 00:00:00 +0000"
-done
-killall cfprefsd replayd 2>/dev/null || true
+source "$ROOT_DIR/eval/skip_capture_question.sh"
 
-echo "== $OLD_VERSION, as published, draws once it has screen access"
+echo "== $OLD_VERSION, as published, records once it has screen access"
 give_screen_access old
 start_claret old
-draws old
+records old
 
 echo "== an ad hoc update loses the access, and Claret says so"
 sign new -
 start_claret new
-if draws refused > "$OUT_DIR/refused.txt"; then
+if records refused > "$OUT_DIR/refused.txt"; then
   echo "FAILED: an ad hoc update kept its screen access, so this test can't tell when access is lost" >&2
   exit 1
 fi
-grep -q "can't see your screen" "$OUT_DIR/refused/report.json" || { cat "$OUT_DIR/refused.txt"; exit 1; }
-echo "ok: it was refused and drew nothing"
+grep -q "can't see your screen" "$OUT_DIR/refused.txt" || { cat "$OUT_DIR/refused.txt"; exit 1; }
+echo "ok: it was refused and recorded nothing"
 
 echo "== an update signed with the same certificate keeps the access"
 throwaway_certificate first
@@ -79,13 +80,4 @@ sign old "Claret check first"
 sign new "Claret check first"
 give_screen_access old
 start_claret new
-draws new
-
-echo "== the same build records the screen"
-since="$(date '+%Y-%m-%d %H:%M:%S')"
-bash "$ROOT_DIR/eval/cartridges/record_installed.sh" "$APP" "$OUT_DIR/record" || {
-  screencapture -x "$OUT_DIR/record/screen.png" || true
-  log show --start "$since" --info --predicate 'process == "claret" OR process == "replayd"' > "$OUT_DIR/record/macos.log" 2>&1 || true
-  uptime
-  exit 1
-}
+records new

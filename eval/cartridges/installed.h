@@ -8,6 +8,7 @@ static NSMutableDictionary *g_report;
 static NSMutableArray *g_checks;
 static NSString *g_out;
 static pid_t g_pid;
+static pid_t g_drawer;
 static CGSize g_screen;
 static BOOL g_failed;
 
@@ -47,11 +48,12 @@ static NSDictionary *claret_windows(void) {
     NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
     for (NSDictionary *each in windows) {
         CGRect box;
-        if ([each[(id)kCGWindowOwnerPID] intValue] != g_pid || !CGRectMakeWithDictionaryRepresentation((CFDictionaryRef)each[(id)kCGWindowBounds], &box)) {
+        pid_t owner = [each[(id)kCGWindowOwnerPID] intValue];
+        if ((owner != g_pid && owner != g_drawer) || !CGRectMakeWithDictionaryRepresentation((CFDictionaryRef)each[(id)kCGWindowBounds], &box)) {
             continue;
         }
         overlay = overlay || (box.size.width == g_screen.width && box.size.height == g_screen.height);
-        panel = panel || (box.size.width >= 480.0 && box.size.width <= 960.0 && box.size.height > 60.0);
+        panel = panel || (owner == g_pid && box.size.width >= 480.0 && box.size.width <= 960.0 && box.size.height > 60.0);
     }
     return @{ @"overlay": @(overlay), @"panel": @(panel) };
 }
@@ -78,15 +80,17 @@ static void words_in(AXUIElementRef item, int depth, NSMutableArray *into) {
 }
 
 static NSString *claret_says(void) {
-    AXUIElementRef app = AXUIElementCreateApplication(g_pid);
-    CFTypeRef windows = NULL;
     NSMutableArray *words = [NSMutableArray array];
-    if (AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, &windows) == kAXErrorSuccess && windows != NULL) {
-        for (id window in (NSArray *)CFBridgingRelease(windows)) {
-            words_in((__bridge AXUIElementRef)window, 0, words);
+    for (NSNumber *pid in [NSOrderedSet orderedSetWithArray:@[ @(g_pid), @(g_drawer) ]]) {
+        AXUIElementRef app = AXUIElementCreateApplication(pid.intValue);
+        CFTypeRef windows = NULL;
+        if (AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, &windows) == kAXErrorSuccess && windows != NULL) {
+            for (id window in (NSArray *)CFBridgingRelease(windows)) {
+                words_in((__bridge AXUIElementRef)window, 0, words);
+            }
         }
+        CFRelease(app);
     }
-    CFRelease(app);
     return [words componentsJoinedByString:@" | "];
 }
 
@@ -104,6 +108,7 @@ static BOOL opens(NSString *name, CGKeyCode code, NSString *what) {
     double from = now();
     key(code, kCGEventFlagMaskControl | kCGEventFlagMaskAlternate);
     NSDictionary *seen = @{};
+    NSString *says = @"";
     while (now() - from < 4.0) {
         seen = claret_windows();
         if ([seen[@"overlay"] boolValue]) {
@@ -111,12 +116,12 @@ static BOOL opens(NSString *name, CGKeyCode code, NSString *what) {
             g_report[[name stringByAppendingString:@"_open_ms"]] = @(round(ms));
             return check(ms < 1500.0, [name stringByAppendingString:what], [NSString stringWithFormat:@"%.0f ms", ms]);
         }
-        if ([seen[@"panel"] boolValue] && now() - from > 1.0) {
+        says = now() - from > 0.7 ? claret_says() : says;
+        if ([says containsString:@"can't see your screen"] || ([seen[@"panel"] boolValue] && now() - from > 1.0)) {
             break;
         }
         run(0.01);
     }
-    NSString *says = claret_says();
     g_report[@"refusal"] = says;
     check(NO, [name stringByAppendingString:what], [NSString stringWithFormat:@"it did not open; Claret panel shown: %@; it says: %@", [seen[@"panel"] boolValue] ? @"yes" : @"no", says.length > 0 ? says : @"nothing readable"]);
     if ([seen[@"panel"] boolValue]) {
@@ -181,6 +186,7 @@ static int with_claret(int argc, const char **argv, NSColor *color, void (*test)
     NSApp.activationPolicy = NSApplicationActivationPolicyAccessory;
     NSRunningApplication *claret = the_claret(path);
     g_pid = claret.processIdentifier;
+    g_drawer = getenv("MARK_PID") != NULL ? atoi(getenv("MARK_PID")) : g_pid;
     wait_until_idle();
     g_screen = CGDisplayBounds(CGMainDisplayID()).size;
     g_report[@"started"] = NSDate.date.description;

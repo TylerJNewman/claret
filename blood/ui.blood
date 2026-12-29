@@ -606,6 +606,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
     render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state.cur_ts, state.scroll, "", mut deck, mut m, mut scratch, mut top, mut rows)
 
     for id in deck.on { let _ = MacUI.cartridge_start(id, "launch") }
+    let _ = MacUI.cartridge_start("+", "")
 
     let running = true
     while running {

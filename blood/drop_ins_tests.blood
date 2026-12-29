@@ -63,3 +63,26 @@ test "a drop-in's question shows only the rows sent with its text, and runs on t
     pick_rows(mut deck, "+zip", true, "rm x", "", 0u64, none, mut gone)
     assert gone.is_empty()
 }
+
+test "update and remove rows keep their whole target" {
+    let deck = make_deck(Vec.new<str>())
+    deck.news.insert("+list", "\u{1e}first\u{1f}Remove Mark\u{1f}\u{1f}trash\u{1f}\u{1f}toggle:+mark:remove\u{1f}")
+    let rows = Vec.new<UiRow>()
+    assert deck_rows(deck, mut rows) == "Cartridges"
+    assert rows[rows.len() - 1u64].target == "toggle:+mark:remove"
+}
+
+test "a cartridge that left Claret points to the list, only for someone who had it on" {
+    let on = Vec.new<str>()
+    on.push("mark")
+    let deck = make_deck(on)
+    let rows = Vec.new<UiRow>()
+    add_cartridge_rows(mut deck, "Mark", 0u64, mut rows)
+    assert rows.len() == 1u64 && rows[0].target == "choose cartridges"
+    rows.clear()
+    add_cartridge_rows(mut deck, "marks", 0u64, mut rows)
+    assert rows.is_empty()
+    let fresh = make_deck(Vec.new<str>())
+    add_cartridge_rows(mut fresh, "mark", 0u64, mut rows)
+    assert rows.is_empty()
+}

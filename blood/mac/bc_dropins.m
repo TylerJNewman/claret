@@ -1,4 +1,9 @@
 #import "mac/bc_internal.h"
+#ifdef BC_GETS_FILE
+#import BC_GETS_FILE
+#else
+#import "../downloads/gets.h"
+#endif
 
 #import <CommonCrypto/CommonDigest.h>
 #import <dlfcn.h>
@@ -38,8 +43,11 @@ static NSString *g_drop_ran = nil;
 static NSDate *g_drop_began = nil;
 static uint64_t g_drop_turn = 0;
 static NSString *const BC_DROP_STOPPED = @"That cartridge stopped. Open Claret again to restart it.";
+static NSString *const BC_DROP_UNSAVED = @"Claret couldn’t save this. Is the disk full?";
 static NSString *g_warned = nil;
-static NSString *g_unsaved = nil;
+static NSMutableDictionary<NSString *, NSString *> *g_getting = nil;
+static NSMutableDictionary<NSString *, NSString *> *g_notes = nil;
+static NSMutableDictionary<NSString *, NSString *> *g_got = nil;
 static NSString *g_typed = @"";
 static NSString *g_sent = @"";
 static NSMutableDictionary<NSString *, NSString *> *g_said = nil;
@@ -71,6 +79,9 @@ __attribute__((constructor)) static void bc_drop_ready(void) {
     g_drop_queue = dispatch_queue_create("claret.dropins", DISPATCH_QUEUE_SERIAL);
     dispatch_async(g_drop_queue, ^{
         g_drops = [NSMutableDictionary dictionary];
+        g_notes = [NSMutableDictionary dictionary];
+        g_got = [NSMutableDictionary dictionaryWithContentsOfFile:bc_drop_in(@".local/state/claret", @"downloaded_cartridges.plist")] ?: [NSMutableDictionary dictionary];
+        g_getting = [NSMutableDictionary dictionary];
         g_allowed = [NSMutableDictionary dictionaryWithContentsOfFile:bc_allowed_path()] ?: [NSMutableDictionary dictionary];
         atomic_store(&g_any_on, g_allowed.count > 0);
     });
@@ -409,7 +420,7 @@ static BOOL bc_drop_allow(NSString *name, NSString *hash) {
         [NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
         saved = [g_allowed writeToURL:[NSURL fileURLWithPath:path] error:NULL];
         g_allowed[name] = saved ? hash : old;
-        g_unsaved = saved ? nil : name;
+        g_notes[name] = saved ? g_notes[name] : BC_DROP_UNSAVED;
         atomic_store(&g_any_on, g_allowed.count > 0);
     }
     return saved;
@@ -419,18 +430,58 @@ static BOOL bc_drop_on(BCDrop *drop) {
     return drop->fault == nil && [g_allowed[drop->name] isEqualToString:drop->hash];
 }
 
+static const bc_get_t *bc_get_named(NSString *name) {
+    for (size_t i = 0; i < sizeof(BC_GETS) / sizeof(BC_GETS[0]); i++) {
+        if (BC_GETS[i].bytes > 0 && [name isEqualToString:@(BC_GETS[i].name)]) {
+            return &BC_GETS[i];
+        }
+    }
+    return NULL;
+}
+
+static BOOL bc_get_ours(BCDrop *drop) {
+    return drop != nil && bc_get_named(drop->name) != NULL && [g_got[drop->name] isEqualToString:drop->hash];
+}
+
+static void bc_get_note(NSString *name, NSString *tree) {
+    g_got[name] = tree;
+    g_notes[name] = [g_got writeToURL:[NSURL fileURLWithPath:bc_drop_in(@".local/state/claret", @"downloaded_cartridges.plist")] error:NULL] ? nil : BC_DROP_UNSAVED;
+}
+
+static void bc_list_row(NSMutableString *list, NSString *title, NSString *detail, NSString *icon, NSString *does, NSString *target) {
+    [list appendFormat:@"\x1e" "first\x1f%@\x1f%@\x1f%@\x1f%@\x1ftoggle:+%@\x1f", title, detail, icon, does.length > 0 ? [does stringByAppendingString:@"  ·  Esc to go back"] : @"Esc to go back", target];
+}
+
 static void bc_drop_show(void) {
-    BCDrop *warned = g_drops[g_warned ?: @""];
+    BCDrop *asked = g_drops[g_warned ?: @""];
+    NSString *warned = asked != nil ? asked->title : nil;
+    const bc_get_t *get = warned == nil ? bc_get_named(g_warned) : NULL;
     NSMutableString *list = [NSMutableString string];
-    if (warned != nil) {
-        [list appendFormat:@"\x1e" "warn\x1fKeep %@ Off\x1f" "Claret did not make or check it\x1fxmark.circle\x1fReturn to keep it off\x1ftoggle:+\x1f"
-                            "\x1e" "warn\x1fTurn On %@\x1fIt can use your files and the internet, and see what you type here\x1f" "exclamationmark.triangle\x1fReturn only if you trust who made it\x1ftoggle:+%@\x1f", warned->title, warned->title, warned->name];
+    if (warned != nil || get != NULL) {
+        warned = warned ?: @(get->title);
+        [list appendFormat:@"\x1e" "warn\x1fKeep %@ Off\x1f%@\x1fxmark.circle\x1fReturn to keep it off\x1ftoggle:+\x1f"
+                            "\x1e" "warn\x1f%@ %@\x1fIt can use your files and the internet, and see what you type here\x1f" "exclamationmark.triangle\x1fReturn only if you trust who made it\x1ftoggle:+%@\x1f",
+            warned, get != NULL || bc_get_ours(asked) ? @"It comes from Claret’s GitHub page, as its own app" : @"Claret did not make or check it", get != NULL ? @"Get and Turn On" : @"Turn On", warned, g_warned];
     } else {
+        for (size_t i = 0; i < sizeof(BC_GETS) / sizeof(BC_GETS[0]); i++) {
+            NSString *name = @(BC_GETS[i].name);
+            if (BC_GETS[i].bytes > 0 && g_drops[name] == nil) {
+                bc_list_row(list, @(BC_GETS[i].title), g_notes[name] ?: [NSString stringWithFormat:@"%s  ·  %lu KB to download", BC_GETS[i].about, (BC_GETS[i].bytes + 999) / 1000], @"arrow.down.circle", @"Return to get it", name);
+            }
+        }
         for (NSString *name in [g_drops.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
             BCDrop *drop = g_drops[name];
             BOOL on = bc_drop_on(drop);
-            [list appendFormat:@"\x1e" "first\x1f%@\x1f%@  ·  Added by you  ·  %@\x1f%@\x1f%@\x1ftoggle:+%@\x1f", drop->title, drop->fault ?: [g_unsaved isEqualToString:name] ? @"Claret couldn’t save this. Is the disk full?" : drop->about, on ? @"On" : @"Off",
-                on ? @"checkmark.circle.fill" : @"circle", on ? @"Return to turn off  ·  Esc to go back" : drop->fault == nil ? @"Return to turn on  ·  Esc to go back" : @"Esc to go back", name];
+            get = bc_get_named(name);
+            BOOL ours = bc_get_ours(drop);
+            bc_list_row(list, drop->title, [NSString stringWithFormat:@"%@  ·  %@  ·  %@", g_notes[name] ?: drop->fault ?: drop->about, ours ? @"Downloaded" : @"Added by you", on ? @"On" : @"Off"],
+                on ? @"checkmark.circle.fill" : @"circle", drop->fault != nil ? nil : on ? @"Return to turn off" : @"Return to turn on", name);
+            if (ours && ![drop->hash isEqualToString:@(get->tree)]) {
+                bc_list_row(list, [@"Update " stringByAppendingString:drop->title], @"Gets the version made for this Claret, and puts the old one in the Trash", @"arrow.down.circle", @"Return to update", [name stringByAppendingString:@":get"]);
+            }
+            if (ours && !on) {
+                bc_list_row(list, [@"Remove " stringByAppendingString:drop->title], @"Puts it in the Trash", @"trash", @"Return to remove", [name stringByAppendingString:@":remove"]);
+            }
         }
     }
     bc_cartridge_put(@"+list", list, NO);
@@ -474,7 +525,11 @@ static void bc_drop_seen(BCDrop *seen) {
         drop->fault = seen->fault;
         return;
     }
-    [g_allowed[name] isEqualToString:seen->hash] ? bc_drop_stop(drop) : bc_drop_forget(name);
+    BOOL allowed = [g_allowed[name] isEqualToString:seen->hash];
+    allowed ? bc_drop_stop(drop) : bc_drop_forget(name);
+    if (drop != nil) {
+        drop->again = allowed && drop->pid != 0;
+    }
     g_warned = [g_warned isEqualToString:name] ? nil : g_warned;
     if (seen->hash == nil) {
         bc_drop_kill(drop);
@@ -557,11 +612,137 @@ static void bc_drop_begin(NSString *name) {
     });
 }
 
-static void bc_drop_toggle(NSString *name) {
+static NSString *bc_get_unpack(NSData *zip, const bc_get_t *get, NSString *dir) {
+    unsigned char sum[CC_SHA256_DIGEST_LENGTH];
+    NSString *file = [dir stringByAppendingString:@".zip"], *fault = nil;
+    NSFileManager *files = NSFileManager.defaultManager;
+    CC_SHA256(zip.bytes, (CC_LONG)zip.length, sum);
+    if (zip.length != get->bytes || ![[[NSData dataWithBytes:sum length:sizeof(sum)] base64EncodedStringWithOptions:0] isEqualToString:@(get->zip)]) {
+        return @"The download was not what Claret expected, so it was thrown away";
+    }
+    [files removeItemAtPath:dir error:NULL];
+    [files createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSTask *unzip = [NSTask new];
+    unzip.executableURL = [NSURL fileURLWithPath:@"/usr/bin/ditto"];
+    unzip.arguments = @[ @"-x", @"-k", file, dir ];
+    if ([zip writeToFile:file atomically:YES] && [unzip launchAndReturnError:NULL]) {
+        [unzip waitUntilExit];
+    }
+    [files removeItemAtPath:file error:NULL];
+    return [bc_drop_hash(dir, &fault) isEqualToString:@(get->tree)] ? nil : @"Claret couldn’t unpack it. Is the disk full?";
+}
+
+static NSString *bc_get_swap(NSString *name, NSString *from, NSString *old, BOOL (^wanted)(void)) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSString *dir = bc_drop_in(@".config/claret/cartridges", name), *next = bc_drop_in(@".config/claret/cartridges", [NSString stringWithFormat:@".%@-%@", name, NSUUID.UUID.UUIDString]), *fault = nil;
+    NSURL *bin = nil;
+    [files createDirectoryAtPath:dir.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
+    if (from != nil && ![files moveItemAtPath:from toPath:next error:NULL]) {
+        fault = @"Claret couldn’t put it in place. Is the disk full?";
+    } else if (old != nil && ![bc_drop_hash(dir, &fault) isEqualToString:old]) {
+        fault = @"Its folder changed, so Claret left it alone";
+    } else if (!wanted()) {
+        fault = @"";
+    } else if (old != nil && ![files trashItemAtURL:[NSURL fileURLWithPath:dir] resultingItemURL:&bin error:NULL]) {
+        fault = @"Claret couldn’t move the old one to the Trash";
+    } else if (from != nil && ![files moveItemAtPath:next toPath:dir error:NULL]) {
+        fault = [NSString stringWithFormat:@"Claret couldn’t put it in %@. Is that name taken?", dir.stringByAbbreviatingWithTildeInPath];
+        if (bin != nil) {
+            [files moveItemAtURL:bin toURL:[NSURL fileURLWithPath:dir] error:NULL];
+        }
+    }
+    [files removeItemAtPath:next error:NULL];
+    return fault;
+}
+
+static void bc_get(NSString *name) {
+    const bc_get_t *get = bc_get_named(name);
+    BCDrop *drop = g_drops[name];
+    NSString *old = drop != nil ? drop->hash : nil, *job = [NSUUID UUID].UUIDString;
+    BOOL on = drop == nil || bc_drop_on(drop);
+    if (get == NULL || g_getting[name] != nil) {
+        return;
+    }
+    g_getting[name] = job;
+    g_notes[name] = @"Downloading…";
+    NSMutableURLRequest *ask = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@(get->url)] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:30.0];
+    [ask setValue:[NSString stringWithFormat:@"bytes=0-%lu", get->bytes] forHTTPHeaderField:@"Range"];
+    [[[NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration] dataTaskWithRequest:ask completionHandler:^(NSData *zip, NSURLResponse *reply, NSError *error) {
+        BOOL reached = error == nil && (![reply isKindOfClass:NSHTTPURLResponse.class] || ((NSHTTPURLResponse *)reply).statusCode / 100 == 2);
+        dispatch_async(g_disk_queue, ^{
+            NSString *dir = bc_drop_in(@".local/state/claret", @"getting");
+            NSString *fault = reached ? bc_get_unpack(zip, get, dir) : @"Couldn’t download it. Are you online?";
+            fault = fault ?: bc_get_swap(name, dir, old, ^{
+                __block BOOL wanted = NO;
+                dispatch_sync(g_drop_queue, ^{
+                    wanted = [g_getting[name] isEqualToString:job];
+                });
+                return wanted;
+            });
+            BCDrop *seen = bc_drop_look(name);
+            dispatch_sync(g_drop_queue, ^{
+                BOOL still = [g_getting[name] isEqualToString:job];
+                g_getting[name] = still ? nil : g_getting[name];
+                g_notes[name] = still ? fault : g_notes[name];
+                if (fault == nil) {
+                    bc_get_note(name, @(get->tree));
+                    BOOL start = still && on && bc_drop_allow(name, @(get->tree));
+                    bc_drop_seen(seen);
+                    if (start) {
+                        bc_drop_begin(name);
+                    }
+                }
+                bc_drops_list();
+            });
+        });
+    }] resume];
+}
+
+static void bc_get_remove(NSString *name) {
+    bc_drop_forget(name);
+    dispatch_async(g_disk_queue, ^{
+        __block NSString *old = nil;
+        dispatch_sync(g_drop_queue, ^{
+            old = g_got[name];
+        });
+        NSString *fault = bc_get_swap(name, nil, old ?: @"", ^{ return YES; });
+        if (fault == nil) {
+            [NSFileManager.defaultManager removeItemAtPath:bc_drop_copy(name) error:NULL];
+        }
+        dispatch_sync(g_drop_queue, ^{
+            g_notes[name] = fault;
+            if (fault == nil) {
+                bc_get_note(name, nil);
+            }
+            bc_drops_list();
+        });
+    });
+}
+
+static void bc_drop_toggle(NSString *id) {
+    NSArray<NSString *> *parts = [id componentsSeparatedByString:@":"];
+    NSString *name = parts[0];
     BCDrop *drop = g_drops[name];
     BOOL sure = [g_warned isEqualToString:name];
     g_warned = nil;
-    if (drop != nil && drop->fault == nil) {
+    if (parts.count > 1) {
+        if (!bc_get_ours(drop)) {
+            g_notes[name] = nil;
+        } else if ([parts[1] isEqualToString:@"get"]) {
+            bc_get(name);
+        } else if (!bc_drop_on(drop)) {
+            g_getting[name] = nil;
+            bc_get_remove(name);
+        }
+    } else if (drop == nil && bc_get_named(name) != NULL) {
+        if (sure) {
+            bc_get(name);
+        } else if (g_getting[name] == nil) {
+            g_warned = name;
+        }
+    } else if (drop != nil && drop->fault == nil) {
+        g_getting[name] = nil;
+        g_notes[name] = nil;
         if (bc_drop_on(drop)) {
             bc_drop_forget(name);
         } else if (!sure) {
@@ -587,7 +768,7 @@ int32_t bc_dropin_start(NSString *id, NSString *request) {
     if (name.length == 0) {
         g_typed = request.length > 0 ? [request substringFromIndex:6] : g_typed;
         NSString *typed = bc_drop_query();
-        if (atomic_load(&g_any_on)) {
+        if (request.length == 0 || atomic_load(&g_any_on)) {
             dispatch_async(g_drop_queue, ^{
                 g_sent = typed;
                 for (NSString *each in g_allowed.allKeys) {

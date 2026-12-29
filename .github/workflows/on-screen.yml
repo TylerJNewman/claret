@@ -9,9 +9,11 @@ on:
       - packaging/**
       - blood/mac/**
       - blood/cartridge.blood
-      - blood/cartridges/mark/**
       - blood/cartridges/record/**
+      - downloads/**
+      - eval/mark_app_on_screen.sh
       - eval/on_screen.sh
+      - eval/skip_capture_question.sh
       - eval/throwaway_certificate.sh
       - eval/cartridges/*installed*
       - .github/workflows/on-screen.yml
@@ -60,7 +62,10 @@ jobs:
       - name: Build Claret
         run: INSTALL_DIR="$RUNNER_TEMP/new" ./install-app.sh --no-launch-agent --no-open
 
-      - name: Draw, update and record
+      - name: Draw with Mark as its own app, and update both
+        run: bash eval/mark_app_on_screen.sh "$RUNNER_TEMP/new/Claret.app" "$RUNNER_TEMP/evidence/mark-app"
+
+      - name: Record before and after an update
         run: bash eval/on_screen.sh "$RUNNER_TEMP/new/Claret.app" "$(sed -n 's/^  version "\(.*\)"/\1/p' Casks/claret.rb)" "$RUNNER_TEMP/evidence"
 
       - uses: actions/upload-artifact@v4
