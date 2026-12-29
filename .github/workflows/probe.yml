@@ -1,0 +1,32 @@
+name: probe
+on:
+  push:
+    branches: [tcc-probe]
+jobs:
+  stress:
+    runs-on: macos-15
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [plain, paused]
+        n: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -u drop-ins/browser/tests/probe.py ${{ matrix.way }}
+  probe:
+    runs-on: macos-15
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 drop-ins/browser/tests/real_browser.py "/Applications/Google Chrome.app" Chrome com.google.Chrome Google/Chrome chrome "$RUNNER_TEMP/evidence"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: why-${{ matrix.n }}
+          path: ${{ runner.temp }}/evidence
