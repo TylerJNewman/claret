@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import faulthandler, http.server, json, os, sqlite3, subprocess, sys, tempfile, threading, time
+import faulthandler, http.server, json, os, shutil, sqlite3, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
@@ -35,8 +35,19 @@ def let(client, kind, value):
     db.execute("INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier_type, indirect_object_identifier, flags) VALUES ('kTCCServiceAppleEvents', ?, ?, ?, 3, 1, 0, ?, 0)", (client, kind, value, BUNDLE))
     db.commit()
     db.close()
-    subprocess.run(["killall", "tccd"], stderr=subprocess.DEVNULL)
     time.sleep(1)
+
+
+def keep_this_version():
+    updater = Path.home() / "Library/Application Support/Google/GoogleUpdater"
+    shutil.rmtree(updater, ignore_errors=True)
+    updater.parent.mkdir(parents=True, exist_ok=True)
+    updater.write_text("")
+
+
+def on_disk():
+    at = Path(APP) / "Contents/Info.plist"
+    return at.exists() and (at.stat().st_ino, at.stat().st_mtime)
 
 
 def script(text):
@@ -55,6 +66,31 @@ def shot(name):
     subprocess.run(["screencapture", "-x", str(SHOTS / f"{NAME}-{name}.png")], check=False)
 
 
+def why():
+    out = SHOTS / f"{NAME}-why.txt"
+    if out.exists():
+        return
+    db = sqlite3.connect(TCC)
+    rows = db.execute("SELECT client, client_type, auth_value, auth_reason, indirect_object_identifier, datetime(last_modified, 'unixepoch') FROM access WHERE service = 'kTCCServiceAppleEvents'").fetchall()
+    db.close()
+    said = ["entries:", *map(str, rows)]
+    for ask in (
+        ["date"],
+        ["ps", "-axo", "pid,user,lstart,command"],
+        ["defaults", "read", f"{APP}/Contents/Info", "CFBundleShortVersionString"],
+        ["stat", "-x", f"{APP}/Contents/Info.plist"],
+        ["codesign", "--verify", "--verbose=2", APP],
+        ["lsappinfo", "list"],
+        ["log", "show", "--last", "4m", "--info", "--debug", "--style", "compact", "--predicate", 'process == "tccd" OR process == "appleeventsd" OR subsystem == "com.apple.TCC"'],
+    ):
+        try:
+            done = subprocess.run(ask, capture_output=True, text=True, timeout=40)
+            said += ["", "$ " + " ".join(ask), done.stdout, done.stderr]
+        except subprocess.TimeoutExpired:
+            said += ["", "$ " + " ".join(ask), "took too long"]
+    out.write_text("\n".join(said))
+
+
 def settled(b, query, true, secs=6):
     b.send({"event": "typed", "query": query, "now": int(time.time())})
     last = []
@@ -67,6 +103,7 @@ def settled(b, query, true, secs=6):
     if b.until(ready, secs) is None:
         print("not as expected for", query, [r["name"] for r in last])
         print(subprocess.run(["sample", str(b.p.pid), "1"], capture_output=True, text=True).stdout[:6000])
+        why()
     return last
 
 
@@ -86,6 +123,8 @@ def main():
     run.chmod(0o755)
 
     subprocess.run(["xattr", "-cr", APP], check=False)
+    keep_this_version()
+    installed = on_disk()
 
     def start(*urls, more=()):
         subprocess.run(["open", "-na", APP, "--args", "--no-first-run", "--no-default-browser-check", "--use-mock-keychain", *more, *urls], check=True, timeout=30)
@@ -124,6 +163,7 @@ def main():
         if seen != off:
             break
         print("macOS still refuses a newly started copy, so allowing it again:", script("get title of active tab of front window"))
+        why()
     b.send({"event": "open"})
     began = time.time()
     rows = settled(b, "tabs lantern", lambda rows: len(rows) == 4)
@@ -174,9 +214,10 @@ def main():
     res["nothing from the incognito window is found"] = secret == []
     b.kill()
     script("quit")
+    res["the browser was not updated during the test"] = on_disk() == installed
     print("error output:", (WORK / "errors").read_text()[:2000])
     print(json.dumps(res, indent=1, ensure_ascii=False))
-    sys.exit(any(v is not True for v in res.values()) or len(res) < 10)
+    sys.exit(any(v is not True for v in res.values()) or len(res) < 11)
 
 
 if __name__ == "__main__":
