@@ -24,7 +24,7 @@ static Class check_class(NSString *name) { return [name isEqualToString:@"SCScre
 #define CGPreflightScreenCaptureAccess check_allowed
 #define CGRequestScreenCaptureAccess check_ask
 #define NSClassFromString check_class
-#include "../../blood/cartridges/mark/mark.m"
+#include "../../downloads/mark/mark.m"
 #undef NSClassFromString
 #undef isOperatingSystemAtLeastVersion
 

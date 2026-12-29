@@ -14,6 +14,7 @@ pub struct Deck {
     cards: Vec<CartridgeCard>,
     on: Vec<str>,
     news: Map<str, str>,
+    gone: Vec<str>,
     asked: Map<str, str>,
     asks: Vec<CartridgeAsk>,
 }
@@ -23,6 +24,7 @@ pub fn make_deck(on: Vec<str>) -> Deck {
         cards: Vec.new<CartridgeCard>(),
         on: Vec.new<str>(),
         news: Map.new<str, str>(),
+        gone: Vec.new<str>(),
         asked: Map.new<str, str>(),
         asks: Vec.new<CartridgeAsk>(),
     }
@@ -35,6 +37,10 @@ pub fn make_deck(on: Vec<str>) -> Deck {
 
 pub fn set_deck_on(mut deck: Deck, on: Vec<str>) {
     deck.on.clear()
+    deck.gone.clear()
+    for id in on {
+        if !vec_contains_str(plugged_ids(), id) { deck.gone.push(id.clone()) }
+    }
     let i: u64 = 0u64
     while i < deck.cards.len() {
         if vec_contains_str(on, deck.cards[i].id) {
@@ -173,6 +179,9 @@ pub fn add_cartridge_rows(mut deck: Deck, query: str, now: u64, mut rows: Vec<Ui
     if !managing && dropped.starts_with("${query}\u{1e}") {
         drop_in_rows(dropped, "first", mut first)
         drop_in_rows(dropped, "last", mut last)
+    }
+    if first.is_empty() && vec_contains_str(deck.gone, q) {
+        first.push(UiRow { kind: 1u8, name: "Find ${q} in Cartridges", target: "choose cartridges", id: "", score: 0, entry_idx: 0u64, mtime: 0u64 })
     }
     if !first.is_empty() || !last.is_empty() {
         place_cartridge_rows(first, last, mut rows)

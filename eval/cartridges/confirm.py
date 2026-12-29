@@ -12,6 +12,8 @@ def build(copy):
     shutil.copytree(ROOT / "blood", copy / "blood", ignore=shutil.ignore_patterns("*.dylib", "claret", "plugged.blood", "cartridges"))
     shutil.copytree(ROOT / "eval/goals", copy / "eval/goals", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(HERE / "confirm", copy / "blood/cartridges/zap")
+    (copy / "downloads").mkdir()
+    shutil.copy(ROOT / "downloads/gets.h", copy / "downloads/gets.h")
     subprocess.run(["bash", str(ROOT / "plug.sh"), str(copy / "blood")], check=True, stdout=subprocess.DEVNULL)
     subprocess.run([BLOOD, "build", "--release", "-o", str(copy / "blood/claret")], cwd=copy / "blood", check=True, stdout=subprocess.DEVNULL)
     sys.path.insert(0, str(copy / "eval/goals"))

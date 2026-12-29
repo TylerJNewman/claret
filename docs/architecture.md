@@ -60,6 +60,11 @@ A cartridge is a folder in namespace `cartridge.<name>` with two pure functions,
 - Cartridge rows carry no id, so what they show is never saved in usage or search history.
 - A drop-in is a separate program with its own process group, a small environment and none of Claret's open files. It is started suspended with `responsibility_spawnattrs_setdisclaim`, and only runs once macOS says it is responsible for itself. That call is private, so it is looked up when needed, and drop-ins are refused without it.
 - All drop-in work happens on one queue, and each program's output is read on its own thread, so a slow or stuck one can't hold up the main thread.
+- `downloads/gets.h` lists what Claret can download: the link, the size, and the SHA-256 of the zip and of the unpacked folder. The zip is checked before it is unpacked and the folder before it is moved into place. An entry with no size is not offered. `downloads/pack.sh` makes the zip and its line.
+- Get never replaces a folder. `downloaded_cartridges.plist` holds the SHA-256 of each folder Claret downloaded. Update and Remove are only offered for a folder that still matches it, and put it in the Trash. Any other folder belongs to the person. Turning a cartridge off cancels its download.
+- Mark is its own app, `downloads/mark`, so macOS gives screen access to Mark and not to Claret. It keeps that access through its own updates only if every version is signed with the same certificate.
+- To publish Mark, run `downloads/mark/build.sh FOLDER VERSION IDENTITY PROFILE`, which signs it, sends it to Apple and staples the answer. Then run `downloads/pack.sh`, upload the zip, and put the line it prints in `gets.h`.
+- Terminal and Browser can be downloads too. Build one with `drop-ins/<name>/build.sh FOLDER IDENTITY`, then pack it like Mark. They ask macOS to control other apps, so they are signed with `downloads/controls_apps.entitlements`, which the hardened runtime needs for that.
 - `allowed_cartridges.plist` holds a SHA-256 of every file in an allowed folder. It is compared with a fresh copy in `~/.local/state/claret/running/`, which is what runs, and with the folder each time Claret or the Cartridges list opens.
 - `eval/cartridges/check_removable.sh` builds Claret without each cartridge and with the example from the spec, and checks that `plug.sh` refuses what it should.
 

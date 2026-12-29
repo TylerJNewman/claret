@@ -1,5 +1,5 @@
 #import "mac/bc_cartridge.h"
-#import "cartridges/mark/shape.h"
+#import "shape.h"
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 
 static const double MARK_PAUSE_SECS = 1.0;
@@ -151,7 +151,7 @@ static void mark_finish(void) {
         [board clearContents];
         copied = [board setData:png forType:NSPasteboardTypePNG];
     }
-    mark_say(copied ? @"Copied. Paste it anywhere" : @"Claret could not copy the picture", screen);
+    mark_say(copied ? @"Copied. Paste it anywhere" : @"Mark could not copy the picture", screen);
     mark_after(MARK_DONE_SECS, ^{
         mark_hush();
     });
@@ -305,7 +305,7 @@ static void mark_begin(void) {
     }
     if (!CGPreflightScreenCaptureAccess()) {
         mark_tell();
-        bc_fail(gen, @"Claret can't see your screen. Type mark for the steps.");
+        bc_fail(gen, @"Mark can't see your screen. Open Claret and type mark.");
         return;
     }
     [[NSBundle bundleWithPath:@"/System/Library/Frameworks/ScreenCaptureKit.framework"] load];
@@ -329,7 +329,7 @@ static void mark_begin(void) {
                         return;
                     }
                     if (image == NULL) {
-                        bc_fail(gen, @"Claret could not take a picture of the screen.");
+                        bc_fail(gen, @"Mark could not take a picture of the screen.");
                     } else {
                         mark_open(image, screen);
                     }

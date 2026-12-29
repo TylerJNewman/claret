@@ -1,3 +1,4 @@
+#import <objc/runtime.h>
 #include "../../blood/mac/bc_dropins.m"
 
 static NSMutableDictionary<NSString *, NSString *> *g_put = nil;
@@ -202,6 +203,121 @@ static void check_script(void) {
     check(was && until(3, ^{ return [g_page containsString:@"cartridge stopped"]; }) && !g_page_busy, "a program that stops ends its busy page");
     bc_dropin_page_stop();
     toggle(@"+script");
+    look();
+}
+
+static NSString *row_for(NSString *target) {
+    for (NSString *row in [list() componentsSeparatedByString:@"\x1e"]) {
+        if ([row hasSuffix:[NSString stringWithFormat:@"toggle:+%@\x1f", target]]) {
+            return row;
+        }
+    }
+    return @"";
+}
+
+static void older(void) {
+    [@"Got\nAn older one\n" writeToFile:[bc_drop_dir(@"got") stringByAppendingPathComponent:@"card"] atomically:NO encoding:NSUTF8StringEncoding error:NULL];
+    look();
+    check([row_for(@"got") containsString:@"Added by you"] && row_for(@"got:get").length == 0 && row_for(@"got:remove").length == 0, "one the person changed is theirs, with no update or remove");
+    toggle(@"+got:get");
+    toggle(@"+got:remove");
+    until(0.3, ^{ return NO; });
+    check([row_for(@"got") containsString:@"An older one"], "and asking anyway does nothing");
+    dispatch_sync(g_drop_queue, ^{
+        bc_get_note(@"got", g_drops[@"got"]->hash);
+    });
+    look();
+}
+
+static void check_getting(void) {
+    Method trash = class_getInstanceMethod(NSFileManager.class, @selector(trashItemAtURL:resultingItemURL:error:));
+    __block int trashed = 0;
+    __block BOOL block_next = NO;
+    method_setImplementation(trash, imp_implementationWithBlock(^BOOL(NSFileManager *files, NSURL *url, NSURL **to, NSError **error) {
+        BOOL moved = [files moveItemAtPath:url.path toPath:home([NSString stringWithFormat:@"trash-%d", trashed + 1]) error:error];
+        trashed += moved;
+        if (to != NULL) {
+            *to = [NSURL fileURLWithPath:home([NSString stringWithFormat:@"trash-%d", trashed])];
+        }
+        if (block_next) {
+            for (NSString *each in [NSFileManager.defaultManager contentsOfDirectoryAtPath:bc_drop_dir(@"") error:NULL]) {
+                if ([each hasPrefix:@".got-"]) {
+                    [NSFileManager.defaultManager removeItemAtPath:bc_drop_dir(each) error:NULL];
+                }
+            }
+            block_next = NO;
+        }
+        return moved;
+    }));
+    BOOL (^there)(NSString *) = ^BOOL(NSString *name) { return [NSFileManager.defaultManager fileExistsAtPath:bc_drop_dir(name)]; };
+    look();
+    check([row_for(@"got") containsString:@"KB to download"] && [row_for(@"got") containsString:@"Return to get it"], "a cartridge that can be downloaded is listed");
+    toggle(@"+got");
+    check([list() hasPrefix:@"\x1ewarn\x1fKeep Got Off"] && [list() containsString:@"Get and Turn On Got"] && !there(@"got"), "the first Return only warns");
+    toggle(@"+");
+    check([row_for(@"got") containsString:@"KB to download"] && !there(@"got"), "keeping it off downloads nothing");
+    turn_on(@"+got");
+    check(until(5, ^{ return (BOOL)([row_for(@"got") containsString:@"Downloaded  ·  On"] && row_for(@"got:get").length == 0); }), "the second Return downloads it and turns it on");
+    type(@"count a b");
+    check(until(5, ^{ return [news() containsString:@"2 words"]; }), "it answers");
+    check([row_for(@"got:remove") length] == 0 && [row_for(@"got:get") length] == 0, "while it is on and current there is nothing else to do");
+    toggle(@"+got:remove");
+    until(0.3, ^{ return NO; });
+    check(there(@"got"), "one that is on can't be removed");
+    toggle(@"+got");
+    check([row_for(@"got") containsString:@"Off"] && [row_for(@"got:remove") containsString:@"Remove Got"], "once off it can be removed");
+    turn_on(@"+got");
+    older();
+    check([row_for(@"got") containsString:@"Off"] && [row_for(@"got:get") containsString:@"Update Got"], "a different version offers an update");
+    turn_on(@"+got");
+    until(0.5, ^{ return NO; });
+    toggle(@"+got:get");
+    check(until(5, ^{ return (BOOL)([row_for(@"got") containsString:@"Downloaded  ·  On"] && row_for(@"got:get").length == 0); }) && trashed == 1, "updating one that is on keeps it on, and the old one is in the Trash");
+    type(@"count a b c");
+    check(until(5, ^{ return [news() containsString:@"3 words"]; }), "the new one answers");
+    check([state(@"got") containsString:@"On"], "and its row still says on");
+    older();
+    turn_on(@"+got");
+    until(1, ^{ return NO; });
+    dispatch_suspend(g_disk_queue);
+    toggle(@"+got:get");
+    until(0.3, ^{ return NO; });
+    toggle(@"+got");
+    dispatch_resume(g_disk_queue);
+    until(1, ^{ return NO; });
+    look();
+    check([row_for(@"got") containsString:@"Off"] && [row_for(@"got:get") length] > 0 && trashed == 1 && ![text(@".local/state/claret/allowed_cartridges.plist") containsString:@"got"], "turning it off while an update downloads wins, and nothing is replaced");
+    turn_on(@"+got");
+    until(1, ^{ return NO; });
+    chmod(bc_drop_dir(@"").fileSystemRepresentation, 0555);
+    toggle(@"+got:get");
+    check(until(3, ^{ return [row_for(@"got") containsString:@"couldn’t"]; }) && [row_for(@"got") containsString:@"On"] && there(@"got"), "an update that can't replace the folder changes nothing");
+    chmod(bc_drop_dir(@"").fileSystemRepresentation, 0755);
+    block_next = YES;
+    toggle(@"+got:get");
+    check(until(3, ^{ return (BOOL)!block_next; }) && until(3, ^{ return [row_for(@"got") containsString:@"couldn’t put it"]; }) && [row_for(@"got") containsString:@"On"] && there(@"got"), "a new version that can't be put in place brings the old one back");
+    trashed--;
+    toggle(@"+got:get");
+    check(until(5, ^{ return (BOOL)([row_for(@"got") containsString:@"Downloaded  ·  On"] && row_for(@"got:get").length == 0); }) && trashed == 2, "and works on the next try");
+    toggle(@"+got");
+    toggle(@"+got:remove");
+    check(until(3, ^{ return (BOOL)([row_for(@"got") containsString:@"KB to download"]); }) && !there(@"got") && trashed == 3, "removing puts it in the Trash, and it can be downloaded again");
+    check(![NSFileManager.defaultManager fileExistsAtPath:bc_drop_copy(@"got")], "the private copy is gone too");
+    make(@"Got", @"Mine\nNot a download", @"#!/bin/sh\n");
+    look();
+    turn_on(@"+got");
+    check(until(3, ^{ return [row_for(@"got") containsString:@"Is that name taken?"]; }) && trashed == 3 && [[NSString stringWithContentsOfFile:[bc_drop_dir(@"Got") stringByAppendingPathComponent:@"card"] encoding:NSUTF8StringEncoding error:NULL] hasPrefix:@"Mine"], "a folder that is already there is never replaced");
+    [NSFileManager.defaultManager removeItemAtPath:bc_drop_dir(@"Got") error:NULL];
+    turn_on(@"+fake");
+    check(until(5, ^{ return [row_for(@"fake") containsString:@"thrown away"]; }) && !there(@"fake"), "a download that is not the expected one is thrown away");
+    turn_on(@"+gone");
+    check(until(5, ^{ return [row_for(@"gone") containsString:@"Are you online"]; }) && !there(@"gone"), "a download that fails says so");
+    make(@"mine", @"Mine\nMy own", @"#!/bin/sh\nsleep 300\n");
+    look();
+    toggle(@"+mine:remove");
+    until(0.3, ^{ return NO; });
+    check(there(@"mine") && [row_for(@"mine:remove") length] == 0, "a folder you added yourself is never removed");
+    [NSFileManager.defaultManager removeItemAtPath:bc_drop_dir(@"mine") error:NULL];
     look();
 }
 
@@ -457,6 +573,7 @@ int main(int argc, char **argv) {
         [NSFileManager.defaultManager removeItemAtPath:bc_drop_dir(@"count") error:NULL];
         look();
         check(state(@"count").length == 0 && ![text(@".local/state/claret/allowed_cartridges.plist") containsString:@"count"], "deleting the folder removes it and its yes");
+        check_getting();
         dispatch_suspend(g_disk_queue);
         bc_dropin_start(@"+", @"toggle");
         NSDate *before = NSDate.date;

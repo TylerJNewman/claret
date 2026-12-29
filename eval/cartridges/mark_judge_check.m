@@ -1,6 +1,6 @@
 #import "mark_judge.h"
 #import <Vision/Vision.h>
-#include "../../blood/cartridges/mark/mark.m"
+#include "../../downloads/mark/mark.m"
 
 uint64_t bc_begin(void) { return 1; }
 void bc_fail(uint64_t gen, NSString *message) { (void)gen, (void)message; }
