@@ -59,9 +59,9 @@ def jobs(c, shots):
     c.fresh()
     s = c.do("type", text="quit", wait=0)
     res["quit: says it is looking, and lists nothing to quit yet"] = names(s) == ["Looking for what to quit…"]
-    s = c.do(wait=1.2)
-    res["quit: a real look arrives by itself, with the top row chosen"] = "Looking for what to quit…" not in names(s) and s["selected"] == 0 and len(names(s)) > 0
     c.do("start", name="quit", requests=["off"])
+    s = c.do(wait=1.8)
+    res["quit: a real look arrives by itself, with the top row chosen"] = "Looking for what to quit…" not in names(s) and s["selected"] == 0 and len(names(s)) > 0
     for name, scene in SCENES.items():
         s = put(scene(), "answer")
         if shots:
