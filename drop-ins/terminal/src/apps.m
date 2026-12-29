@@ -44,6 +44,14 @@ static BOOL terminal_is_open(const terminal_app_t *app) {
     return [NSRunningApplication runningApplicationsWithBundleIdentifier:@(app->bundle)].count > 0;
 }
 
+static OSStatus terminal_may(const terminal_app_t *app, BOOL ask) {
+    AEDesc to = { typeNull, NULL };
+    AECreateDesc(typeApplicationBundleID, app->bundle, (Size)strlen(app->bundle), &to);
+    OSStatus may = AEDeterminePermissionToAutomateTarget(&to, typeWildCard, typeWildCard, ask);
+    AEDisposeDesc(&to);
+    return may;
+}
+
 NSArray<NSString *> *terminal_apps(void) {
     NSMutableArray<NSString *> *out = [NSMutableArray array];
     for (size_t i = 0; i < sizeof(TERMINAL_APPS) / sizeof(TERMINAL_APPS[0]); i++) {
@@ -58,11 +66,7 @@ NSArray<NSString *> *terminal_apps(void) {
 NSArray<NSArray<NSString *> *> *terminal_hosts(void) {
     const terminal_app_t *rex = &TERMINAL_APPS[0];
     NSMutableArray<NSArray<NSString *> *> *out = [NSMutableArray array];
-    AEDesc to = { typeNull, NULL };
-    AECreateDesc(typeApplicationBundleID, rex->bundle, (Size)strlen(rex->bundle), &to);
-    BOOL may = terminal_is_open(rex) && AEDeterminePermissionToAutomateTarget(&to, typeWildCard, typeWildCard, NO) == noErr;
-    AEDisposeDesc(&to);
-    if (!may) {
+    if (!terminal_is_open(rex) || terminal_may(rex, NO) != noErr) {
         return out;
     }
     NSAppleEventDescriptor *ids = terminal_every_host('ID  '), *names = terminal_every_host('pnam');
@@ -116,11 +120,17 @@ NSString *terminal_open(NSString *app, NSString *host, NSString *command) {
     }
     AEDesc reply = { typeNull, NULL };
     SInt32 refused = 0;
-    OSStatus bad = terminal_order(at, host, command, &reply);
+    OSStatus bad = terminal_may(to, YES);
+    if (bad != errAEEventNotPermitted) {
+        bad = terminal_order(at, host, command, &reply);
+    }
     AEGetParamPtr(&reply, keyErrorNumber, typeSInt32, NULL, &refused, sizeof refused, NULL);
     AEDisposeDesc(&reply);
     if (bad == errAEEventNotPermitted) {
         return @"To do that, allow Terminal for Claret (or “run”) under Privacy & Security, Automation.";
+    }
+    if (bad == errAETimeout || bad == connectionInvalid) {
+        return [NSString stringWithFormat:@"%s did not answer. Check it before you try again.", to->name];
     }
     if (bad != noErr || refused != 0) {
         return [NSString stringWithFormat:@"%s did not open that command.", to->name];
