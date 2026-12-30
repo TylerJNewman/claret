@@ -144,6 +144,8 @@ pub fn cap_file() -> u32 { 128u32 }
 pub fn cap_draggable() -> u32 { 8192u32 }
 pub fn cap_other_stays() -> u32 { 16384u32 }
 pub fn cap_actions() -> u32 { 1u32 << 20u32 }
+pub fn cap_help() -> u32 { 1u32 << 21u32 }
+pub fn cap_folder() -> u32 { 1u32 << 22u32 }
 pub fn cap_look(id: u32) -> u32 { (id + 1u32) << 16u32 }
 
 pub fn max_result_rows() -> u64 { cartridge.most_rows() }
@@ -168,11 +170,11 @@ priv fn web_prefix(q: str) -> str {
 
 priv fn toggle_scope(q: str, web: bool) -> str {
     let prefix = web_prefix(q)
-    let words = if is_help_query(q) { "" }
-        else if is_path_query(q) { std.text.from_utf8_lossy(finder_words(q)) }
+    let words = if help_page(q) { "" }
+        else if is_path_query(q) || q.starts_with(">") { std.text.from_utf8_lossy(finder_words(q)) }
         else if !prefix.is_empty() { q[prefix.len()..q.len()].clone() }
         else if q.starts_with("!") { q[1u64..q.len()].trim().clone() }
-        else if q.starts_with(">") { std.text.from_utf8_lossy(trim_file_prefix(q)) } else { q.clone() }
+        else { q.clone() }
     if web {
         if prefix == "g " { words } else { "g ${words}" }
     } else if q.starts_with(">") { words } else { "> ${words}" }
@@ -189,7 +191,7 @@ priv fn script_rows(commands: Vec<CustomCmd>, text: str, mut rows: Vec<UiRow>) {
         let row = text_row(command.name, command.action)
         row.id = ""
         rows.push(move row)
-        if lower_ascii_str(command.name) == needle {
+        if command.name.len() == needle.len() {
             rows.swap(0u64, rows.len() - 1u64)
         }
     }
@@ -331,7 +333,7 @@ pub fn row_action_of(kind: u8, target: str) -> Option<ItemAction> {
             return .Some(ItemAction.ChooseCartridges)
         }
         if target == "show help" {
-            return .Some(ItemAction.SetQuery { query: "help" })
+            return .Some(ItemAction.SetQuery { query: "?" })
         }
         if target.starts_with("help:") {
             return .Some(ItemAction.SetQuery { query: target[5u64..target.len()].clone() })
@@ -388,64 +390,67 @@ priv fn help_section(q: str) -> bool {
     q == "Claret settings" || q == "More shortcuts"
 }
 
+priv fn help_page(q: str) -> bool {
+    q == "?" || help_section(q)
+}
+
 pub fn is_help_query(q: str) -> bool {
-    q == "?" || help_section(q) || normalize_history_query(q) == "help"
+    help_page(q) || normalize_history_query(q) == "help"
 }
 
 priv fn text_row(name: str, target: str) -> UiRow {
     UiRow { kind: 1u8, name: name.clone(), target: target.clone(), id: target.clone(), score: 0, entry_idx: 0u64, mtime: 0u64 }
 }
 
-priv fn labeled_row(move row: UiRow, detail: str, keys: str) -> UiRow {
-    row.detail = detail.clone()
-    row.keys = keys.clone()
-    row
-}
-
 pub fn help_rows(q: str, mut rows: Vec<UiRow>) {
     rows.clear()
-    if q == "Claret settings" {
-        rows.push(labeled_row(text_row("Change appearance", "change look"), "Choose an icon and color", "Choose a look"))
-        rows.push(labeled_row(text_row("Manage add-ons", "choose cartridges"), "Turn extras on or off", "Show add-ons"))
-        rows.push(labeled_row(text_row("Edit settings file", "open config"), "Folders and scripts  ·  ⌘,", "Edit file"))
-        return
+    let section = if help_section(q) { q } else { "" }
+    for item in [
+        ("Claret settings", "Change appearance", "change look", "Choose an icon and color", "Choose a look"),
+        ("Claret settings", "Manage add-ons", "choose cartridges", "Turn extras on or off", "Show add-ons"),
+        ("Claret settings", "Edit settings file", "open config", "Folders and scripts  ·  ⌘,", "Edit file"),
+        ("More shortcuts", "Search Google", "help:g ", "Type “g weather”  ·  ⌘G", "Start search"),
+        ("More shortcuts", "Search GitHub", "help:gh ", "Type “gh claret”", "Start search"),
+        ("More shortcuts", "Run a saved script", "help:!", "Type ! for the list", "Show scripts"),
+        ("", "Try a search", "help:Notes", "Practice finding the Notes app", "Try it"),
+        ("", "Browse folders", "help:~/", "Start at Home  ·  ⌘B", "Browse"),
+        ("", "Search files only", "help:> ", "Hide apps and commands  ·  ⌘F", "Search files"),
+        ("", "Change Claret’s shortcut", "change shortcut", "", "Change"),
+        ("", "Settings", "help:Claret settings", "Appearance and add-ons", "Show settings"),
+        ("", "Web search and scripts", "help:More shortcuts", "Google, GitHub and saved scripts", "Show more"),
+    ] {
+        if item.0 == section {
+            let row = text_row(item.1, item.2)
+            row.detail = item.3.clone()
+            row.keys = item.4.clone()
+            rows.push(move row)
+        }
     }
-    if q == "More shortcuts" {
-        rows.push(labeled_row(text_row("Search Google", "help:g "), "Type “g weather”  ·  ⌘G", "Start search"))
-        rows.push(labeled_row(text_row("Search GitHub", "help:gh "), "Type “gh claret”", "Start search"))
-        rows.push(labeled_row(text_row("Run a saved script", "help:!"), "Type ! for the list", "Show scripts"))
-        return
-    }
-    rows.push(labeled_row(text_row("Browse folders", "help:~/"), "Start at Home  ·  ⌘B", "Browse"))
-    rows.push(labeled_row(text_row("Search files only", "help:> "), "Hide apps and commands  ·  ⌘F", "Search files"))
-    rows.push(labeled_row(text_row("Change Claret’s shortcut", "change shortcut"), "", "Change"))
-    rows.push(labeled_row(text_row("Settings", "help:Claret settings"), "Appearance and add-ons", "Show settings"))
-    rows.push(labeled_row(text_row("Web search and scripts", "help:More shortcuts"), "More shortcuts", "Show more"))
 }
 
 pub fn action_rows(row: UiRow, running: bool, mut rows: Vec<UiRow>) {
     let caps = row_caps_of(row.kind, row.target)
     rows.clear()
-    if (caps & cap_revealable()) != 0u32 {
-        rows.push(text_row("Show in Finder", "act:reveal"))
-    }
     if row.kind == 3u8 {
         rows.push(text_row("Browse folder", "act:browse"))
     }
     let action = if (caps & cap_dismiss_on_activate()) != 0u32 { "act:open" } else { "act:stay" }
     let title = if row.kind == 1u8 { "Run" } else if row.kind == 3u8 { "Open in Finder" } else { "Open" }
     rows.push(text_row(title, action))
+    if (caps & cap_revealable()) != 0u32 {
+        rows.push(text_row("Show in Finder", "act:reveal"))
+    }
     if row.kind == 2u8 {
         rows.push(text_row("Open With…", "act:openwith"))
     }
     if (caps & cap_quicklookable()) != 0u32 {
-        rows.push(text_row("Quick Look", "act:quicklook"))
+        rows.push(text_row("Preview", "act:quicklook"))
     }
     if row.kind == 2u8 || row.kind == 3u8 {
         rows.push(text_row(if row.kind == 3u8 { "Copy Folder" } else { "Copy File" }, "act:copyfile"))
     }
     if (caps & cap_copyable()) != 0u32 {
-        rows.push(text_row(if row.kind == 1u8 { "Copy Link" } else { "Copy Path" }, "act:copy"))
+        rows.push(text_row(if row.kind == 1u8 { "Copy Link" } else { "Copy Path as Text" }, "act:copy"))
     }
     if running && !row.target.ends_with("/Finder.app") {
         rows.push(text_row("Quit ${row.name}", "act:quit"))
@@ -483,6 +488,7 @@ pub fn app_choice_rows(paths: str, mut rows: Vec<UiRow>) {
 
 pub fn row_detail_of(kind: u8, target: str) -> str {
     if kind != 1u8 { "" }
+    else if target == "show help" { "Tips and shortcuts  ·  ⌘?" }
     else if target == "search files" { "⌘F" }
     else if target == "help:~/" { "⌘B" }
     else if target == "help:g " { "⌘G" }
@@ -526,11 +532,9 @@ pub fn search_context(query: str) -> str {
 }
 
 pub fn list_note(first: u64, shown: u64, found: u64) -> str {
-    if found > shown {
-        "${first + 1u64}–${first + shown} of ${found}"
-    } else {
-        ""
-    }
+    if found <= shown { return "" }
+    if first == 0u64 { return "${found} items" }
+    "${first + 1u64}–${first + shown} of ${found}"
 }
 
 pub fn row_action_label(kind: u8, target: str, running: bool, mode_flags: u32) -> str {
@@ -552,20 +556,25 @@ pub fn row_action_label(kind: u8, target: str, running: bool, mode_flags: u32) -
 }
 
 priv fn act_icon_of(target: str) -> u32 {
-    if target == "act:reveal" { 17u32 }
-    else if target == "act:quicklook" { 18u32 }
-    else if target == "act:copy" { 27u32 }
-    else if target == "act:copyfile" { 19u32 }
-    else if target == "act:browse" { 4u32 }
-    else if target == "act:openwith" { 0u32 }
-    else if target == "act:quit" { 14u32 }
-    else if target == "help:g " || target == "help:gh " { 3u32 }
-    else if target == "help:> " { 26u32 }
-    else if target == "help:~/" { 4u32 }
-    else if target == "help:!" { 5u32 }
-    else if target == "help:Claret settings" { 1u32 }
-    else if target.starts_with("help:") { 25u32 }
-    else { 16u32 }
+    for item in [
+        ("act:reveal", 17u32),
+        ("act:quicklook", 18u32),
+        ("act:copy", 27u32),
+        ("act:copyfile", 19u32),
+        ("act:browse", 4u32),
+        ("act:openwith", 0u32),
+        ("act:quit", 14u32),
+        ("help:g ", 3u32),
+        ("help:gh ", 3u32),
+        ("help:> ", 26u32),
+        ("help:~/", 4u32),
+        ("help:!", 5u32),
+        ("help:Claret settings", 1u32),
+        ("help:Notes", 23u32),
+    ] {
+        if target == item.0 { return item.1 }
+    }
+    if target.starts_with("help:") { 25u32 } else { 16u32 }
 }
 
 pub fn other_caps_of(other: str) -> u32 {
@@ -591,6 +600,7 @@ pub fn row_caps_of(kind: u8, target: str) -> u32 {
                 caps |= cap_tabbable() | icon_bits
             }
             ItemAction.SetQuery { .. } => {
+                if target == "show help" { caps |= cap_help() }
                 caps |= if target.starts_with("help:") { act_icon_of(target) << 8u32 } else { icon_bits }
             }
             ItemAction.ChangeHotkey => {
@@ -746,7 +756,7 @@ pub fn decode_ui_event(ev: UiEvent, qstr: str, now_ts: u64, cfg_stamp: u64) -> L
     } else if ev.kind == 24u32 {
         LauncherEvent.OpenWith { row_index: ev.row_index.to_u64() }
     } else if ev.kind == 25u32 || ev.kind == 26u32 {
-        LauncherEvent.Navigate { query: if ev.kind == 25u32 { "~/" } else { "help" } }
+        LauncherEvent.Navigate { query: if ev.kind == 25u32 { "~/" } else { "?" } }
     } else if ev.kind == 27u32 {
         LauncherEvent.ChangeHotkey
     } else if ev.kind == 19u32 {
@@ -785,7 +795,7 @@ priv fn acted_row_of(mode: PanelMode) -> Option<UiRow> {
 }
 
 priv fn show_query(q: str, select_all: bool, mut out: Vec<LauncherEffect>) {
-    let text = if q == "help" { "" } else if q.starts_with(">") { std.text.from_utf8_lossy(trim_file_prefix(q)) } else { q.clone() }
+    let text = if help_page(q) { "" } else if q.starts_with(">") { std.text.from_utf8_lossy(trim_file_prefix(q)) } else { q.clone() }
     out.push(LauncherEffect.SyncQuery { query: text, select_all: select_all })
 }
 
@@ -798,14 +808,14 @@ priv fn refresh_results(query: str, rows: Vec<UiRow>, mut out: Vec<LauncherEffec
     render_query(query, mut out)
 }
 
-priv fn go_to_query(mut state: LauncherState, q: str, select_all: bool, mut out: Vec<LauncherEffect>) {
-    if is_path_query(q) || q == "help" {
+priv fn go_to_query(mut state: LauncherState, q: str, mut out: Vec<LauncherEffect>) {
+    if is_path_query(q) || q == "?" {
         let previous = active_query_of(state.mode)
-        if !is_path_query(previous) && !is_help_query(previous) { state.prior_search = previous }
+        if !is_path_query(previous) && !help_page(previous) { state.prior_search = previous }
     }
     state.mode = PanelMode.Visible { query: q.clone() }
     state.scroll = 0u64
-    show_query(q, select_all, mut out)
+    show_query(q, false, mut out)
     render_query(q, mut out)
 }
 
@@ -872,7 +882,7 @@ priv fn do_other(mut state: LauncherState, move row: UiRow, now_ts: u64, mut out
 }
 
 priv fn refuse(mut state: LauncherState, why: str, mut out: Vec<LauncherEffect>) {
-    go_to_query(mut state, "", false, mut out)
+    go_to_query(mut state, "", mut out)
     out.push(LauncherEffect.ShowFailure { message: why.clone() })
     out.push(LauncherEffect.PresentPanel)
 }
@@ -902,8 +912,8 @@ priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out:
             }
         }
         match act {
-            ItemAction.EnterFileSearch => go_to_query(mut state, "> ", false, mut out),
-            ItemAction.SetQuery { query } => go_to_query(mut state, query, is_help_query(query), mut out),
+            ItemAction.EnterFileSearch => go_to_query(mut state, "> ", mut out),
+            ItemAction.SetQuery { query } => go_to_query(mut state, query, mut out),
             ItemAction.ChangeHotkey => ask_hotkey(mut state, mut out),
             ItemAction.ChangeLook => {
                 state.mode = PanelMode.PickingLook
@@ -960,10 +970,10 @@ priv fn choose_app(mut state: LauncherState, row: UiRow, mut out: Vec<LauncherEf
 priv fn run_secondary(mut state: LauncherState, op: SecondaryOp, row: UiRow, now_ts: u64, mut out: Vec<LauncherEffect>) {
     if op is SecondaryOp.Tab {
         if row_action_of(row.kind, row.target) is .Some(ItemAction.EnterFileSearch) {
-            go_to_query(mut state, "> ", false, mut out)
+            go_to_query(mut state, "> ", mut out)
         } else if row.kind == 3u8 {
             let next_q = format_tab_path(state.home, row.target)
-            go_to_query(mut state, next_q, false, mut out)
+            go_to_query(mut state, next_q, mut out)
         }
         return
     }
@@ -1086,7 +1096,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                 out.push(LauncherEffect.RenderPick { id: id.clone(), file: file.clone(), query: raw.clone() })
                 state.mode = PanelMode.PickingFor { query: query.clone(), id: id.clone(), file: file.clone(), typed: raw.clone(), asks: false }
             } else if raw.starts_with(">") {
-                go_to_query(mut state, raw, false, mut out)
+                go_to_query(mut state, raw, mut out)
             } else {
                 let files = match state.mode {
                     PanelMode.Visible { query } => query.starts_with(">") && !is_path_query(raw),
@@ -1151,14 +1161,14 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             if !(state.mode is PanelMode.Hidden { .. }) {
                 let q = match state.mode {
                     PanelMode.Visible { query } => {
-                        if help_section(query) { "help" }
-                        else if is_path_query(query) || is_help_query(query) { state.prior_search.clone() }
+                        if help_section(query) { "?" }
+                        else if is_path_query(query) || help_page(query) { state.prior_search.clone() }
                         else if query.starts_with(">") { "" }
                         else { query.clone() }
                     },
                     _ => active_query_of(state.mode),
                 }
-                go_to_query(mut state, q, false, mut out)
+                go_to_query(mut state, q, mut out)
             }
         }
         LauncherEvent.ChangeHotkey => {
@@ -1168,21 +1178,21 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
         }
         LauncherEvent.Navigate { query } => {
             if state.mode is PanelMode.Visible { .. } {
-                go_to_query(mut state, query, query == "help", mut out)
+                go_to_query(mut state, query, mut out)
             }
         }
         LauncherEvent.ToggleScope { web } => {
             if state.mode is PanelMode.Visible { query } {
                 let next = toggle_scope(query, web)
-                go_to_query(mut state, next, false, mut out)
+                go_to_query(mut state, next, mut out)
             }
         }
         LauncherEvent.TabBack { row_index } => {
             if state.mode is PanelMode.Visible { query } {
                 if is_path_query(query) {
-                    go_to_query(mut state, path_query_parent(query), false, mut out)
+                    go_to_query(mut state, path_query_parent(query), mut out)
                 } else if row_index < rows.len() && (rows[row_index].kind == 2u8 || rows[row_index].kind == 3u8) {
-                    go_to_query(mut state, path_query_parent(format_tab_path(state.home, rows[row_index].target)), false, mut out)
+                    go_to_query(mut state, path_query_parent(format_tab_path(state.home, rows[row_index].target)), mut out)
                 }
             }
         }
@@ -1284,7 +1294,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
         }
         LauncherEvent.RowSecondary { op, row_index, now_ts } => {
             if op is SecondaryOp.Tab && state.mode is PanelMode.Visible { query } && (query == "g" || query == "gh") {
-                go_to_query(mut state, "${query} ", false, mut out)
+                go_to_query(mut state, "${query} ", mut out)
             } else if state.mode is PanelMode.Page { text, row, asked, .. } {
                 let ended = row_index == page_row() && !text.is_empty()
                 if op is SecondaryOp.Reveal && !row.keys.is_empty() && (ended || (!asked && row_index >= page_row() - 1u64)) {

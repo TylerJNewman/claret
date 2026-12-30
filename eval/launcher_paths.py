@@ -39,6 +39,7 @@ def check_paths(c):
     scoped = c.do("key", code=49, ch=" ")
     assert scoped["visible"] and not scoped["did"] and "Files only" in scoped["text"]
     assert scoped["query"] == ""
+    assert "Clear search" not in scoped["text"] and scoped["hint"] == "File name"
     assert scoped["rows"] and all(r["kind"] in (2, 3) for r in scoped["rows"])
     c.fresh()
     legacy = query("> seed plan")
@@ -50,27 +51,46 @@ def check_paths(c):
     assert "Files only" in closed["text"] and not closed["did"]
     home = chord(11, "b")
     assert home["query"] == "" and not home["did"] and not home["owns_keyboard"]
+    assert home["hint"] == "Filter this folder"
     assert "Documents" in [r["name"] for r in home["rows"]]
     assert chord(37, "l")["query"] == "~/"
     assert c.key("esc")["query"] == ""
     restored = c.key("esc")
     assert restored["query"] == "seed plan" and "Files only" in restored["text"]
     assert restored["rows"][0]["name"] == "Seed Plan.txt"
+    mixed = chord(3, "f")
+    assert mixed["query"] == restored["query"] and not mixed["did"]
+    assert query("hotkey")["rows"][0]["target"] == "change shortcut"
     c.fresh()
     query("seed plan")
     help_page = c.do("key", code=44, ch="?", mods=probe.SHIFT | probe.CMD)
-    assert help_page["rows"][0]["name"] == "Browse folders"
-    assert [r["name"] for r in help_page["rows"]][2:] == [
+    choices = [r["name"] for r in help_page["rows"]]
+    assert choices == [
+        "Try a search", "Browse folders", "Search files only",
         "Change Claret’s shortcut", "Settings", "Web search and scripts",
     ]
-    more = c.do("click", row=4)
+    more = c.do("click", row=choices.index("Web search and scripts"))
     assert [r["name"] for r in more["rows"]] == ["Search Google", "Search GitHub", "Run a saved script"]
     assert not more["did"] and c.key("esc")["rows"] == help_page["rows"]
-    settings = c.do("click", row=next(i for i, r in enumerate(help_page["rows"]) if r["name"] == "Settings"))
+    settings = c.do("click", row=choices.index("Settings"))
     assert [r["target"] for r in settings["rows"]] == ["change look", "choose cartridges", "open config"]
     assert not settings["did"]
     assert c.key("esc")["rows"] == help_page["rows"]
     assert c.key("esc")["query"] == "seed plan"
+    c.fresh()
+    hits = query("help")["rows"]
+    assert hits[0]["target"] == "show help" and any(r["name"] == "Help wanted.txt" for r in hits)
+    assert c.do("key", code=44, ch="?", mods=probe.SHIFT | probe.CMD)["rows"] == help_page["rows"]
+    assert c.key("esc")["query"] == "help"
+    assert chord(3, "f")["query"] == "help"
+    assert chord(3, "f")["rows"][0]["target"] == "show help"
+    assert c.key("return")["rows"] == help_page["rows"]
+    example = c.key("return")
+    assert example["query"] == "Notes" and not example["did"]
+    c.fresh()
+    query("help")
+    c.do("key", code=14, ch="e")
+    assert c.do("key", code=15, ch="r")["rows"][0]["name"] == "Helper Cards.txt"
     for suffix in ("", "rep"):
         reports = Path(c.home) / ("Reports" + suffix)
         reports.mkdir()
@@ -121,7 +141,12 @@ def check_paths(c):
     assert apps["rows"] and all(r["kind"] == 0 for r in apps["rows"])
     assert c.key("esc")["query"] == "seed plan"
     menu = c.key("k", probe.CMD)
-    assert [r["target"] for r in menu["rows"][:3]] == ["act:reveal", "act:open", "act:openwith"]
+    assert [r["target"] for r in menu["rows"][:3]] == ["act:open", "act:reveal", "act:openwith"]
+    assert c.key("return")["did"] == ["open_path:" + str(garden / "Seed Plan.txt")]
+    c.fresh()
+    query("seed plan")
+    c.key("k", probe.CMD)
+    c.key("down")
     assert c.key("return")["did"] == ["reveal_path:" + str(garden / "Seed Plan.txt")]
     c.fresh()
     query("seed plan")
@@ -132,6 +157,7 @@ def check_paths(c):
     assert c.key("esc")["query"] == "seed plan"
     miss = query("qzxvkw")
     assert not miss["rows"] and not miss["did"]
+    assert "Clear search" in miss["text"]
     assert "Search for “qzxvkw” in Finder" in " ".join(miss["text"])
     assert c.key("return")["did"] == ["search_finder:qzxvkw"]
     c.fresh()
@@ -192,6 +218,7 @@ def run(dylib, home):
     probe.make_home(home, [
         ("Documents/Garden/Seed Plan.txt", 0), ("Documents/Garden/Sage/Guide.txt", 0),
         ("Documents/Release Checklist.md", 1), ("Documents/Re Con Notes.txt", 1), ("Documents/Hotkey.txt", 1),
+        ("Documents/Help wanted.txt", 0), ("Documents/Helper Cards.txt", 1),
     ])
     config = ("hotkey\tnone\nwidth\t480\ncmd\tBuild site\tshell\tprintf site\n"
               "cmd\tBuild\tshell\tprintf exact\ncmd\tBuild link\topen\thttps://example.org\n")

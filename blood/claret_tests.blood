@@ -37,6 +37,36 @@ test "folder browsing keeps an absolute root and a home root distinct" {
     }
 }
 
+test "a folder applies learned choices before paging and keeps the path of each visible file" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/home/u/Trip notes")?
+        for i in 0u64..26u64 {
+            std.sys.Fs.write("/home/u/Trip notes/Map ${i}.txt", std.bytes.of_str("x"))?
+        }
+        let opened = Map.new<str, FrecencyStat>()
+        opened.insert("file:/home/u/Trip notes/Map 5.txt", FrecencyStat { count: 1u64, last_ts: 1000u64 })
+        let boosts = make_boost_lookup(opened, 1000u64)
+        let history = Map.new<str, i64>()
+        history.insert("file:/home/u/Trip notes/Map 9.txt", 600)
+        let m = fuzzy.Matcher.new(.Insensitive)
+        let rows = Vec.new<UiRow>()
+        let all = Vec.new<UiRow>()
+        let count = path_page("/home/u", boosts, "~/Trip notes/Map", 0u64, 100u64, history, mut m, mut all)
+        assert count == 26u64 && all.len() == count
+        assert all[0].name == "Map 9.txt" && all[1].name == "Map 5.txt"
+        for offset in 0u64..27u64 {
+            let found = path_page("/home/u", boosts, "~/Trip notes/Map", offset, 8u64, history, mut m, mut rows)
+            assert found == count && rows.len() == 8u64
+            let first = if offset > 18u64 { 18u64 } else { offset }
+            for i in 0u64..8u64 {
+                let name = all[first + i].name
+                assert rows[i].name == name
+                assert rows[i].target == "/home/u/Trip notes/${name}" && rows[i].id == "file:${rows[i].target}"
+            }
+        }
+    }
+}
+
 test "a frequently opened partial match cannot hide a folder prefix" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/home/u/Garden/Sage")?
@@ -847,6 +877,9 @@ test "LauncherMachine transitions: atomic open order, 10s resume, recent throttl
     rows.push(UiRow { kind: 0u8, name: "Google Chrome", target: "/Applications/Google Chrome.app", id: "app:/Applications/Google Chrome.app", score: 1000, entry_idx: 1u64, mtime: 0u64 })
     rows.push(UiRow { kind: 1u8, name: "GitHub", target: "open:https://github.com", id: "cmd:GitHub", score: 800, entry_idx: 2u64, mtime: 0u64 })
 
+    let help = row_caps_of(1u8, "show help")
+    assert (help & cap_help()) != 0u32 && (help & cap_dismiss_on_activate()) == 0u32
+    assert (row_caps_of(1u8, "help:~/") & cap_help()) == 0u32
     let sf_caps = row_caps_of(1u8, "search files")
     assert (sf_caps & cap_dismiss_on_activate()) == 0u32
     assert (sf_caps & cap_tabbable()) != 0u32
@@ -1154,9 +1187,9 @@ test "Cmd+K lists actions for a row, runs them on that row, and Esc returns to t
     assert back[0] is LauncherEffect.SyncQuery { query: "a.txt", select_all: false }
 
     let _ = step_launcher(mut st, LauncherEvent.ShowActions { row_index: 0u64 }, rows)
-    assert acts[0].target == "act:reveal"
-    assert acts[1].target == "act:open"
-    let ran = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, acts)
+    assert acts[0].target == "act:open"
+    assert acts[1].target == "act:reveal"
+    let ran = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 1u64, now_ts: 1002u64 }, acts)
     assert ran[0] is LauncherEffect.HidePanel
     match ran[1] {
         LauncherEffect.ExecuteSecondary { op, row, query, .. } => {
@@ -1285,10 +1318,11 @@ test "the primary action names the destination for each kind of row" {
     assert row_action_label(3u8, "/a", false, 0u32) == "Open in Finder"
     assert row_action_label(3u8, "/a", false, mode_flag_browsing()) == "Enter folder"
     let tips = Vec.new<UiRow>()
-    help_rows("help", mut tips)
-    assert tips.len() == 5u64 && tips[0].keys == "Browse" && tips[1].keys == "Search files"
-    assert tips[2].target == "change shortcut" && tips[3].target == "help:Claret settings"
-    assert tips[4].target == "help:More shortcuts"
+    help_rows("?", mut tips)
+    assert tips.len() == 6u64 && tips[0].target == "help:Notes" && tips[0].keys == "Try it"
+    assert tips[1].keys == "Browse" && tips[2].keys == "Search files"
+    assert tips[3].target == "change shortcut" && tips[4].target == "help:Claret settings"
+    assert tips[5].target == "help:More shortcuts"
     help_rows("More shortcuts", mut tips)
     assert tips.len() == 3u64 && tips[0].target == "help:g " && tips[1].target == "help:gh " && tips[2].target == "help:!"
     help_rows("Claret settings", mut tips)
@@ -1316,6 +1350,7 @@ test "Return on an empty search opens Finder, and Cmd+K can copy the file itself
     let acts = Vec.new<UiRow>()
     action_rows(UiRow { kind: 2u8, name: "a.txt", target: "/a.txt", id: "file:/a.txt", score: 1, entry_idx: 0u64, mtime: 0u64 }, false, mut acts)
     assert acts[4].target == "act:copyfile"
+    assert list_note(0u64, 8u64, 17u64) == "17 items"
     assert list_note(6u64, 8u64, 14u64) == "7–14 of 14"
     assert list_note(0u64, 3u64, 3u64).is_empty()
 }
@@ -1374,6 +1409,8 @@ test "an alert row adds its own capability and changes no other" {
     assert clone_ui_row(alert).alert
     let taken = cap_dismiss_on_activate() | cap_revealable() | cap_copyable() | cap_quicklookable() | cap_tabbable() | cap_running() | cap_shows_hotkey() | cap_file() | cap_draggable() | cap_other_stays() | (31u32 << 8u32)
     assert (taken & cap_alert()) == 0u32
+    assert ((taken | cap_alert() | cap_actions()) & (cap_help() | cap_folder())) == 0u32
+    assert (cap_help() & cap_folder()) == 0u32
     assert (cap_look(0u32) & cap_alert()) == 0u32
 }
 
@@ -1473,7 +1510,7 @@ test "browse and help shortcuts start at home and never interrupt actions" {
     assert back[0] is LauncherEffect.SyncQuery { query: "notes", select_all: false }
     st.mode = PanelMode.PickingHotkey
     assert step_launcher(mut st, browse, rows).is_empty()
-    assert step_launcher(mut st, LauncherEvent.Navigate { query: "help" }, rows).is_empty()
+    assert step_launcher(mut st, LauncherEvent.Navigate { query: "?" }, rows).is_empty()
     assert step_launcher(mut st, LauncherEvent.ChangeHotkey, rows).is_empty()
     st.mode = PanelMode.Visible { query: "" }
     let picker = step_launcher(mut st, LauncherEvent.ChangeHotkey, rows)
@@ -1500,7 +1537,8 @@ test "switch scopes in place and leave other panels alone" {
     assert toggle_scope(">invoice", false) == "invoice"
     assert toggle_scope("~/Documents/To", true) == "g To"
     assert toggle_scope("~/Documents/", false) == "> "
-    assert toggle_scope("help", false) == "> "
+    assert toggle_scope("help", false) == "> help"
+    assert toggle_scope("?", false) == "> "
     assert toggle_scope("gh issues", false) == "> issues"
     st.mode = PanelMode.Visible { query: "gh" }
     let tab = LauncherEvent.RowSecondary { op: SecondaryOp.Tab, row_index: 0u64, now_ts: 1001u64 }
@@ -1602,7 +1640,7 @@ test "decode_ui_event maps every BC_EV code to its launcher event" {
     assert decode_ui_event_test(22u32, 0u32) is LauncherEvent.ToggleScope { web: false }
     assert decode_ui_event_test(23u32, 0u32) is LauncherEvent.ToggleScope { web: true }
     assert decode_ui_event_test(25u32, 0u32) is LauncherEvent.Navigate { query: "~/" }
-    assert decode_ui_event_test(26u32, 0u32) is LauncherEvent.Navigate { query: "help" }
+    assert decode_ui_event_test(26u32, 0u32) is LauncherEvent.Navigate { query: "?" }
     assert decode_ui_event_test(27u32, 0u32) is LauncherEvent.ChangeHotkey
     assert decode_ui_event_test(17u32, 0u32) is LauncherEvent.HotkeyPicked { spec: "typed" }
 }

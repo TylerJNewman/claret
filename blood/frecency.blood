@@ -585,7 +585,7 @@ pub fn apply_query_history_to_rows(
             k += 1u64
         }
     }
-    sort_rows(mut rows, is_path_query(norm_q))
+    sort_rows(mut rows, false)
     if rows.len() > limit {
         rows.truncate(limit)
     }
