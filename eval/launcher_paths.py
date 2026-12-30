@@ -16,6 +16,13 @@ def check_paths(c):
     assert not c.fresh()["owns_keyboard"]
     menu = c.do("send_click", row=0, x=60, right=True)
     assert not menu["owns_keyboard"] and not menu["did"]
+    c.fresh()
+    for words in ("rel check", "check rel"):
+        hits = query(words)["rows"]
+        assert hits[0]["name"] == "Release Checklist.md"
+        assert sum(r["name"] == "Release Checklist.md" for r in hits) == 1
+    assert query("re con")["rows"][0]["target"] == "reload config"
+    assert query("hotkey")["rows"][0]["target"] == "change shortcut"
     for words, target in (("browse folders", "~/"), ("saved scripts", "!"), ("web search", "g "), ("search github", "gh ")):
         c.fresh()
         assert query(words)["rows"][0]["target"] == "help:" + target
@@ -169,7 +176,10 @@ def check_paths(c):
 
 
 def run(dylib, home):
-    probe.make_home(home, [("Documents/Garden/Seed Plan.txt", 0), ("Documents/Garden/Sage/Guide.txt", 0)])
+    probe.make_home(home, [
+        ("Documents/Garden/Seed Plan.txt", 0), ("Documents/Garden/Sage/Guide.txt", 0),
+        ("Documents/Release Checklist.md", 1), ("Documents/Re Con Notes.txt", 1), ("Documents/Hotkey.txt", 1),
+    ])
     config = ("hotkey\tnone\nwidth\t480\ncmd\tBuild site\tshell\tprintf site\n"
               "cmd\tBuild\tshell\tprintf exact\ncmd\tBuild link\topen\thttps://example.org\n")
     c = probe.Claret(dylib, home, config)
