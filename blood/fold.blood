@@ -217,33 +217,9 @@ priv fn fold_latin_cp(cp: u32) -> u8 {
         return 0u8
     }
     if cp >= 0x0100u32 && cp <= 0x017Fu32 {
-        let even = (cp & 1u32) == 0u32
-        if cp <= 0x0105u32 { return if even { 65u8 } else { 97u8 } }
-        if cp <= 0x010Du32 { return if even { 67u8 } else { 99u8 } }
-        if cp <= 0x0111u32 { return if even { 68u8 } else { 100u8 } }
-        if cp <= 0x011Bu32 { return if even { 69u8 } else { 101u8 } }
-        if cp <= 0x0123u32 { return if even { 71u8 } else { 103u8 } }
-        if cp <= 0x0127u32 { return if even { 72u8 } else { 104u8 } }
-        if cp <= 0x0130u32 { return if even { 73u8 } else { 105u8 } }
-        if cp == 0x0131u32 { return 105u8 }
-        if cp <= 0x0135u32 { return if even { 74u8 } else { 106u8 } }
-        if cp <= 0x0137u32 { return if even { 75u8 } else { 107u8 } }
-        if cp == 0x0138u32 { return 107u8 }
-        if cp <= 0x0142u32 { return if !even { 76u8 } else { 108u8 } }
-        if cp <= 0x0148u32 { return if !even { 78u8 } else { 110u8 } }
-        if cp == 0x0149u32 { return 110u8 }
-        if cp <= 0x014Bu32 { return if even { 78u8 } else { 110u8 } }
-        if cp <= 0x0151u32 { return if even { 79u8 } else { 111u8 } }
-        if cp >= 0x0154u32 && cp <= 0x0159u32 { return if even { 82u8 } else { 114u8 } }
-        if cp >= 0x015Au32 && cp <= 0x0161u32 { return if even { 83u8 } else { 115u8 } }
-        if cp >= 0x0162u32 && cp <= 0x0167u32 { return if even { 84u8 } else { 116u8 } }
-        if cp >= 0x0168u32 && cp <= 0x0173u32 { return if even { 85u8 } else { 117u8 } }
-        if cp >= 0x0174u32 && cp <= 0x0175u32 { return if even { 87u8 } else { 119u8 } }
-        if cp >= 0x0176u32 && cp <= 0x0177u32 { return if even { 89u8 } else { 121u8 } }
-        if cp == 0x0178u32 { return 89u8 }
-        if cp >= 0x0179u32 && cp <= 0x017Eu32 { return if !even { 90u8 } else { 122u8 } }
-        if cp == 0x017Fu32 { return 115u8 }
-        return 0u8
+        let latin_extended_a: [u8] = "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiJjJjKkkLlLlLlLlLlNnNnNnnNnOoOoOo..RrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs"
+        let letter = latin_extended_a[(cp - 0x0100u32).to_u64()]
+        return if letter == 46u8 { 0u8 } else { letter }
     }
     if cp == 0x212Au32 { return 75u8 }
     0u8
@@ -294,6 +270,14 @@ priv fn push_folded_utf8_step(src: [u8], pos: u64, lower_ascii: bool, mut out: s
         out.push_byte(if cp == 0x0152u32 && !lower_ascii { 79u8 } else { 111u8 })
         out.push_byte(if cp == 0x0152u32 && !lower_ascii { 69u8 } else { 101u8 })
         return step
+    }
+    if cp >= 0x0386u32 && cp <= 0x03CEu32 {
+        let greek: [u8] = "α..εηι..ο..υωιαβγδεζηθικλμνξοπρ..στυφχψωιυαεηιυαβγδεζηθικλμνξοπρσστυφχψωιυουω"
+        let at = 2u64 * (cp - 0x0386u32).to_u64()
+        if greek[at] != 46u8 {
+            out.push_bytes(greek[at..at + 2u64])
+            return step
+        }
     }
     let mapped = fold_latin_cp(cp)
     if mapped != 0u8 {
