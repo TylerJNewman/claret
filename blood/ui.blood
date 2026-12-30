@@ -551,6 +551,7 @@ priv fn apply_frecency_in_memory(
 }
 
 priv fn commit_usage_after_action(
+    cfg: Config,
     frec_path: str,
     qh_path: str,
     mut frec_table: Map<str, FrecencyStat>,
@@ -563,6 +564,7 @@ priv fn commit_usage_after_action(
     act_ts: u64,
 ) needs { MacUI } {
     if !frec_path.is_empty() {
+        if boosts.map.lookup(row.id) is .None { remember_file(mut boosts, row.id, cfg) }
         apply_frecency_in_memory(mut frec_table, mut boosts, mut index, row.id, row.entry_idx, act_ts)
     }
     let qh_q = if record_qh && !qh_path.is_empty() { norm_q } else { "" }
@@ -611,7 +613,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
     let walk_sig = walk_config_signature(cfg)
     apply_ui_config(cfg, walk_sig)
 
-    let boosts = make_boost_lookup(frec_table, now_ts)
+    let boosts = scoped_boosts(frec_table, now_ts, home, cfg)
     let app_names = Map.new<str, Vec<str>>()
     let past_path = default_app_names_path(home)
     let past_names = Map.new<str, Vec<str>>()
@@ -847,12 +849,13 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     if !config_dir.is_empty() {
                         MacUI.watch_config(config_dir)
                     }
-                    index = load_live_index(home, state.cfg, boosts, app_names)
                     let walk_changed = new_walk_sig != prev_walk_sig
                     if walk_changed {
+                        boosts = scoped_boosts(frec_table, state.cur_ts, home, state.cfg)
                         file_index = empty_file_index()
                     }
-                    if !state.cfg.default_folders {
+                    index = load_live_index(home, state.cfg, boosts, app_names)
+                    if walk_changed || !state.cfg.default_folders {
                         recent_index = empty_file_index()
                     }
                     if (force_walk || walk_changed) && !home.is_empty() {
@@ -871,7 +874,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                         }
                         qh = load_query_history(qh_path)
                     }
-                    boosts = make_boost_lookup(frec_table, rts)
+                    boosts = scoped_boosts(frec_table, rts, home, state.cfg)
                     index = load_live_index(home, state.cfg, boosts, app_names)
                 }
                 LauncherEffect.IngestFiles { rerender_query } => {
@@ -931,7 +934,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                     if act_rc == 0 && !row.id.is_empty() {
                         let norm_q = normalize_history_query(query)
                         let rec_qh = should_record_usage_for_action(norm_q, action)
-                        commit_usage_after_action(frec_path, qh_path, mut frec_table, mut boosts, mut index, mut qh, row, norm_q, rec_qh, ats)
+                        commit_usage_after_action(state.cfg, frec_path, qh_path, mut frec_table, mut boosts, mut index, mut qh, row, norm_q, rec_qh, ats)
                     }
                 }
                 LauncherEffect.SaveFailedSearch { query, top_id } => {
@@ -963,7 +966,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                             let rrc = MacUI.reveal_path(row.target)
                             if rrc == 0 && !row.id.is_empty() {
                                 let norm_q = normalize_history_query(query)
-                                commit_usage_after_action(frec_path, qh_path, mut frec_table, mut boosts, mut index, mut qh, row, norm_q, !norm_q.is_empty(), ats)
+                                commit_usage_after_action(state.cfg, frec_path, qh_path, mut frec_table, mut boosts, mut index, mut qh, row, norm_q, !norm_q.is_empty(), ats)
                             }
                         }
                         SecondaryOp.Tab => {}

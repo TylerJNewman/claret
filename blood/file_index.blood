@@ -537,10 +537,17 @@ priv fn insert_file_row(mut rows: Vec<UiRow>, kind: u8, name: [u8], target: str,
     insert_row_ordered(mut rows, move row, limit, false)
 }
 
-priv fn insert_known_file(fi: FileIndex, recent_fi: FileIndex, boosts: BoostLookup, path: str, score: i64, limit: u64, mut path_buf: std.bytes.Bytes, mut rows: Vec<UiRow>) needs { std.sys.Fs } {
-    if (try std.sys.Fs.exists(path)).ok() ?? false {
-        let kind = resolve_frecency_file_kind(fi, recent_fi, path, mut path_buf)
-        insert_file_row(mut rows, kind, leaf_name_of_path(path), path, score + (boosts.map.lookup("file:${path}") ?? 0), 0u64, limit)
+priv fn insert_known_file(boosts: BoostLookup, file: LearnedFile, score: i64, limit: u64, mut rows: Vec<UiRow>) needs { std.sys.Fs } {
+    let path = file.path
+    let total = score + (boosts.map.lookup("file:${path}") ?? 0)
+    if rows.len() == limit && rows[limit - 1u64].score > total { return }
+    if (try std.sys.Fs.stat(path)).ok() is .Some(info) {
+        let leaf = leaf_name_of_path(path)
+        let kind = if info.kind is std.sys.FileKind.Dir && !is_pkg_bundle_name(leaf) {
+            if file.skip_folder { return }
+            3u8
+        } else { 2u8 }
+        insert_file_row(mut rows, kind, leaf, path, total, 0u64, limit)
     }
 }
 
@@ -621,12 +628,8 @@ pub fn path_query_parent(q: str) -> str {
 }
 
 pub fn format_tab_path(home: str, path: str) -> str {
-    let hb: [u8] = home
-    let pb: [u8] = path
-    let hlen = hb.len
-    while hlen > 1u64 && hb[hlen - 1u64] == 47u8 { hlen -= 1u64 }
-    let relative = hlen > 0u64 && pb.len >= hlen && bytes_eq(pb[0u64..hlen], hb[0u64..hlen]) && (pb.len == hlen || pb[hlen] == 47u8)
-    let dir = if relative { "~${path[hlen..pb.len]}" } else { path.clone() }
+    let rest = shown_path(path, home)
+    let dir = if rest.len < path.len() { "~${path[path.len() - rest.len..path.len()]}" } else { path.clone() }
     if dir.ends_with("/") { dir } else { "${dir}/" }
 }
 
@@ -667,42 +670,6 @@ priv fn is_pkg_bundle_name(name: [u8]) -> bool {
         || ends_with_ci_bytes(name, ".key")
         || ends_with_ci_bytes(name, ".appex")
         || ends_with_ci_bytes(name, ".xpc")
-}
-
-priv fn lookup_indexed_kind(fi: FileIndex, path: str, mut path_buf: std.bytes.Bytes) -> Option<u8> {
-    let pb: [u8] = path
-    let leaf = leaf_name_of_path(pb)
-    let lm = compute_entry_mask_bytes(leaf)
-    let nv = fi.names.view_of()
-    let n = fi.name_start.len()
-    let i: u64 = 0u64
-    while i < n {
-        if fi.parent[i] != 0xFFFFFFFFu32 && fi.name_len[i].to_u64() == leaf.len && fi.masks[i] == lm {
-            let ns = fi.name_start[i].to_u64()
-            if bytes_eq(nv[ns..ns + leaf.len], leaf) {
-                reconstruct_file_path(fi, i.to_u32(), mut path_buf)
-                if bytes_eq(path_buf.view_of(), pb) {
-                    return .Some(if fi.is_dir[i] != 0u8 { 3u8 } else { 2u8 })
-                }
-            }
-        }
-        i += 1
-    }
-    .None
-}
-
-priv fn resolve_frecency_file_kind(fi: FileIndex, recent_fi: FileIndex, path: str, mut path_buf: std.bytes.Bytes) -> u8 {
-    let leaf = leaf_name_of_path(path)
-    if is_pkg_bundle_name(leaf) {
-        return 2u8
-    }
-    if lookup_indexed_kind(recent_fi, path, mut path_buf) is .Some(k) {
-        return k
-    }
-    if lookup_indexed_kind(fi, path, mut path_buf) is .Some(k) {
-        return k
-    }
-    2u8
 }
 
 priv fn default_files_cache_path(home: str) -> str {
@@ -861,6 +828,14 @@ priv fn intersect_file_word(
     bits
 }
 
+priv fn shown_path(path: [u8], home: str) -> [u8] {
+    let hb: [u8] = home
+    let n = hb.len
+    while n > 1u64 && hb[n - 1u64] == 47u8 { n -= 1u64 }
+    if n > 0u64 && path.len >= n && (path.len == n || path[n] == 47u8) && bytes_eq(path[0u64..n], hb[0u64..n]) { return path[n..path.len] }
+    path
+}
+
 priv fn score_path_folded(
     mut m: fuzzy.Matcher,
     qb: [u8],
@@ -996,8 +971,11 @@ priv fn score_file_typo_transposition(
 priv fn search_one_file_index(
     fi: FileIndex,
     boosts: BoostLookup,
-    trimmed: [u8],
-    last_slash: u64,
+    path_query: bool,
+    dqb: [u8],
+    dir_spans: Vec<Span>,
+    qb: [u8],
+    spans: Vec<Span>,
     limit: u64,
     mut m: fuzzy.Matcher,
     mut path_buf: std.bytes.Bytes,
@@ -1016,27 +994,14 @@ priv fn search_one_file_index(
     let char_bits = fi.char_bits.view_of()
     let char_freq = fi.char_freq.view_of()
     let words = fi.words
-    let norm = std.bytes.Bytes.with_capacity(64u64)
-    let spans = Vec.with_capacity<Span>(8u64)
     let cand_cap = limit
     let cands = Vec.with_capacity<FileCand>(cand_cap)
     let chain_buf = Vec.with_capacity<u32>(16u64)
     let fold_path_buf = std.bytes.Bytes.with_capacity(256u64)
 
-    if last_slash != 0xFFFFFFFFFFFFFFFFu64 {
-        let dir_part = trimmed[0u64..last_slash]
-        let leaf_part = trimmed[last_slash + 1u64..trimmed.len]
-        let dir_norm = std.bytes.Bytes.with_capacity(64u64)
-        let dir_spans = Vec.with_capacity<Span>(4u64)
-        normalize_query(dir_part, mut dir_norm, mut dir_spans)
-        normalize_query(leaf_part, mut norm, mut spans)
-        if dir_spans.is_empty() && spans.is_empty() {
-            return
-        }
-        let dqb = dir_norm.view_of()
-        let lqb = norm.view_of()
-        let d_mask = if !dir_spans.is_empty() { compute_mask(dqb) } else { 0u32 }
-        let l_mask = if !spans.is_empty() { compute_mask(lqb) } else { 0u32 }
+    if path_query {
+        let d_mask = compute_mask(dqb)
+        let l_mask = compute_mask(qb)
         let l_single = spans.len() == 1u64
         let spans_v = spans.view_of()
         let l_max_fuzzy: i64 = 0
@@ -1046,7 +1011,7 @@ priv fn search_one_file_index(
             l_max_fuzzy += 4 + 28 * (sp.end - sp.start).to_i64()
             lti += 1
         }
-        let l_ascii = is_ascii_bytes(lqb)
+        let l_ascii = is_ascii_bytes(qb)
         if !dir_spans.is_empty() {
             let dir_nodes = fi.dir_nodes.view_of()
             let dir_slot = fi.dir_slot.view_of()
@@ -1071,7 +1036,7 @@ priv fn search_one_file_index(
                 }
                 if d_sc <= -1000000000 {
                     reconstruct_file_path_into(fi, d_u32, mut chain_buf, mut path_buf)
-                    if score_path_folded(mut m, dqb, dir_spans, path_buf.view_of(), mut fold_path_buf) is .Some(sc) {
+                    if score_path_folded(mut m, dqb, dir_spans, shown_path(path_buf.view_of(), boosts.home), mut fold_path_buf) is .Some(sc) {
                         d_sc = sc
                     }
                 }
@@ -1098,20 +1063,20 @@ priv fn search_one_file_index(
                             let ns = if fl > 0u64 { fi.fold_start[idx].to_u64() } else { fi.name_start[idx].to_u64() }
                             let nl = if fl > 0u64 { fl } else { fi.name_len[idx].to_u64() }
                             if l_ascii && cands.len() == cand_cap {
-                                let sb_pre = eval_file_struct_bonus(lqb, l_single, src[ns..ns + nl], mut init_scratch)
+                                let sb_pre = eval_file_struct_bonus(qb, l_single, src[ns..ns + nl], mut init_scratch)
                                 let item_ub = d_sc + l_max_fuzzy + sb_pre - fi.depth[idx].to_i64() * 6 + (if fi.mtime[idx] > 0u64 { 15 } else { 0 })
                                 if item_ub < cands[cand_cap - 1u64].score {
                                     ci += 1
                                     continue
                                 }
-                                if score_terms_window(mut m, lqb, spans_v, src, ns, nl) is .Some(sc) {
+                                if score_terms_window(mut m, qb, spans_v, src, ns, nl) is .Some(sc) {
                                     l_sc = sc + sb_pre
                                 } else {
                                     ci += 1
                                     continue
                                 }
-                            } else if score_terms_window(mut m, lqb, spans_v, src, ns, nl) is .Some(sc) {
-                                l_sc = sc + eval_file_struct_bonus(lqb, l_single, src[ns..ns + nl], mut init_scratch)
+                            } else if score_terms_window(mut m, qb, spans_v, src, ns, nl) is .Some(sc) {
+                                l_sc = sc + eval_file_struct_bonus(qb, l_single, src[ns..ns + nl], mut init_scratch)
                             } else {
                                 ci += 1
                                 continue
@@ -1125,7 +1090,7 @@ priv fn search_one_file_index(
                 di += 1
             }
         } else {
-            let am = alnum_mask_of(lqb)
+            let am = alnum_mask_of(qb)
             let (r1, r2) = pick_rarest_two(am, char_freq)
             let rest = am & ~(if r1 < 36u64 { 1u64 << r1 } else { 0u64 }) & ~(if r2 < 36u64 { 1u64 << r2 } else { 0u64 })
             let r1_off = r1 * words
@@ -1145,8 +1110,8 @@ priv fn search_one_file_index(
                     let src = if fl > 0u64 { fv } else { nv }
                     let ns = if fl > 0u64 { fi.fold_start[idx].to_u64() } else { fi.name_start[idx].to_u64() }
                     let nl = if fl > 0u64 { fl } else { fi.name_len[idx].to_u64() }
-                    if score_terms_window(mut m, lqb, spans_v, src, ns, nl) is .Some(sc) {
-                        let sb = eval_file_struct_bonus(lqb, l_single, src[ns..ns + nl], mut init_scratch)
+                    if score_terms_window(mut m, qb, spans_v, src, ns, nl) is .Some(sc) {
+                        let sb = eval_file_struct_bonus(qb, l_single, src[ns..ns + nl], mut init_scratch)
                         let total_sc = sc + sb - fi.depth[idx].to_i64() * 6 + (if fi.mtime[idx] > 0u64 { 15 } else { 0 })
                         insert_file_cand(mut cands, FileCand { score: total_sc, mtime: fi.mtime[idx], idx: idx.to_u32(), depth: fi.depth[idx], name_len: fi.name_len[idx] }, cand_cap)
                     }
@@ -1155,11 +1120,6 @@ priv fn search_one_file_index(
             }
         }
     } else {
-        normalize_query(trimmed, mut norm, mut spans)
-        if spans.is_empty() {
-            return
-        }
-        let qb = norm.view_of()
         if qb.len >= 2u64 {
             let terms = split_query_terms(qb)
             let worded = Vec.with_capacity<FileCand>(limit)
@@ -1365,7 +1325,9 @@ priv fn search_one_file_index(
                             let tbit = (1u64 << t).to_u8()
                             if (dbits & tbit) == 0u8 && (masks[d] & tmasks[t]) == tmasks[t] {
                                 let sp = spans[t]
-                                if score_one_window(mut m, qb[sp.start..sp.end], src_d, ns_d, nl_d) is .Some(_) {
+                                let text = src_d[ns_d..ns_d + nl_d]
+                                let shown = if par == 0xFFFFFFFFu32 { shown_path(text, boosts.home) } else { text }
+                                if m.score_only_folded(qb[sp.start..sp.end], shown, .Fold) is .Some(_) {
                                     dbits |= tbit
                                 }
                             }
@@ -1445,7 +1407,7 @@ priv fn search_one_file_index(
                             }
                         }
                         reconstruct_file_path_into(fi, idx.to_u32(), mut chain_buf, mut path_buf)
-                        if score_path_folded(mut m, qb, spans, path_buf.view_of(), mut fold_path_buf) is .Some(sc) {
+                        if score_path_folded(mut m, qb, spans, shown_path(path_buf.view_of(), boosts.home), mut fold_path_buf) is .Some(sc) {
                             let total_sc = sc - fi.depth[idx].to_i64() * 6 + (if fi.mtime[idx] > 0u64 { 15 } else { 0 })
                             insert_file_cand(mut cands, FileCand { score: total_sc, mtime: fi.mtime[idx], idx: idx.to_u32(), depth: fi.depth[idx], name_len: fi.name_len[idx] }, cand_cap)
                         }
@@ -1456,7 +1418,7 @@ priv fn search_one_file_index(
         }
     }
 
-    push_file_cands(fi, boosts, cands, last_slash == 0xFFFFFFFFFFFFFFFFu64, limit, mut chain_buf, mut path_buf, mut id_scratch, mut out)
+    push_file_cands(fi, boosts, cands, !path_query, limit, mut chain_buf, mut path_buf, mut id_scratch, mut out)
 }
 
 priv fn push_file_cands(
@@ -1504,15 +1466,8 @@ pub fn query_file_index(
     let init_scratch = Vec.with_capacity<u8>(16u64)
 
     if trimmed.len == 0u64 {
-        let keys = boosts.map.keys_view()
-        let ki: u64 = 0u64
-        while ki < keys.len {
-            let k = keys[ki]
-            if k.starts_with("file:/") && k.len() > 6u64 {
-                let pstr = k[5u64..k.len()].clone()
-                insert_known_file(fi, recent_fi, boosts, pstr, 1000000000000, limit, mut path_buf, mut out)
-            }
-            ki += 1
+        for file in boosts.files {
+            insert_known_file(boosts, file, 1000000000000, limit, mut out)
         }
         push_recent_from_fi(recent_fi, boosts, limit, mut path_buf, mut id_scratch, mut out)
         push_recent_from_fi(fi, boosts, limit, mut path_buf, mut id_scratch, mut out)
@@ -1543,128 +1498,59 @@ pub fn query_file_index(
         si += 1
     }
 
-    search_one_file_index(recent_fi, boosts, trimmed, last_slash, limit, mut m, mut path_buf, mut id_scratch, mut init_scratch, mut out)
-    search_one_file_index(fi, boosts, trimmed, last_slash, limit, mut m, mut path_buf, mut id_scratch, mut init_scratch, mut out)
-
-    if last_slash != 0xFFFFFFFFFFFFFFFFu64 {
-        let dir_norm = std.bytes.Bytes.with_capacity(64u64)
-        let dir_spans = Vec.with_capacity<Span>(4u64)
-        let leaf_norm = std.bytes.Bytes.with_capacity(64u64)
-        let leaf_spans = Vec.with_capacity<Span>(4u64)
-        normalize_query(trimmed[0u64..last_slash], mut dir_norm, mut dir_spans)
-        normalize_query(trimmed[last_slash + 1u64..trimmed.len], mut leaf_norm, mut leaf_spans)
-        if dir_spans.is_empty() && leaf_spans.is_empty() {
-            return
-        }
-        let dqb = dir_norm.view_of()
-        let lqb = leaf_norm.view_of()
-        let l_single = leaf_spans.len() == 1u64
-        let fold_buf = std.bytes.Bytes.with_capacity(256u64)
-        let keys = boosts.map.keys_view()
-        let ki: u64 = 0u64
-        while ki < keys.len {
-            let k = keys[ki]
-            if k.starts_with("file:/") && k.len() > 6u64 {
-                let pstr = k[5u64..k.len()].clone()
-                let already_in = false
-                let oi: u64 = 0u64
-                while oi < out.len() {
-                    if out[oi].target == pstr {
-                        already_in = true
-                        break
-                    }
-                    oi += 1u64
-                }
-                if !already_in {
-                    let pb: [u8] = pstr
-                    let leaf = leaf_name_of_path(pb)
-                    let ok_l = true
-                    let l_sc: i64 = 0
-                    if !leaf_spans.is_empty() {
-                        let mleaf = if is_ascii_bytes(leaf) {
-                            leaf
-                        } else {
-                            fold_buf.clear()
-                            fold_utf8_into(leaf, false, mut fold_buf)
-                            fold_buf.view_of()
-                        }
-                        if score_terms_folded(mut m, lqb, leaf_spans, mleaf) is .Some(sc) {
-                            l_sc = sc + eval_file_struct_bonus(lqb, l_single, mleaf, mut init_scratch)
-                        } else {
-                            ok_l = false
-                        }
-                    }
-                    if ok_l {
-                        let ok_d = true
-                        let d_sc: i64 = 0
-                        if !dir_spans.is_empty() {
-                            let parent_slice = if pb.len > leaf.len + 1u64 {
-                                pb[0u64..pb.len - leaf.len - 1u64]
-                            } else {
-                                pb[0u64..1u64]
-                            }
-                            if score_path_folded(mut m, dqb, dir_spans, parent_slice, mut fold_buf) is .Some(sc) {
-                                d_sc = sc
-                            } else {
-                                ok_d = false
-                            }
-                        }
-                        if ok_d {
-                            insert_known_file(fi, recent_fi, boosts, pstr, l_sc + d_sc, limit, mut path_buf, mut out)
-                        }
-                    }
-                }
-            }
-            ki += 1
-        }
-    } else {
-        let norm = std.bytes.Bytes.with_capacity(64u64)
-        let spans = Vec.with_capacity<Span>(8u64)
-        normalize_query(trimmed, mut norm, mut spans)
+    let path_query = last_slash != 0xFFFFFFFFFFFFFFFFu64
+    let leaf_at = if path_query { last_slash + 1u64 } else { 0u64 }
+    let dir_norm = std.bytes.Bytes.with_capacity(64u64)
+    let dirs = Vec.with_capacity<Span>(4u64)
+    if path_query { normalize_query(trimmed[0u64..last_slash], mut dir_norm, mut dirs) }
+    let norm = std.bytes.Bytes.with_capacity(64u64)
+    let spans = Vec.with_capacity<Span>(8u64)
+    normalize_query(trimmed[leaf_at..trimmed.len], mut norm, mut spans)
+    if dirs.is_empty() && spans.is_empty() { return }
+    let qb = norm.view_of()
+    let dqb = dir_norm.view_of()
+    search_one_file_index(recent_fi, boosts, path_query, dqb, dirs, qb, spans, limit, mut m, mut path_buf, mut id_scratch, mut init_scratch, mut out)
+    search_one_file_index(fi, boosts, path_query, dqb, dirs, qb, spans, limit, mut m, mut path_buf, mut id_scratch, mut init_scratch, mut out)
+    if boosts.files.is_empty() { return }
+    let single = spans.len() == 1u64
+    let folded = std.bytes.Bytes.with_capacity(256u64)
+    let mask = compute_mask(qb) | compute_mask(dqb)
+    for file in boosts.files {
+        if (file.mask & mask) != mask { continue }
+        let path = file.path
+        let present = for row in out {
+            if row.target == path { break true }
+        } else { false }
+        if present { continue }
+        let pb: [u8] = path
+        let leaf = leaf_name_of_path(pb)
+        let score = 0i64
         if !spans.is_empty() {
-            let fold_buf = std.bytes.Bytes.with_capacity(256u64)
-            let qb = norm.view_of()
-            let single_term = spans.len() == 1u64
-            let keys = boosts.map.keys_view()
-            let ki: u64 = 0u64
-            while ki < keys.len {
-                let k = keys[ki]
-                if k.starts_with("file:/") && k.len() > 6u64 {
-                    let pstr = k[5u64..k.len()].clone()
-                    let already_in = false
-                    let oi: u64 = 0u64
-                    while oi < out.len() {
-                        if out[oi].target == pstr {
-                            already_in = true
-                            break
-                        }
-                        oi += 1u64
-                    }
-                    if !already_in {
-                        let leaf = leaf_name_of_path(pstr)
-                        let mleaf = if is_ascii_bytes(leaf) {
-                            leaf
-                        } else {
-                            fold_buf.clear()
-                            fold_utf8_into(leaf, false, mut fold_buf)
-                            fold_buf.view_of()
-                        }
-                        let matched_sc: Option<i64> = if score_terms_folded(mut m, qb, spans, mleaf) is .Some(sc) {
-                            let leaf_b: i64 = if single_term { 0 } else { 80 }
-                            .Some(sc + leaf_b + eval_file_struct_bonus(qb, single_term, mleaf, mut init_scratch))
-                        } else if !single_term {
-                            score_path_folded(mut m, qb, spans, pstr, mut fold_buf)
-                        } else {
-                            .None
-                        }
-                        if matched_sc is .Some(base_sc) {
-                            insert_known_file(fi, recent_fi, boosts, pstr, base_sc, limit, mut path_buf, mut out)
-                        }
-                    }
-                }
-                ki += 1
+            let name = if is_ascii_bytes(leaf) {
+                leaf
+            } else {
+                folded.clear()
+                fold_utf8_into(leaf, false, mut folded)
+                folded.view_of()
+            }
+            if score_terms_folded(mut m, qb, spans, name) is .Some(sc) {
+                score = sc + eval_file_struct_bonus(qb, single, name, mut init_scratch)
+                if !path_query && !single { score += 80 }
+            } else if !path_query && !single && score_path_folded(mut m, qb, spans, shown_path(pb, boosts.home), mut folded) is .Some(sc) {
+                score = sc
+            } else {
+                continue
             }
         }
+        if !dirs.is_empty() {
+            let end = if pb.len > leaf.len + 1u64 { pb.len - leaf.len - 1u64 } else { 1u64 }
+            if score_path_folded(mut m, dqb, dirs, shown_path(pb[0u64..end], boosts.home), mut folded) is .Some(sc) {
+                score += sc
+            } else {
+                continue
+            }
+        }
+        insert_known_file(boosts, file, score, limit, mut out)
     }
 }
 

@@ -16,6 +16,68 @@ test "frecency_boost matches decay tiers and 400 cap" {
     assert frecency_boost(1u64, now + 9999u64, now) == 161
 }
 
+test "file search matches the path people see and ignores words in the home directory" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let home = "/home/seedplan-quartzglacier"
+        std.sys.Fs.make_dir_all("${home}/Documents/Garden")?
+        std.sys.Fs.write("${home}/Documents/Garden/Guide.txt", std.bytes.of_str("a"))?
+        let blob = std.bytes.Bytes.with_capacity(256u64)
+        push_u32_le_test(mut blob, 4u32)
+        push_file_rec_test(mut blob, 0xFFFFFFFFu32, 0u8, 1u8, 0u64, home)
+        push_file_rec_test(mut blob, 0u32, 1u8, 1u8, 0u64, "Documents")
+        push_file_rec_test(mut blob, 1u32, 2u8, 1u8, 0u64, "Garden")
+        push_file_rec_test(mut blob, 2u32, 3u8, 0u8, 0u64, "Guide.txt")
+        let none = empty_file_index()
+        let opened = Map.new<str, FrecencyStat>()
+        let m = fuzzy.Matcher.new(.Insensitive)
+        let rows = Vec.with_capacity<UiRow>(8u64)
+        for indexed in [true, false] {
+            let source = if indexed { parse_file_index_blob(blob.view_of()) } else { empty_file_index() }
+            let boosts = scoped_boosts(opened, 1000u64, home, default_config())
+            for query in ["seed plan", "quartz glacier", "seedplan guide", "seedplan/guide"] {
+                query_file_index(source, none, boosts, query, 8u64, mut m, mut rows)
+                assert rows.is_empty()
+            }
+            for query in ["garden guide", "garden/guide", "documents/guide"] {
+                query_file_index(source, none, boosts, query, 8u64, mut m, mut rows)
+                assert rows.len() == 1u64 && rows[0].target == "${home}/Documents/Garden/Guide.txt"
+            }
+            opened.insert("file:${home}/Documents/Garden/Guide.txt", FrecencyStat { count: 7u64, last_ts: 1000u64 })
+        }
+    }
+}
+
+test "learned files honor configured folders and skips without hiding a file with a skipped folder name" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let opened = Map.new<str, FrecencyStat>()
+        let m = fuzzy.Matcher.new(.Insensitive)
+        let rows = Vec.with_capacity<UiRow>(8u64)
+        let none = empty_file_index()
+        for folder in ["Books", "Bookshelf", "Books/Sage", "Other"] {
+            std.sys.Fs.make_dir_all("/u/${folder}")?
+            let path = "/u/${folder}/Guide.txt"
+            std.sys.Fs.write(path, std.bytes.of_str("test"))?
+            opened.insert("file:${path}", FrecencyStat { count: 1u64, last_ts: 1000u64 })
+        }
+        for path in ["/u/Books/Sage", "/u/Books", "/u/Other", "/u/Books/../Other/Guide.txt", "/u/Books/Missing.txt"] {
+            opened.insert("file:${path}", FrecencyStat { count: 2u64, last_ts: 1000u64 })
+        }
+        for root in ["~/Books", "/u/Books"] {
+            let cfg = parse_config("default_folders\toff\nfolder\t${root}\nskip\tSage\nskip\tGuide.txt\n")
+            let boosts = scoped_boosts(opened, 1000u64, "/u", cfg)
+            query_file_index(none, none, boosts, "", 8u64, mut m, mut rows)
+            assert rows.len() == 2u64 && rows[0].kind == 3u8 && rows[0].target == "/u/Books" && rows[1].target == "/u/Books/Guide.txt"
+            for query in ["guide", "books guide", "books/guide"] {
+                query_file_index(none, none, boosts, query, 8u64, mut m, mut rows)
+                assert rows.len() == 1u64 && rows[0].target == "/u/Books/Guide.txt"
+            }
+        }
+        let off = scoped_boosts(opened, 1000u64, "/u", parse_config("default_folders\toff\n"))
+        query_file_index(none, none, off, "", 8u64, mut m, mut rows)
+        assert rows.is_empty()
+    }
+}
+
 test "folder browsing keeps an absolute root and a home root distinct" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/home/u/Été")?
