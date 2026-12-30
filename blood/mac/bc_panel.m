@@ -1188,8 +1188,8 @@ static void bc_layout_footer(void) {
         right -= width + 8;
     }
     if (preview) {
-        bc_set_button(g_preview_button, into ? @"Browse  Tab" : @"Preview  ⌘Y", into ? BC_EV_TAB : BC_EV_QUICKLOOK);
-        CGFloat width = 90;
+        bc_set_button(g_preview_button, into ? @"Browse  Tab" : @"Quick Look  ⌘Y", into ? BC_EV_TAB : BC_EV_QUICKLOOK);
+        CGFloat width = into ? 90 : 104;
         g_preview_button.frame = NSMakeRect(right - width, midY - 11, width, 22);
         right -= width + 8;
     }
@@ -2525,7 +2525,6 @@ static void bc_build_panel(void) {
     g_tool_button = bc_button(@"Edit config  ⌘,", BC_EV_OPEN_CONFIG);
     g_scope_button = bc_button(@"Files only", BC_EV_TOGGLE_FILES);
     [g_scope_button setButtonType:NSButtonTypeSwitch];
-    g_scope_button.controlSize = NSControlSizeSmall;
     g_clear_button = bc_symbol_button(@"Clear search", 0, @"xmark.circle.fill", NSImageOnly);
     g_clear_button.toolTip = g_clear_button.title;
     g_browse_button = bc_symbol_button(@"Browse folders  ⌘B", BC_EV_BROWSE_HOME, @"folder", NSImageLeft);
@@ -3154,7 +3153,7 @@ void bc_ui_render_results(uint32_t mode_flags) {
             }
             NSString *title = running ? @"Running apps" : @"Recent";
             if (![title isEqualToString:g_heading.stringValue]) g_heading.stringValue = title;
-            bc_set_button(g_legend, [NSString stringWithFormat:@"Open Claret  %@", g_hotkey_label], BC_EV_CHANGE_HOTKEY);
+            bc_set_button(g_legend, [NSString stringWithFormat:@"Claret shortcut  %@", g_hotkey_label], BC_EV_CHANGE_HOTKEY);
         } else {
             if (!g_folder) g_heading_h = 0;
         }

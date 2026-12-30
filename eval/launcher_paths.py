@@ -142,6 +142,7 @@ def check_paths(c):
     assert c.key("esc")["query"] == "seed plan"
     menu = c.key("k", probe.CMD)
     assert [r["target"] for r in menu["rows"][:3]] == ["act:open", "act:reveal", "act:openwith"]
+    assert any(r["name"] == "Quick Look" and r["target"] == "act:quicklook" for r in menu["rows"])
     assert c.key("return")["did"] == ["open_path:" + str(garden / "Seed Plan.txt")]
     c.fresh()
     query("seed plan")

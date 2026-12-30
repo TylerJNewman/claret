@@ -444,7 +444,7 @@ pub fn action_rows(row: UiRow, running: bool, mut rows: Vec<UiRow>) {
         rows.push(text_row("Open With…", "act:openwith"))
     }
     if (caps & cap_quicklookable()) != 0u32 {
-        rows.push(text_row("Preview", "act:quicklook"))
+        rows.push(text_row("Quick Look", "act:quicklook"))
     }
     if row.kind == 2u8 || row.kind == 3u8 {
         rows.push(text_row(if row.kind == 3u8 { "Copy Folder" } else { "Copy File" }, "act:copyfile"))
