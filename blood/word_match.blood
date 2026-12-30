@@ -459,7 +459,7 @@ priv fn score_name_words(terms: Vec<WordTerm>, folder_bits: u8, typos: bool, is_
     if whole {
         score += 30
     }
-    if is_dir {
+    if is_dir && !(whole && in_order && prev_to == w.buf.len()) {
         score -= 15
     }
     .Some(score)

@@ -16,6 +16,38 @@ test "frecency_boost matches decay tiers and 400 cap" {
     assert frecency_boost(1u64, now + 9999u64, now) == 161
 }
 
+test "an exact folder beats a partial file and a substring in an app unless the app was chosen" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let now = 1000u64
+        let boosts = make_boost_lookup(Map.new<str, FrecencyStat>(), now)
+        let blob = std.bytes.Bytes.with_capacity(128u64)
+        push_u32_le_test(mut blob, 3u32)
+        push_file_rec_test(mut blob, 0xFFFFFFFFu32, 0u8, 1u8, 0u64, "/w")
+        push_file_rec_test(mut blob, 0u32, 1u8, 1u8, 1u64, "Sage")
+        push_file_rec_test(mut blob, 0u32, 1u8, 0u8, 2u64, "Sagebrush.txt")
+        let fi = parse_file_index_blob(blob.view_of())
+        let m = fuzzy.Matcher.new(.Insensitive)
+        let files = Vec.new<UiRow>()
+        query_file_index(fi, empty_file_index(), boosts, "sage", 8u64, mut m, mut files)
+        assert files.len() == 2u64 && files[0].kind == 3u8 && files[0].name == "Sage"
+        std.sys.Fs.make_dir_all("/Applications/Messages.app")?
+        let apps = Map.new<str, Vec<str>>()
+        let index = load_live_index("/w", default_config(), boosts, apps)
+        let history = Vec.new<QueryHistEntry>()
+        let rows = first_rows_for(index, "sage", history, now)
+        assert rows[0].name == "Messages"
+        assert prefer_file(index, "sAge", history, "", rows[0], files[0])
+        history.push(QueryHistEntry { query: "sage", id: rows[0].id.clone(), count: 1u64, last_ts: now })
+        assert !prefer_file(index, "sage", history, "sage", rows[0], files[0])
+        history.clear()
+        std.sys.Fs.make_dir_all("/Applications/Sage.app")?
+        let both = load_live_index("/w", default_config(), boosts, apps)
+        let exact = first_rows_for(both, "sage", history, now)
+        assert exact[0].name == "Sage"
+        assert !prefer_file(both, "sage", history, "", exact[0], files[0])
+    }
+}
+
 test "file search matches the path people see and ignores words in the home directory" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed } {
         let home = "/home/seedplan-quartzglacier"
