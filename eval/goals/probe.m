@@ -80,6 +80,8 @@ static ClaretRowView *p_dragged = nil;
 @end
 @implementation ClaretPanel (Probe)
 - (BOOL)isKeyWindow { return p_is_key; }
+- (BOOL)canBecomeKeyWindow { return NO; }
+- (void)makeKeyWindow {}
 - (void)makeKeyAndOrderFront:(id)s { (void)s; self.alphaValue = 0; self.ignoresMouseEvents = YES; [self orderFrontRegardless]; }
 @end
 
@@ -114,7 +116,7 @@ static NSDictionary *p_state(void) {
     NSDictionary *card = line ? @{@"text": said, @"height": @(CGPathGetBoundingBox(line.path).size.height), @"moves": @((BOOL)(line.animationKeys.count > 0)), @"clicks_pass": @(p_card.ignoresMouseEvents)} : @{};
     NSArray *log = [p_log copy];
     [p_log removeAllObjects];
-    return @{@"card": card, @"hint": p_hint(), @"visible": @(g_panel.isVisible), @"query": g_search_field.stringValue ?: @"", @"selected": @(g_selected), @"rows": rows,
+    return @{@"card": card, @"hint": p_hint(), @"visible": @(g_panel.isVisible), @"owns_keyboard": @(NSApp.keyWindow == g_panel), @"query": g_search_field.stringValue ?: @"", @"selected": @(g_selected), @"rows": rows,
              @"text": text, @"pasteboard": [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString] ?: @"", @"ax": ax, @"did": log, @"hotkey": g_hotkey_label ?: @"", @"stopping": @((BOOL)(atomic_load(&g_should_stop) != 0)),
              @"whole": g_whole.hidden ? @"" : g_whole.stringValue, @"whole_fits": @((BOOL)([g_whole.cell cellSizeForBounds:NSMakeRect(0, 0, g_whole.frame.size.width, CGFLOAT_MAX)].height <= g_whole.frame.size.height && NSContainsRect(g_whole.superview.bounds, g_whole.frame) && NSMinY(g_whole.frame) >= NSMaxY(g_row_views[0].frame))),
              @"page_font": g_page.hidden || g_page == nil ? @"" : ((NSTextView *)g_page.documentView).font.fontName, @"on_screen": @((BOOL)(g_panel.screen != nil && NSContainsRect(g_panel.screen.visibleFrame, g_panel.frame))), @"open_ms": @(p_open_ms), @"type_ms": @(p_type_ms)};
