@@ -1154,7 +1154,12 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
         LauncherEvent.Back => {
             if !(state.mode is PanelMode.Hidden { .. }) {
                 let q = match state.mode {
-                    PanelMode.Visible { query } => if help_section(query) { "help" } else if is_path_query(query) || is_help_query(query) { state.prior_search.clone() } else { "" },
+                    PanelMode.Visible { query } => {
+                        if help_section(query) { "help" }
+                        else if is_path_query(query) || is_help_query(query) { state.prior_search.clone() }
+                        else if query.starts_with(">") { "" }
+                        else { query.clone() }
+                    },
                     _ => active_query_of(state.mode),
                 }
                 go_to_query(mut state, q, false, mut out)
