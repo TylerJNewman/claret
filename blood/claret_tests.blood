@@ -1269,7 +1269,8 @@ test "Cmd+K lists actions for a row, runs them on that row, and Esc returns to t
     let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, rows)
     let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "a.txt" }, rows)
     let shown = step_launcher(mut st, LauncherEvent.ShowActions { row_index: 0u64 }, rows)
-    assert shown[1] is LauncherEffect.RenderActions { .. }
+    assert shown[1] is LauncherEffect.RenderChoices { load: true }
+    assert st.mode is PanelMode.Actions { .. }
     let acts = Vec.new<UiRow>()
     action_rows(rows[0], false, mut acts)
     assert acts.len() == 6u64
@@ -1295,6 +1296,40 @@ test "Cmd+K lists actions for a row, runs them on that row, and Esc returns to t
             assert false
         }
     }
+}
+
+test "filtering Actions and Open With keeps the source file and the full list" {
+    let st = make_launcher_state("/h", default_config(), 0u64, 100u64, 1000u64)
+    st.mode = PanelMode.Visible { query: "> plan" }
+    let rows = Vec.new<UiRow>()
+    rows.push(UiRow { kind: 2u8, name: "Plan.md", target: "/h/Plan.md", id: "file:/h/Plan.md", score: 1, entry_idx: 0u64, mtime: 0u64 })
+    let show = step_launcher(mut st, LauncherEvent.ShowActions { row_index: 0u64 }, rows)
+    assert show[1] is LauncherEffect.RenderChoices { load: true }
+    let choices = Vec.new<UiRow>()
+    action_rows(rows[0], false, mut choices)
+    let narrow = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "  OPEN wi " }, choices)
+    assert narrow.len() == 1u64 && narrow[0] is LauncherEffect.RenderChoices { load: false }
+    filter_choices(choices, st.choice_filter, mut rows)
+    assert rows.len() == 1u64 && rows[0].target == "act:openwith"
+    assert choices.len() == 6u64
+    let pick = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1000u64 }, rows)
+    assert pick[1] is LauncherEffect.RenderChoices { load: true }
+    assert st.choice_filter.is_empty()
+    app_choice_rows("/A.app\n/B.app\n/C.app\n/D.app\n/E.app\n/F.app\n/G.app\n/H.app\n/Ivory.app", mut choices)
+    assert choices.len() == 9u64
+    let scroll = step_launcher(mut st, LauncherEvent.ScrollTo { first: 1u64 }, choices)
+    assert scroll[0] is LauncherEffect.RenderChoices { load: false }
+    assert st.scroll == 1u64
+    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "zz" }, choices)
+    assert st.scroll == 0u64
+    filter_choices(choices, st.choice_filter, mut rows)
+    assert rows.is_empty()
+    assert step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1001u64 }, rows).is_empty()
+    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "ORY" }, rows)
+    filter_choices(choices, st.choice_filter, mut rows)
+    assert rows.len() == 1u64 && rows[0].name == "Ivory"
+    let open = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, rows)
+    assert open[1] is LauncherEffect.OpenWithApp { path: "/h/Plan.md", app: "/Ivory.app" }
 }
 
 test "Change Shortcut asks again for unsafe keys and saves safe ones only while asking" {
@@ -1634,6 +1669,13 @@ test "switch scopes in place and leave other panels alone" {
     assert toggle_scope("help", false) == "> help"
     assert toggle_scope("?", false) == "> "
     assert toggle_scope("gh issues", false) == "> issues"
+    for q in ["g café", "gh café", "!café", "! café"] {
+        st.mode = PanelMode.Visible { query: q.clone() }
+        let all = step_launcher(mut st, LauncherEvent.Back, rows)
+        assert all.len() == 2u64
+        assert all[0] is LauncherEffect.SyncQuery { query: "café", select_all: false }
+        assert all[1] is LauncherEffect.RenderQuery { query: "café" }
+    }
     st.mode = PanelMode.Visible { query: "gh" }
     let tab = LauncherEvent.RowSecondary { op: SecondaryOp.Tab, row_index: 0u64, now_ts: 1001u64 }
     assert step_launcher(mut st, tab, rows)[1] is LauncherEffect.RenderQuery { query: "gh " }
@@ -1786,7 +1828,8 @@ test "Open With lists apps for a file, opens it in the chosen one, and Esc goes 
     let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, rows)
     let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "a.txt" }, rows)
     let direct = step_launcher(mut st, LauncherEvent.OpenWith { row_index: 0u64 }, rows)
-    assert direct[1] is LauncherEffect.RenderOpenWith { .. }
+    assert direct[1] is LauncherEffect.RenderChoices { load: true }
+    assert st.mode is PanelMode.OpenWith { .. }
     assert step_launcher(mut st, LauncherEvent.Back, rows)[1] is LauncherEffect.RenderQuery { query: "a.txt" }
     let _ = step_launcher(mut st, LauncherEvent.ShowActions { row_index: 0u64 }, rows)
     let acts = Vec.new<UiRow>()
@@ -1794,12 +1837,14 @@ test "Open With lists apps for a file, opens it in the chosen one, and Esc goes 
     assert acts[2].target == "act:openwith"
     assert (row_caps_of(1u8, "act:openwith") & cap_dismiss_on_activate()) == 0u32
     let shortcut = step_launcher(mut st, LauncherEvent.OpenWith { row_index: 0u64 }, acts)
-    assert shortcut.len() == 2u64 && shortcut[1] is LauncherEffect.RenderOpenWith { .. }
+    assert shortcut.len() == 2u64 && shortcut[1] is LauncherEffect.RenderChoices { load: true }
+    assert st.mode is PanelMode.OpenWith { .. }
     assert step_launcher(mut st, LauncherEvent.Back, rows)[1] is LauncherEffect.RenderQuery { query: "a.txt" }
     let _ = step_launcher(mut st, LauncherEvent.ShowActions { row_index: 0u64 }, rows)
     let picking = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 2u64, now_ts: 1002u64 }, acts)
     assert picking[0] is LauncherEffect.SyncQuery { .. }
-    assert picking[1] is LauncherEffect.RenderOpenWith { .. }
+    assert picking[1] is LauncherEffect.RenderChoices { load: true }
+    assert st.mode is PanelMode.OpenWith { .. }
 
     let apps = Vec.new<UiRow>()
     app_choice_rows("/System/Applications/TextEdit.app\n/Applications/Zed.app", mut apps)

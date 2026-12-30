@@ -63,6 +63,7 @@ pub struct LauncherState {
     scroll: u64,
     top_id: str,
     prior_search: str = "",
+    choice_filter: str = "",
 }
 
 pub enum LauncherEvent {
@@ -108,8 +109,7 @@ pub enum LauncherEffect {
     ExecuteAction { action: ItemAction, row: UiRow, query: str, now_ts: u64 },
     ExecuteSecondary { op: SecondaryOp, row: UiRow, query: str, now_ts: u64 },
     OpenUserConfig,
-    RenderActions { row: UiRow },
-    RenderOpenWith { row: UiRow },
+    RenderChoices { load: bool },
     OpenWithApp { path: str, app: str },
     AskHotkey { message: str },
     SaveHotkey { spec: str },
@@ -160,6 +160,8 @@ pub fn mode_flag_careful() -> u32 { 64u32 }
 pub fn mode_flag_finder() -> u32 { 128u32 }
 pub fn mode_flag_filter() -> u32 { 256u32 }
 pub fn mode_flag_help() -> u32 { 512u32 }
+pub fn mode_flag_web_or_scripts() -> u32 { 1024u32 }
+pub fn mode_flag_choices() -> u32 { 2048u32 }
 pub fn max_recent_apps() -> u64 { 5u64 }
 pub fn min_opening_rows() -> u64 { 4u64 }
 pub fn new_user_opens() -> u64 { 5u64 }
@@ -168,15 +170,19 @@ priv fn web_prefix(q: str) -> str {
     if q.starts_with("g ") { "g " } else if q.starts_with("gh ") { "gh " } else { "" }
 }
 
-priv fn toggle_scope(q: str, web: bool) -> str {
+priv fn scope_words(q: str) -> str {
     let prefix = web_prefix(q)
-    let words = if help_page(q) { "" }
+    if help_page(q) { "" }
         else if is_path_query(q) || q.starts_with(">") { std.text.from_utf8_lossy(finder_words(q)) }
         else if !prefix.is_empty() { q[prefix.len()..q.len()].clone() }
         else if q.starts_with("!") { q[1u64..q.len()].trim().clone() }
         else { q.clone() }
+}
+
+priv fn toggle_scope(q: str, web: bool) -> str {
+    let words = scope_words(q)
     if web {
-        if prefix == "g " { words } else { "g ${words}" }
+        if q.starts_with("g ") { words } else { "g ${words}" }
     } else if q.starts_with(">") { words } else { "> ${words}" }
 }
 
@@ -428,6 +434,13 @@ pub fn help_rows(q: str, mut rows: Vec<UiRow>) {
     }
 }
 
+pub fn filter_choices(choices: Vec<UiRow>, needle: str, mut rows: Vec<UiRow>) {
+    rows.clear()
+    for row in choices {
+        if needle.is_empty() || contains_ci_bytes(row.name, needle) { rows.push(clone_ui_row(row)) }
+    }
+}
+
 pub fn action_rows(row: UiRow, running: bool, mut rows: Vec<UiRow>) {
     let caps = row_caps_of(row.kind, row.target)
     rows.clear()
@@ -469,20 +482,12 @@ pub fn look_rows(mut rows: Vec<UiRow>) {
 
 pub fn app_choice_rows(paths: str, mut rows: Vec<UiRow>) {
     rows.clear()
-    let lines = paths.lines()
-    let i: u64 = 0u64
-    while i < lines.len() {
-        let raw: [u8] = lines[i]
-        let from = raw.len
-        while from > 0u64 && raw[from - 1u64] != 47u8 {
-            from -= 1u64
-        }
-        let end = if lines[i].ends_with(".app") { raw.len - 4u64 } else { raw.len }
-        let name = std.text.from_utf8_lossy(raw[from..end])
-        if !lines[i].is_empty() {
-            rows.push(UiRow { kind: 0u8, name: name.clone(), target: lines[i].clone(), id: "app:${lines[i]}", score: 0, entry_idx: 0u64, mtime: 0u64 })
-        }
-        i += 1u64
+    for path in paths.lines() {
+        if path.is_empty() { continue }
+        let leaf = leaf_name_of_path(path)
+        let end = if ends_with_ci_bytes(leaf, ".app") { leaf.len - 4u64 } else { leaf.len }
+        let name = leaf[0u64..end]
+        rows.push(UiRow { kind: 0u8, name: std.text.from_utf8_lossy(name), target: path.clone(), id: "app:${path}", score: 0, entry_idx: 0u64, mtime: 0u64 })
     }
 }
 
@@ -962,9 +967,11 @@ priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out:
 }
 
 priv fn choose_app(mut state: LauncherState, row: UiRow, mut out: Vec<LauncherEffect>) {
+    state.scroll = 0u64
+    state.choice_filter = ""
     state.mode = PanelMode.OpenWith { query: active_query_of(state.mode), row: clone_ui_row(row) }
     show_query("", false, mut out)
-    out.push(LauncherEffect.RenderOpenWith { row: clone_ui_row(row) })
+    out.push(LauncherEffect.RenderChoices { load: true })
 }
 
 priv fn run_secondary(mut state: LauncherState, op: SecondaryOp, row: UiRow, now_ts: u64, mut out: Vec<LauncherEffect>) {
@@ -1090,7 +1097,11 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
             }
         }
         LauncherEvent.QueryChanged { raw } => {
-            if state.mode is PanelMode.PickingFor { asks: true, .. } && raw.is_empty() {
+            if state.mode is PanelMode.Actions { .. } || state.mode is PanelMode.OpenWith { .. } {
+                state.scroll = 0u64
+                state.choice_filter = lower_ascii_str(raw.trim())
+                out.push(LauncherEffect.RenderChoices { load: false })
+            } else if state.mode is PanelMode.PickingFor { asks: true, .. } && raw.is_empty() {
                 out.push(LauncherEffect.RenderQuestionAgain)
             } else if state.mode is PanelMode.PickingFor { query, id, file, asks: false, .. } {
                 out.push(LauncherEffect.RenderPick { id: id.clone(), file: file.clone(), query: raw.clone() })
@@ -1164,7 +1175,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                         if help_section(query) { "?" }
                         else if is_path_query(query) || help_page(query) { state.prior_search.clone() }
                         else if query.starts_with(">") { "" }
-                        else { query.clone() }
+                        else { scope_words(query) }
                     },
                     _ => active_query_of(state.mode),
                 }
@@ -1207,9 +1218,11 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
         LauncherEvent.ShowActions { row_index } => {
             if state.mode is PanelMode.Visible { .. } && row_index < rows.len() && !rows[row_index].target.starts_with("help:") && rows[row_index].kind != 4u8 {
                 let row = clone_ui_row(rows[row_index])
-                state.mode = PanelMode.Actions { query: active_query_of(state.mode), row: clone_ui_row(row) }
+                state.scroll = 0u64
+                state.choice_filter = ""
+                state.mode = PanelMode.Actions { query: active_query_of(state.mode), row: row }
                 show_query("", false, mut out)
-                out.push(LauncherEffect.RenderActions { row: row })
+                out.push(LauncherEffect.RenderChoices { load: true })
             }
         }
         LauncherEvent.ScrollTo { first } => {
@@ -1217,6 +1230,9 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                 if state.scroll == 0u64 && !rows.is_empty() { state.top_id = rows[0].id.clone() }
                 state.scroll = first
                 render_query(query, mut out)
+            } else if state.mode is PanelMode.OpenWith { .. } || state.mode is PanelMode.Actions { .. } {
+                state.scroll = first
+                out.push(LauncherEffect.RenderChoices { load: false })
             } else if state.mode is PanelMode.PickingLook || state.mode is PanelMode.PickingCartridges {
                 state.scroll = first
                 out.push(if state.mode is PanelMode.PickingLook { LauncherEffect.RenderLooks } else { LauncherEffect.RenderDeck })
@@ -1237,8 +1253,8 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                 refresh_results(query, rows, mut out)
             } else if state.mode is PanelMode.PickingCartridges {
                 out.push(LauncherEffect.RenderDeck)
-            } else if state.mode is PanelMode.Actions { row, .. } {
-                out.push(LauncherEffect.RenderActions { row: clone_ui_row(row) })
+            } else if state.mode is PanelMode.Actions { .. } {
+                out.push(LauncherEffect.RenderChoices { load: true })
             } else if state.mode is PanelMode.PickingFor { id, file, typed, asks: false, .. } {
                 out.push(LauncherEffect.RenderPick { id: id.clone(), file: file.clone(), query: typed.clone() })
             }

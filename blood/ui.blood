@@ -87,7 +87,7 @@ priv fn apply_ui_config(cfg: Config, walk_sig: u64) needs { MacUI } {
         if cfg.has_accent { 1u32 } else { 0u32 },
         cfg.bg_rgb,
         if cfg.has_bg { 1u32 } else { 0u32 },
-        if !cfg.placeholder.is_empty() { cfg.placeholder } else if cfg.panel_width < 620u32 { "Apps and files" } else { "Search apps, files, commands" },
+        if !cfg.placeholder.is_empty() { cfg.placeholder } else if cfg.panel_width < 600u32 { "Find apps or files" } else { "Type to find apps, files or folders" },
         cfg.panel_width,
         look_id_of(cfg.look) ?? 0u32,
     )
@@ -330,6 +330,7 @@ priv fn render_ui_query(
     let note = ""
     let scoped = scoped_rows(qstr, state.cfg.commands, mut rows)
     if scoped {
+        mode_flags |= mode_flag_web_or_scripts()
         note = if qstr.starts_with("!") { "Saved scripts" } else { "Web search" }
     } else if help_page(qstr) {
         mode_flags |= mode_flag_help()
@@ -383,7 +384,7 @@ priv fn render_ui_query(
     if total == 0u64 && finder_words(qstr).len > 0u64 {
         mode_flags |= mode_flag_finder()
     }
-    let locations = (mode_flags & mode_flag_browsing()) == 0u32 && ((mode_flags & (mode_flag_finder() | mode_flag_file_search())) != 0u32 || (!rows.is_empty() && rows[0].kind == 2u8))
+    let locations = (mode_flags & mode_flag_browsing()) == 0u32 && ((mode_flags & (mode_flag_finder() | mode_flag_file_search())) != 0u32 || (!rows.is_empty() && (rows[0].kind == 2u8 || rows[0].kind == 3u8)))
     let context = if (mode_flags & mode_flag_help()) != 0u32 {
         if help_section(qstr) { "Select an option below." }
         else { "⌘ means Command. Press Return to open." }
@@ -395,7 +396,7 @@ priv fn render_ui_query(
         mode_flags |= mode_flag_filter()
     }
     if locations {
-        note = if state.cfg.default_folders || !state.cfg.extra_folders.is_empty() { "View search folders ▾  ⌘I" } else { "No search folders  ⌘I" }
+        note = if state.walk_sig == 0u64 { "Search locations (11) ▾  ⌘I" } else { "Search locations ▾  ⌘I" }
     }
     MacUI.set_note(note, first.to_u32(), total.to_u32())
     push_ui_rows(rows, recent_apps, previous_first, mode_flags, 0u32)
@@ -639,6 +640,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
         past_path = ""
     }
     let recent_apps = Vec.new<str>()
+    let choices = Vec.new<UiRow>()
     let apps_buf = Vec.filled<u8>(524288u64, 0u8)
     let index = load_live_index(home, cfg, boosts, app_names)
     let cache_path = default_files_cache_path(home)
@@ -727,21 +729,28 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 LauncherEffect.RenderQuery { query } => {
                     render_ui_query(home, index, file_index, recent_index, boosts, qh, recent_apps, state, query, mut deck, mut m, mut scratch, mut top, mut rows)
                 }
-                LauncherEffect.RenderActions { row } => {
-                    let file = row.kind == 2u8 || row.kind == 3u8
-                    MacUI.set_header("Actions for ${row.name}", if file { row.target } else { "" })
-                    MacUI.set_note("", 0u32, 0u32)
-                    action_rows(row, row_is_running(row, recent_apps), mut rows)
-                    add_cartridge_actions(mut deck, row, state.cur_ts, mut rows)
-                    send_asks(mut deck)
-                    push_ui_rows(rows, recent_apps, false, mode_flag_actions(), if row.kind == 3u8 { cap_file() | cap_folder() } else if file { cap_file() } else { 0u32 })
-                }
-                LauncherEffect.RenderOpenWith { row } => {
-                    MacUI.set_header("Open ${row.name} with", "")
-                    MacUI.set_note("", 0u32, 0u32)
-                    let got = MacUI.apps_for_file_copy(row.target, mut apps_buf.view_of_mut())
-                    app_choice_rows(std.text.from_utf8_lossy(apps_buf.view_of()[0u64..got]), mut rows)
-                    push_ui_rows(rows, recent_apps, false, mode_flag_actions(), 0u32)
+                LauncherEffect.RenderChoices { load } => {
+                    let caps = 0u32
+                    if state.mode is PanelMode.Actions { row, .. } {
+                        if row.kind == 3u8 { caps = cap_file() | cap_folder() }
+                        else if row.kind == 2u8 { caps = cap_file() }
+                        if load {
+                            MacUI.set_header("Actions for ${row.name}", if caps != 0u32 { row.target } else { "" })
+                            action_rows(row, row_is_running(row, recent_apps), mut choices)
+                            add_cartridge_actions(mut deck, row, state.cur_ts, mut choices)
+                            send_asks(mut deck)
+                        }
+                    } else if load && state.mode is PanelMode.OpenWith { row, .. } {
+                        MacUI.set_header("Open ${row.name} with", "")
+                        let got = MacUI.apps_for_file_copy(row.target, mut apps_buf.view_of_mut())
+                        app_choice_rows(std.text.from_utf8_lossy(apps_buf.view_of()[0u64..got]), mut choices)
+                    }
+                    filter_choices(choices, state.choice_filter, mut rows)
+                    let total = rows.len()
+                    let first = scroll_start(state.scroll, total)
+                    keep_rows_from(first, mut rows)
+                    MacUI.set_note("", first.to_u32(), total.to_u32())
+                    push_ui_rows(rows, recent_apps, false, mode_flag_actions() | mode_flag_choices(), caps)
                 }
                 LauncherEffect.OpenWithApp { path, app } => {
                     let _ = MacUI.open_with(path, app)

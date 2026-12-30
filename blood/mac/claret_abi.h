@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 enum {
-    BC_UI_ABI_VERSION = 15,
+    BC_UI_ABI_VERSION = 16,
 };
 
 enum {
@@ -74,6 +74,8 @@ enum {
     BC_MODE_FINDER = 1u << 7,
     BC_MODE_FILTER = 1u << 8,
     BC_MODE_HELP = 1u << 9,
+    BC_MODE_WEB_OR_SCRIPTS = 1u << 10,
+    BC_MODE_CHOICES = 1u << 11,
 };
 
 typedef struct {
