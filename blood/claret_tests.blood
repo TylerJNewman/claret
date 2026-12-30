@@ -16,6 +16,36 @@ test "frecency_boost matches decay tiers and 400 cap" {
     assert frecency_boost(1u64, now + 9999u64, now) == 161
 }
 
+test "a complete filename without its extension beats a scattered match but respects app and command words" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let now = 1000u64
+        let boosts = make_boost_lookup(Map.new<str, FrecencyStat>(), now)
+        std.sys.Fs.make_dir_all("/Applications/Messages.app")?
+        std.sys.Fs.make_dir_all("/Applications/Visual Studio Code.app")?
+        let index = load_live_index("/w", default_config(), boosts, Map.new<str, Vec<str>>())
+        let history = Vec.new<QueryHistEntry>()
+        let rows = first_rows_for(index, "sage", history, now)
+        assert rows[0].name == "Messages"
+        let file = UiRow { kind: 2u8, name: "Ságe.csv", target: "", id: "", score: 1000, entry_idx: 0u64, mtime: 0u64 }
+        assert prefer_file(index, "sAge", history, "", rows[0], file)
+        assert prefer_file(index, "sage.CSV", history, "", rows[0], file)
+        history.push(QueryHistEntry { query: "sage", id: rows[0].id.clone(), count: 1u64, last_ts: now })
+        assert !prefer_file(index, "sage", history, "sage", rows[0], file)
+        history.clear()
+        file.kind = 3u8
+        assert !prefer_file(index, "sage", history, "", rows[0], file)
+        file.kind = 2u8
+        file.name = "Sage.v2.csv"
+        assert !prefer_file(index, "sage", history, "", rows[0], file)
+        assert prefer_file(index, "sage.v2", history, "", rows[0], file)
+        for q in ["code", "help"] {
+            let labels = first_rows_for(index, q, history, now)
+            file.name = "${q}.txt"
+            assert !prefer_file(index, q, history, "", labels[0], file)
+        }
+    }
+}
+
 test "Greek filenames match across case, accents and final sigma without changing their paths" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed } {
         let boosts = make_boost_lookup(Map.new<str, FrecencyStat>(), 1000u64)

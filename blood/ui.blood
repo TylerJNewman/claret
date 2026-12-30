@@ -194,14 +194,26 @@ pub fn found_by_other_name(index: Index, row: UiRow, terms: Vec<WordTerm>) -> bo
     row.kind == 0u8 && row.entry_idx < index.entries.len() && is_alias_entry(index.entries[row.entry_idx]) && !name_has_terms(row.name, terms)
 }
 
+priv fn match_text(text: [u8]) -> std.bytes.Bytes {
+    let word = std.bytes.Bytes.with_capacity(text.len)
+    fold_utf8_into(text, true, mut word)
+    word
+}
+
 priv fn prefer_file(index: Index, query: str, qh: Vec<QueryHistEntry>, norm: str, top: UiRow, file: UiRow) -> bool {
     if top.entry_idx >= index.entries.len() { return false }
-    let text = query.trim()
-    if text.len() == file.name.len() {
-        let term = lower_ascii_str(text)
-        if starts_with_ci_bytes(file.name, term) {
+    let term = match_text(query.trim())
+    let name = match_text(file.name)
+    let leaf = name.view_of()
+    let n = term.len()
+    if starts_with_ci_bytes(leaf, term.view_of()) {
+        let stem = file.kind == 2u8 && leaf.len > n + 1u64 && leaf[n] == 46u8 && !contains_ci_bytes(leaf[n + 1u64..leaf.len], ".")
+        if leaf.len == n || stem {
             let entry = index.entries[top.entry_idx]
-            if starts_with_ci_bytes(entry_name_slice(index, entry), term) || starts_with_ci_bytes(top.name, term) { return false }
+            let alias = match_text(entry_name_slice(index, entry))
+            let label = match_text(top.name)
+            if starts_with_ci_bytes(alias.view_of(), term.view_of()) || starts_with_ci_bytes(label.view_of(), term.view_of()) { return false }
+            if stem && name_has_terms(top.name, terms_of_query(query)) { return false }
             for old in qh {
                 if old.query == norm && old.id == top.id { return false }
             }
