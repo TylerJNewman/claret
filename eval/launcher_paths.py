@@ -134,8 +134,17 @@ def check_paths(c):
         assert moved["query"] == "sag" and moved["rows"] == filtered["rows"] and not moved["did"]
     assert [r["target"] for r in filtered["rows"]] == [str(garden / "Sage")]
     assert browse("down") == [str(garden / "Sage/Guide.txt")]
+    entered = chord(6, "z")
+    assert not entered["query"] and entered["rows"][0]["target"] == str(garden / "Sage/Guide.txt")
     assert browse("up") == contents
     assert c.key("esc")["query"] == "seed plan"
+    assert not c.key("esc")["query"]
+    restored = chord(6, "z")
+    assert restored["query"] == "seed plan" and restored["rows"][0]["target"] == contents[1]
+    assert not c.do("key", code=6, ch="Z", mods=probe.CMD | probe.SHIFT)["query"]
+    assert chord(6, "z")["rows"] == restored["rows"]
+    assert c.key("return")["did"] == ["open_path:" + contents[1]]
+    c.fresh()
     query("seed plan")
     apps = chord(31, "o")
     assert apps["rows"] and all(r["kind"] == 0 for r in apps["rows"])
