@@ -11,7 +11,7 @@ Each concern has one named place. Do not braid concerns across layers.
 | Text folding & matching | `blood/fold.blood` | None (pure) | ASCII/Latin/NFD folding, masks, initials, noise penalties |
 | App/command search | `blood/index.blood` | `std.sys.Fs` (load only) | `Index`, `blood-v4` CSR/bitset engine, streaming single query |
 | App names | `blood/app_names.blood` | `std.sys.Fs` | Which name an app is shown by, which names find it, and the names it had before |
-| File search | `blood/file_index.blood` | `std.sys.Fs` (load/dir browse) | `FileIndex`, `>` search, live `~/` and `/` browsing |
+| File search | `blood/file_index.blood` | `std.sys.Fs` (load/dir browse) | `FileIndex`, Files only (`Cmd+F`), live folder browsing (`Cmd+B`, `~/`, `/`) |
 | User config | `blood/config.blood` | `std.sys.Fs` | `Config`, `config.tsv` parsing, `walk_sig` |
 | Usage projections | `blood/frecency.blood` | `std.sys.Fs`, `std.sys.Clock` | `FrecencyStat`, `BoostLookup`, `QueryHistEntry`, CLI `--record` |
 | Launcher lifecycle | `blood/launcher_machine.blood` | None (pure) | `LauncherState`, `LauncherEvent`, `LauncherEffect`, 10s resume, inline file rows, previous-app row order, `ItemAction`, `ActionCaps`, command icon IDs |

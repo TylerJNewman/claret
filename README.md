@@ -28,11 +28,12 @@ https://github.com/user-attachments/assets/98524576-e66b-410a-b7f4-dc8b83640998
 - Dismisses immediately on `Return` with async app launching, window commands, and background frecency and query-history writes so activation never stalls the UI. Reopening within 10 seconds after blur or hotkey toggle resumes the last query selected for instant overwrite (`resume_secs` in config, `0` to disable).
 - Finds apps by the name macOS shows and by the names they also go by, so a renamed app still turns up under its old name (`cursor` and `grok build` both find Grok Build). Claret also remembers the names each app has had on this Mac (`~/.local/state/claret/app_names.tsv`), so an app that renames itself without saying so is still found by the old one.
 - Puts the previous app first so you can open Claret and press `Return` to switch back. A matching app that is already open says **Running**.
-- Shows up to three matching files under the apps once you type three characters.
-- Click **Files only** or press `Cmd+F` to narrow the same words to files and folders. Try `downloads invoice`, `invoice downloads`, `downloads/pdf` or an acronym like `lphl`. Click **Files only** again or press `Cmd+F` to keep your words and search everything. Click **Search locations** or press `Cmd+I` to see the configured folders and exclusions.
-- Click **Browse folders** or press `Cmd+B` to start at Home. Type to filter the current folder. Click a folder or press `Return` to enter it. Click a parent folder in the path to go back, or choose **Go to folder** to edit the path. Press `Esc` to return to the search you left.
+- Searches files alongside apps once you type three characters. A matching folder or file name can beat a partial app match.
+- Click **Files only** or press `Cmd+F` to narrow the same words to files and folders. Try `downloads invoice`, `invoice downloads`, `downloads/pdf` or an acronym like `lphl`. Click **Files only** again or press `Cmd+F` to keep your words and search everything. Click **Folders searched** or press `Cmd+I` to see the configured folders and exclusions.
+- Click **Browse folders** or press `Cmd+B` to start at Home. Type to filter the current folder. Click a folder or press `Return` to enter it. Click a parent folder in the path to go back, or choose **Go to folder** to edit the path. To browse beside a file you found, press `Cmd+Up` or choose **Parent folder**. Press `Esc` to return to your search and selection.
 - You can also type `browse folders`, `files only`, `web search`, `search github` or `saved scripts` and press `Return` to open that tool.
 - Searches files using a background walker that saves a private index in `~/.local/state/claret/files.bin` (`0600`). Claret refreshes Desktop and Downloads in the background on open. Folder browsing reads the folder directly.
+- With no matches, press `Return` to search in Finder. Use `Down` and `Return` to preview a Google search, then `Return` again to open your browser. In **Files only**, the second option brings apps back into the results.
 - Opens a file in the app you choose with `Cmd+O`. Press `Cmd+K` for more actions, including quitting a running app.
 - Has 10 looks to choose from, each a symbol with a matching color: type `look` and press `Return`.
 - Runs everyday Mac commands: `Sleep`, `Start Screen Saver`, and `Toggle Dark Mode`.
@@ -170,7 +171,7 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 | `Cmd+Space` (fallback `Option+Space`) | Toggle Claret |
 | `Up` / `Down` or `Ctrl+P` / `Ctrl+N` | Move selection |
 | `Option+Up` / `Option+Down` | Jump eight rows. Every list scrolls when there are more results than fit |
-| `Return` | Open or switch to app, or open file, folder, or command. While browsing, go into a folder. With no match, search in Finder |
+| `Return` | Open or switch to app, or open file, folder, or command. While browsing, go into a folder. With no match, the first option searches in Finder |
 | `Cmd+F` | Narrow a search to files and folders. Press again to search everything |
 | `Space` before typing | Start a file search |
 | `Cmd+B`, `~/` or `/` | Browse live folders from Home or the disk root. Type to filter, or press `Up` on the first item to jump to the last |
@@ -178,12 +179,12 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 | `Cmd+I` with file results or no matches | Show or hide the folders Claret searches |
 | `Tab` or `Cmd+Down` on a folder | Look inside |
 | `Right` / `Left` with an empty folder filter | Enter the selected folder or go up one level |
-| `Shift+Tab` or `Cmd+Up` | Clear the folder filter, move up a folder or browse the parent of a search result |
+| `Shift+Tab` or `Cmd+Up` | Clear the folder filter, move up a folder or browse a result’s containing folder. Also works from a file’s Actions menu |
 | `Cmd+O` on a file | Choose an app to open it with. Start typing to filter the list |
 | `Cmd+G` | Preview a Google search with the current words. Press again to go back to local search |
 | `g weather` or `gh claret` | Search Google or GitHub. Press `Return` to open the search |
 | `!` | List saved scripts. Type part of a name to filter, then press `Return` to run the selected script |
-| `Cmd+K` or right-click | List actions for the selection. Type to filter actions or move down once from **Open** to **Show in Finder** on a file |
+| `Cmd+K` or right-click | List actions for the selection. Type to filter actions. On a file, try `folder` or move down once from **Open** to **Show in Finder** |
 | `Cmd+Y` | Quick Look preview |
 | `Cmd+Return` or `Cmd+Shift+O` | Reveal in Finder |
 | `Cmd+C` | Copy the file or folder itself |
@@ -192,7 +193,7 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 | Drag a file or folder | Drop a copy into an email, a chat or a Finder folder |
 | `Cmd+R` | Refresh apps, files, and config |
 | `Cmd+,` | Edit config (`~/.config/claret/config.tsv`) |
-| `Esc` | Back out of a panel, clear a search or close Claret |
+| `Esc` | Return to your place after browsing, Actions or Open With. Otherwise, clear the search or close Claret |
 | `Cmd+W` / `Cmd+Q` | Close the window. Claret keeps running; quit it from the menu bar icon |
 
 Click **Help**, press `Cmd+?` or type `help` and press `Return`. **Try a search** shows results for Notes without opening it. Choose **Web search and scripts** for Google, GitHub and saved scripts. **Settings** opens appearance, add-ons and the settings file. Type `shortcut` and press `Return` to change the keys that open Claret.

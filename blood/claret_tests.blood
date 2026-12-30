@@ -1273,7 +1273,7 @@ test "Cmd+K lists actions for a row, runs them on that row, and Esc returns to t
     assert st.mode is PanelMode.Actions { .. }
     let acts = Vec.new<UiRow>()
     action_rows(rows[0], false, mut acts)
-    assert acts.len() == 6u64
+    assert acts.len() == 7u64 && acts[6].target == "act:browse"
     assert (row_caps_of(1u8, acts[0].target) & cap_dismiss_on_activate()) != 0u32
     let sticky = Vec.new<UiRow>()
     action_rows(UiRow { kind: 1u8, name: "Search Files", target: "search files", id: "cmd:Search Files", score: 1, entry_idx: 0u64, mtime: 0u64 }, false, mut sticky)
@@ -1298,6 +1298,31 @@ test "Cmd+K lists actions for a row, runs them on that row, and Esc returns to t
     }
 }
 
+test "browse a file’s containing folder from Actions with a filter and return to the original words" {
+    let st = make_launcher_state("/h", default_config(), 0u64, 100u64, 1000u64)
+    let files = Vec.new<UiRow>()
+    files.push(UiRow { kind: 2u8, name: "Plan.md", target: "/h/Trips/Plan.md", id: "file:/h/Trips/Plan.md", score: 1, entry_idx: 0u64, mtime: 0u64 })
+    let choices = Vec.new<UiRow>()
+    action_rows(files[0], false, mut choices)
+    for keyboard in [false, true] {
+        st.mode = PanelMode.Visible { query: "> plan" }
+        st.scroll = 8u64
+        let _ = step_launcher(mut st, LauncherEvent.ShowActions { row_index: 0u64 }, files)
+        let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "containing" }, choices)
+        let rows = Vec.new<UiRow>()
+        filter_choices(choices, st.choice_filter, mut rows)
+        assert rows.len() == 1u64 && rows[0].target == "act:browse"
+        assert (row_caps_of(1u8, rows[0].target) & cap_dismiss_on_activate()) == 0u32
+        let ev = if keyboard { LauncherEvent.TabBack { row_index: 0u64 } }
+            else { LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1001u64 } }
+        let browse = step_launcher(mut st, ev, rows)
+        assert browse[1] is LauncherEffect.RenderQuery { query: "~/Trips/" }
+        let back = step_launcher(mut st, LauncherEvent.Back, rows)
+        assert back[1] is LauncherEffect.RenderQuery { query: "> plan" }
+        assert st.scroll == 8u64
+    }
+}
+
 test "filtering Actions and Open With keeps the source file and the full list" {
     let st = make_launcher_state("/h", default_config(), 0u64, 100u64, 1000u64)
     st.mode = PanelMode.Visible { query: "> plan" }
@@ -1311,7 +1336,7 @@ test "filtering Actions and Open With keeps the source file and the full list" {
     assert narrow.len() == 1u64 && narrow[0] is LauncherEffect.RenderChoices { load: false }
     filter_choices(choices, st.choice_filter, mut rows)
     assert rows.len() == 1u64 && rows[0].target == "act:openwith"
-    assert choices.len() == 6u64
+    assert choices.len() == 7u64
     let pick = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1000u64 }, rows)
     assert pick[1] is LauncherEffect.RenderChoices { load: true }
     assert st.choice_filter.is_empty()
@@ -1637,6 +1662,7 @@ test "browse and help shortcuts start at home and never interrupt actions" {
     let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "~/notes" }, rows)
     let back = step_launcher(mut st, LauncherEvent.Back, rows)
     assert back[0] is LauncherEffect.SyncQuery { query: "notes", select_all: false }
+    assert st.scroll == 9u64
     st.mode = PanelMode.PickingHotkey
     assert step_launcher(mut st, browse, rows).is_empty()
     assert step_launcher(mut st, LauncherEvent.Navigate { query: "?" }, rows).is_empty()

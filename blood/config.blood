@@ -170,18 +170,10 @@ priv fn utf8_slice_to_str(b: [u8]) -> Option<str> {
 }
 
 priv fn normalize_hotkey_key(k: str) -> Option<str> {
-    if k == "space" || k == "tab" || k == "return" || k == "escape" {
-        return .Some(k.clone())
-    }
-    if k == "enter" {
-        return .Some("return")
-    }
-    if k == "esc" {
-        return .Some("escape")
-    }
-    if k == "f1" || k == "f2" || k == "f3" || k == "f4" || k == "f5" || k == "f6" ||
-       k == "f7" || k == "f8" || k == "f9" || k == "f10" || k == "f11" || k == "f12" {
-        return .Some(k.clone())
+    if k == "enter" { return .Some("return") }
+    if k == "esc" { return .Some("escape") }
+    for key in ["space", "tab", "return", "escape", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12"] {
+        if k == key { return .Some(k.clone()) }
     }
     let kb: [u8] = k
     if kb.len == 1u64 {

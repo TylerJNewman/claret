@@ -447,22 +447,14 @@ uint64_t bc_ui_apps_for_file_copy(const uint8_t *path_ptr, size_t path_len, uint
         NSWorkspace *ws = [NSWorkspace sharedWorkspace];
         NSURL *file = [NSURL fileURLWithPath:path];
         NSMutableOrderedSet<NSString *> *apps = [NSMutableOrderedSet orderedSet];
-        NSURL *usual = [ws URLForApplicationToOpenURL:file];
-        if (usual.path != nil) {
-            [apps addObject:usual.path];
-        }
+        NSCharacterSet *controls = [NSCharacterSet controlCharacterSet];
         for (NSURL *u in [ws URLsForApplicationsToOpenURL:file]) {
-            if (u.path != nil) {
-                [apps addObject:u.path];
+            NSString *app = u.path;
+            if (app.length && [app rangeOfCharacterFromSet:controls].location == NSNotFound) {
+                [apps addObject:app];
             }
         }
-        NSMutableArray<NSString *> *lines = [NSMutableArray array];
-        for (NSString *app in apps) {
-            if ([app rangeOfCharacterFromSet:[NSCharacterSet controlCharacterSet]].location == NSNotFound) {
-                [lines addObject:app];
-            }
-        }
-        NSData *d = [[lines componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
+        NSData *d = [[apps.array componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
         if (d.length == 0 || d.length > buf_cap) {
             return 0;
         }

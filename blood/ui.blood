@@ -324,6 +324,7 @@ priv fn render_ui_query(
     }
     let browse_total = 0u64
     let more = false
+    let locations = false
     let lowest = lowest_score()
     let others = Vec.new<UiRow>()
     let files = Vec.new<UiRow>()
@@ -337,6 +338,7 @@ priv fn render_ui_query(
         note = "Esc to go back"
         help_rows(qstr, mut rows)
     } else if qstr.starts_with(">") {
+        locations = true
         query_file_index(fi, recent_fi, boosts, qstr, fetch_limit, mut m, mut rows)
         more = rows.len() == fetch_limit
         if !norm_q.is_empty() {
@@ -360,13 +362,16 @@ priv fn render_ui_query(
         }
         lowest = min_inline_file_score()
         add_unseen_rows(rows, lowest_score(), mut others)
-        if shows_inline_files(qstr) {
+        if (mode_flags & mode_flag_inline_files()) != 0u32 {
             query_file_index(fi, recent_fi, boosts, qstr, max_result_rows() + 1u64, mut m, mut files)
             more = files.len() > max_result_rows() && files[max_result_rows()].score >= lowest
         }
         append_inline_files(mut rows, files)
-        if !files.is_empty() && files[0].score >= lowest && !rows.is_empty() && prefer_file(index, qstr, qh, norm_q, rows[0], files[0]) {
-            put_row_first(mut rows, clone_ui_row(files[0]))
+        if !files.is_empty() && files[0].score >= lowest {
+            locations = true
+            if !rows.is_empty() && prefer_file(index, qstr, qh, norm_q, rows[0], files[0]) {
+                put_row_first(mut rows, clone_ui_row(files[0]))
+            }
         }
     }
     if !scoped {
@@ -383,8 +388,8 @@ priv fn render_ui_query(
     if browse_total == 0u64 { keep_rows_from(first, mut rows) }
     if total == 0u64 && finder_words(qstr).len > 0u64 {
         mode_flags |= mode_flag_finder()
+        locations = !scoped && (mode_flags & mode_flag_browsing()) == 0u32
     }
-    let locations = (mode_flags & mode_flag_browsing()) == 0u32 && ((mode_flags & (mode_flag_finder() | mode_flag_file_search())) != 0u32 || (!rows.is_empty() && (rows[0].kind == 2u8 || rows[0].kind == 3u8)))
     let context = if (mode_flags & mode_flag_help()) != 0u32 {
         if help_section(qstr) { "Select an option below." }
         else { "⌘ means Command. Press Return to open." }
@@ -396,7 +401,7 @@ priv fn render_ui_query(
         mode_flags |= mode_flag_filter()
     }
     if locations {
-        note = if state.walk_sig == 0u64 { "Search locations (11) ▾  ⌘I" } else { "Search locations ▾  ⌘I" }
+        note = "Folders searched  ⌘I"
     }
     MacUI.set_note(note, first.to_u32(), total.to_u32())
     push_ui_rows(rows, recent_apps, previous_first, mode_flags, 0u32)

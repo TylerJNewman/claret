@@ -63,6 +63,8 @@ pub struct LauncherState {
     scroll: u64,
     top_id: str,
     prior_search: str = "",
+    prior_scroll: u64 = 0u64,
+    menu_scroll: u64 = 0u64,
     choice_filter: str = "",
 }
 
@@ -465,6 +467,12 @@ pub fn action_rows(row: UiRow, running: bool, mut rows: Vec<UiRow>) {
     if (caps & cap_copyable()) != 0u32 {
         rows.push(text_row(if row.kind == 1u8 { "Copy Link" } else { "Copy Path as Text" }, "act:copy"))
     }
+    if row.kind == 2u8 {
+        let parent = text_row("Browse Containing Folder", "act:browse")
+        parent.detail = "⌘↑"
+        parent.keys = "Browse"
+        rows.push(move parent)
+    }
     if running && !row.target.ends_with("/Finder.app") {
         rows.push(text_row("Quit ${row.name}", "act:quit"))
     }
@@ -816,7 +824,10 @@ priv fn refresh_results(query: str, rows: Vec<UiRow>, mut out: Vec<LauncherEffec
 priv fn go_to_query(mut state: LauncherState, q: str, mut out: Vec<LauncherEffect>) {
     if is_path_query(q) || q == "?" {
         let previous = active_query_of(state.mode)
-        if !is_path_query(previous) && !help_page(previous) { state.prior_search = previous }
+        if !is_path_query(previous) && !help_page(previous) {
+            state.prior_search = previous
+            state.prior_scroll = if state.mode is PanelMode.Actions { .. } { state.menu_scroll } else { state.scroll }
+        }
     }
     state.mode = PanelMode.Visible { query: q.clone() }
     state.scroll = 0u64
@@ -966,10 +977,17 @@ priv fn activate_row(mut state: LauncherState, row: UiRow, now_ts: u64, mut out:
     }
 }
 
-priv fn choose_app(mut state: LauncherState, row: UiRow, mut out: Vec<LauncherEffect>) {
+priv fn browse_parent(mut state: LauncherState, target: str, mut out: Vec<LauncherEffect>) {
+    go_to_query(mut state, path_query_parent(format_tab_path(state.home, target)), mut out)
+}
+
+priv fn show_choices(mut state: LauncherState, row: UiRow, apps: bool, mut out: Vec<LauncherEffect>) {
+    if state.mode is PanelMode.Visible { .. } { state.menu_scroll = state.scroll }
     state.scroll = 0u64
     state.choice_filter = ""
-    state.mode = PanelMode.OpenWith { query: active_query_of(state.mode), row: clone_ui_row(row) }
+    let q = active_query_of(state.mode)
+    state.mode = if apps { PanelMode.OpenWith { query: q, row: clone_ui_row(row) } }
+        else { PanelMode.Actions { query: q, row: clone_ui_row(row) } }
     show_query("", false, mut out)
     out.push(LauncherEffect.RenderChoices { load: true })
 }
@@ -978,6 +996,8 @@ priv fn run_secondary(mut state: LauncherState, op: SecondaryOp, row: UiRow, now
     if op is SecondaryOp.Tab {
         if row_action_of(row.kind, row.target) is .Some(ItemAction.EnterFileSearch) {
             go_to_query(mut state, "> ", mut out)
+        } else if row.kind == 2u8 && state.mode is PanelMode.Actions { .. } {
+            browse_parent(mut state, row.target, mut out)
         } else if row.kind == 3u8 {
             let next_q = format_tab_path(state.home, row.target)
             go_to_query(mut state, next_q, mut out)
@@ -1114,8 +1134,9 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                     _ => false,
                 }
                 let next = if files { "> ${raw}" } else { raw.clone() }
-                if !state.prior_search.is_empty() && !(state.mode is PanelMode.Visible { query } && is_path_query(query)) {
+                if !(state.mode is PanelMode.Visible { query } && is_path_query(query)) {
                     state.prior_search = ""
+                    state.prior_scroll = 0u64
                 }
                 state.mode = PanelMode.Visible { query: next.clone() }
                 state.scroll = 0u64
@@ -1170,16 +1191,25 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
         }
         LauncherEvent.Back => {
             if !(state.mode is PanelMode.Hidden { .. }) {
+                let first = 0u64
                 let q = match state.mode {
                     PanelMode.Visible { query } => {
                         if help_section(query) { "?" }
-                        else if is_path_query(query) || help_page(query) { state.prior_search.clone() }
+                        else if is_path_query(query) || help_page(query) {
+                            first = state.prior_scroll
+                            state.prior_search.clone()
+                        }
                         else if query.starts_with(">") { "" }
                         else { scope_words(query) }
+                    },
+                    PanelMode.Actions { .. } | PanelMode.OpenWith { .. } => {
+                        first = state.menu_scroll
+                        active_query_of(state.mode)
                     },
                     _ => active_query_of(state.mode),
                 }
                 go_to_query(mut state, q, mut out)
+                state.scroll = first
             }
         }
         LauncherEvent.ChangeHotkey => {
@@ -1203,26 +1233,24 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                 if is_path_query(query) {
                     go_to_query(mut state, path_query_parent(query), mut out)
                 } else if row_index < rows.len() && (rows[row_index].kind == 2u8 || rows[row_index].kind == 3u8) {
-                    go_to_query(mut state, path_query_parent(format_tab_path(state.home, rows[row_index].target)), mut out)
+                    browse_parent(mut state, rows[row_index].target, mut out)
                 }
+            } else if state.mode is PanelMode.Actions { row, .. } && row.kind == 2u8 {
+                let file = row.target.clone()
+                browse_parent(mut state, file, mut out)
             }
         }
         LauncherEvent.OpenWith { row_index } => {
             if state.mode is PanelMode.Visible { .. } && row_index < rows.len() && rows[row_index].kind == 2u8 {
-                choose_app(mut state, rows[row_index], mut out)
+                show_choices(mut state, rows[row_index], true, mut out)
             } else if state.mode is PanelMode.Actions { row, .. } && row.kind == 2u8 {
                 let file = clone_ui_row(row)
-                choose_app(mut state, file, mut out)
+                show_choices(mut state, file, true, mut out)
             }
         }
         LauncherEvent.ShowActions { row_index } => {
             if state.mode is PanelMode.Visible { .. } && row_index < rows.len() && !rows[row_index].target.starts_with("help:") && rows[row_index].kind != 4u8 {
-                let row = clone_ui_row(rows[row_index])
-                state.scroll = 0u64
-                state.choice_filter = ""
-                state.mode = PanelMode.Actions { query: active_query_of(state.mode), row: row }
-                show_query("", false, mut out)
-                out.push(LauncherEffect.RenderChoices { load: true })
+                show_choices(mut state, rows[row_index], false, mut out)
             }
         }
         LauncherEvent.ScrollTo { first } => {
@@ -1295,7 +1323,7 @@ pub fn step_launcher(mut state: LauncherState, ev: LauncherEvent, rows: Vec<UiRo
                     if !rows[row_index].target.starts_with("act:") {
                         activate_row(mut state, rows[row_index], now_ts, mut out)
                     } else if rows[row_index].target == "act:openwith" {
-                        choose_app(mut state, acted, mut out)
+                        show_choices(mut state, acted, true, mut out)
                     } else if secondary_op_of(rows[row_index].target) is .Some(op) {
                         run_secondary(mut state, op, acted, now_ts, mut out)
                     } else {
