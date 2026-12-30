@@ -16,6 +16,25 @@ test "frecency_boost matches decay tiers and 400 cap" {
     assert frecency_boost(1u64, now + 9999u64, now) == 161
 }
 
+test "Greek filenames match across case, accents and final sigma without changing their paths" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let boosts = make_boost_lookup(Map.new<str, FrecencyStat>(), 1000u64)
+        let blob = std.bytes.Bytes.with_capacity(256u64)
+        push_u32_le_test(mut blob, 4u32)
+        push_file_rec_test(mut blob, 0xFFFFFFFFu32, 0u8, 1u8, 0u64, "/w")
+        push_file_rec_test(mut blob, 0u32, 1u8, 0u8, 1u64, "Ωμέγα report.csv")
+        push_file_rec_test(mut blob, 0u32, 1u8, 0u8, 2u64, "Κόσμος.txt")
+        push_file_rec_test(mut blob, 0u32, 1u8, 0u8, 3u64, "Άνοιξη.pdf")
+        let fi = parse_file_index_blob(blob.view_of())
+        let m = fuzzy.Matcher.new(.Insensitive)
+        let files = Vec.new<UiRow>()
+        for item in [("ωμεγα", "Ωμέγα report.csv"), ("ΩΜΈΓΑ", "Ωμέγα report.csv"), ("ΚΟΣΜΟΣ", "Κόσμος.txt"), ("ανοιξη", "Άνοιξη.pdf")] {
+            query_file_index(fi, empty_file_index(), boosts, item.0, 8u64, mut m, mut files)
+            assert !files.is_empty() && files[0].name == item.1 && files[0].target == "/w/${item.1}"
+        }
+    }
+}
+
 test "an exact folder beats a partial file and a substring in an app unless the app was chosen" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed } {
         let now = 1000u64
