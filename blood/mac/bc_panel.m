@@ -234,7 +234,7 @@ static void bc_stop_outside_click_watch(void) {
     }
 }
 
-static void bc_register_configured_hotkey(int force);
+static void bc_register_configured_hotkey(void);
 
 static void bc_set_capture(int on) {
     if (g_capture == on) {
@@ -242,7 +242,7 @@ static void bc_set_capture(int on) {
     }
     g_capture = on;
     if (!on) {
-        bc_register_configured_hotkey(1);
+        bc_register_configured_hotkey();
     } else if (g_hotkey_ref != NULL) {
         UnregisterEventHotKey(g_hotkey_ref);
         g_hotkey_ref = NULL;
@@ -2151,8 +2151,8 @@ static BOOL bc_system_uses_hotkey(UInt32 code, UInt32 mods) {
     return NO;
 }
 
-static void bc_register_configured_hotkey(int force) {
-    if (!force && strcmp(g_cfg_hotkey, g_active_hotkey) == 0 &&
+static void bc_register_configured_hotkey(void) {
+    if (strcmp(g_cfg_hotkey, g_active_hotkey) == 0 &&
         (g_hotkey_ref != NULL || strcmp(g_cfg_hotkey, "none") == 0)) {
         return;
     }
@@ -2524,7 +2524,7 @@ void bc_ui_apply_config(
         bc_compute_theme(theme_id, accent_rgb, has_accent, bg_rgb, has_bg);
         if (g_initialized) {
             bc_apply_theme_to_views();
-            bc_register_configured_hotkey(0);
+            if (!g_capture) bc_register_configured_hotkey();
         }
     }
 }
@@ -2732,7 +2732,7 @@ int32_t bc_ui_init(uint32_t open_immediately) {
 
         bc_apps_track_start();
         bc_setup_status_bar();
-        bc_register_configured_hotkey(1);
+        bc_register_configured_hotkey();
 
         g_sigterm_src = bc_install_signal(SIGTERM);
         g_sigint_src = bc_install_signal(SIGINT);
@@ -2968,9 +2968,9 @@ static CGFloat bc_whole_height(CGFloat listH) {
     return height;
 }
 
-void bc_ui_render_results(uint32_t mode_flags) {
+static void bc_render_results(uint32_t mode_flags, BOOL capture) {
     @autoreleasepool {
-        bc_set_capture(0);
+        bc_set_capture(capture);
         g_page_keys = nil;
         g_page.hidden = YES;
         BOOL changed = ((g_mode_flags ^ mode_flags) & (BC_MODE_FILE_SEARCH | BC_MODE_BROWSING)) != 0u;
@@ -3091,6 +3091,10 @@ void bc_ui_render_results(uint32_t mode_flags) {
     }
 }
 
+void bc_ui_render_results(uint32_t mode_flags) {
+    bc_render_results(mode_flags, NO);
+}
+
 void bc_ui_set_note(const uint8_t *note_ptr, size_t note_len, uint32_t first, uint32_t total) {
     g_first = first;
     g_total = total;
@@ -3112,10 +3116,8 @@ void bc_ui_set_header(const uint8_t *title_ptr, size_t title_len, const uint8_t 
 void bc_ui_show_notice(const uint8_t *msg_ptr, size_t msg_len, uint32_t capture) {
     @autoreleasepool {
         bc_ui_clear_results();
-        bc_ui_render_results(0u);
+        bc_render_results(0u, capture != 0u);
         g_empty_label.stringValue = bc_text(msg_ptr, msg_len);
-        bc_set_capture(capture != 0u ? 1 : 0);
-        bc_layout_footer();
     }
 }
 
@@ -3148,7 +3150,7 @@ int32_t bc_ui_try_hotkey(const uint8_t *spec_ptr, size_t spec_len) {
         NSString *label = nil;
         BOOL taken = bc_parse_hotkey_spec(g_cfg_hotkey, &code, &mods, &label) == 0 && bc_system_uses_hotkey(code, mods);
         if (!taken) {
-            bc_register_configured_hotkey(1);
+            bc_register_configured_hotkey();
         }
         if (!taken && g_hotkey_label.length > 0) {
             return 0;
