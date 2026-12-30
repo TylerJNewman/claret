@@ -79,7 +79,14 @@ def jobs(dylib, tmp):
         c.fresh()
         s = c.do("type", text="search files")
         s = c.key("return")
-        res["new: file search opens without knowing the > sign"] = s["query"].startswith(">")
+        scoped = s["visible"] and "Files only" in s["text"] and not s["did"]
+        for ch, code in zip("oslo p", (31, 1, 37, 31, 49, 35)):
+            s = c.do("key", code=code, ch=ch)
+        res["new: file search opens without knowing the > sign"] = (
+            scoped and s["visible"] and "Files only" in s["text"] and not s["did"]
+            and s["query"].endswith("oslo p") and s["selected"] == 0
+            and bool(s["rows"]) and s["rows"][0]["name"] == "Oslo Plan.txt"
+            and all(r["kind"] in (2, 3) for r in s["rows"]))
         c.fresh()
         s = c.do("type", text="oslo plan")
         i = next((i for i, r in enumerate(s["rows"]) if r["name"] == "Oslo Plan.txt"), None)
