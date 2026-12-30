@@ -195,30 +195,9 @@ priv fn is_combining_mark(cp: u32) -> bool {
 }
 
 priv fn fold_latin_cp(cp: u32) -> u8 {
-    if cp >= 0x00C0u32 && cp <= 0x00FFu32 {
-        if cp <= 0x00C5u32 { return 65u8 }
-        if cp == 0x00C7u32 { return 67u8 }
-        if cp >= 0x00C8u32 && cp <= 0x00CBu32 { return 69u8 }
-        if cp >= 0x00CCu32 && cp <= 0x00CFu32 { return 73u8 }
-        if cp == 0x00D0u32 { return 68u8 }
-        if cp == 0x00D1u32 { return 78u8 }
-        if (cp >= 0x00D2u32 && cp <= 0x00D6u32) || cp == 0x00D8u32 { return 79u8 }
-        if cp >= 0x00D9u32 && cp <= 0x00DCu32 { return 85u8 }
-        if cp == 0x00DDu32 { return 89u8 }
-        if cp >= 0x00E0u32 && cp <= 0x00E5u32 { return 97u8 }
-        if cp == 0x00E7u32 { return 99u8 }
-        if cp >= 0x00E8u32 && cp <= 0x00EBu32 { return 101u8 }
-        if cp >= 0x00ECu32 && cp <= 0x00EFu32 { return 105u8 }
-        if cp == 0x00F0u32 { return 100u8 }
-        if cp == 0x00F1u32 { return 110u8 }
-        if (cp >= 0x00F2u32 && cp <= 0x00F6u32) || cp == 0x00F8u32 { return 111u8 }
-        if cp >= 0x00F9u32 && cp <= 0x00FCu32 { return 117u8 }
-        if cp == 0x00FDu32 || cp == 0x00FFu32 { return 121u8 }
-        return 0u8
-    }
-    if cp >= 0x0100u32 && cp <= 0x017Fu32 {
-        let latin_extended_a: [u8] = "AaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiJjJjKkkLlLlLlLlLlNnNnNnnNnOoOoOo..RrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs"
-        let letter = latin_extended_a[(cp - 0x0100u32).to_u64()]
+    if cp >= 0x00C0u32 && cp <= 0x017Fu32 {
+        let latin: [u8] = "AAAAAA.CEEEEIIIIDNOOOOO.OUUUUY..aaaaaa.ceeeeiiiidnooooo.ouuuuy.yAaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIiJjJjKkkLlLlLlLlLlNnNnNnnNnOoOoOo..RrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzs"
+        let letter = latin[(cp - 0x00C0u32).to_u64()]
         return if letter == 46u8 { 0u8 } else { letter }
     }
     if cp == 0x212Au32 { return 75u8 }
@@ -256,19 +235,15 @@ priv fn push_folded_utf8_step(src: [u8], pos: u64, lower_ascii: bool, mut out: s
         return step
     }
     if cp == 0x00DFu32 || cp == 0x1E9Eu32 {
-        let ch: u8 = if cp == 0x1E9Eu32 && !lower_ascii { 83u8 } else { 115u8 }
-        out.push_byte(ch)
-        out.push_byte(ch)
+        out.push_bytes(if cp == 0x1E9Eu32 && !lower_ascii { "SS" } else { "ss" })
         return step
     }
     if cp == 0x00C6u32 || cp == 0x00E6u32 {
-        out.push_byte(if cp == 0x00C6u32 && !lower_ascii { 65u8 } else { 97u8 })
-        out.push_byte(if cp == 0x00C6u32 && !lower_ascii { 69u8 } else { 101u8 })
+        out.push_bytes(if cp == 0x00C6u32 && !lower_ascii { "AE" } else { "ae" })
         return step
     }
     if cp == 0x0152u32 || cp == 0x0153u32 {
-        out.push_byte(if cp == 0x0152u32 && !lower_ascii { 79u8 } else { 111u8 })
-        out.push_byte(if cp == 0x0152u32 && !lower_ascii { 69u8 } else { 101u8 })
+        out.push_bytes(if cp == 0x0152u32 && !lower_ascii { "OE" } else { "oe" })
         return step
     }
     if cp >= 0x0386u32 && cp <= 0x03CEu32 {
@@ -284,11 +259,7 @@ priv fn push_folded_utf8_step(src: [u8], pos: u64, lower_ascii: bool, mut out: s
         out.push_byte(if lower_ascii { to_lower_ascii(mapped) } else { mapped })
         return step
     }
-    let k: u64 = 0u64
-    while k < step {
-        out.push_byte(src[pos + k])
-        k += 1u64
-    }
+    out.push_bytes(src[pos..pos + step])
     step
 }
 
