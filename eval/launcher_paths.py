@@ -13,7 +13,10 @@ def check_paths(c):
         assert s["visible"] and not s["did"]
         return s
 
-    c.fresh()
+    assert not c.fresh()["owns_keyboard"]
+    menu = c.do("send_click", row=0, x=60, right=True)
+    assert not menu["owns_keyboard"] and not menu["did"]
+    assert not c.fresh()["owns_keyboard"]
     scoped = c.do("key", code=49, ch=" ")
     assert scoped["visible"] and not scoped["did"] and "Files only" in scoped["text"]
     assert scoped["rows"] and all(r["kind"] in (2, 3) for r in scoped["rows"])
