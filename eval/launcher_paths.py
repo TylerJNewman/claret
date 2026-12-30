@@ -71,6 +71,19 @@ def check_paths(c):
     assert not settings["did"]
     assert c.key("esc")["rows"] == help_page["rows"]
     assert c.key("esc")["query"] == "seed plan"
+    for suffix in ("", "rep"):
+        reports = Path(c.home) / ("Reports" + suffix)
+        reports.mkdir()
+        for i in range(257):
+            (reports / f"Report {i:03}.txt").touch()
+        c.fresh()
+        first = query(f"~/{reports.name}/{suffix}")["rows"]
+        assert first[0]["name"] == "Report 000.txt"
+        last = c.key("up")
+        assert last["rows"][last["selected"]]["name"] == "Report 256.txt"
+        assert c.key("down")["rows"] == first
+        c.key("up")
+        assert c.key("return")["did"] == ["open_path:" + str(reports / "Report 256.txt")]
     c.fresh()
     query("seed plan")
     files = chord(3, "f")

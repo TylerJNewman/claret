@@ -512,56 +512,61 @@ priv fn row_goes_before(a: UiRow, b: UiRow, by_name: bool) -> bool {
         }
         i += 1u64
     }
-    an.len < bn.len
+    ui_row_better(a, b)
 }
 
-priv fn insert_file_row(mut rows: Vec<UiRow>, kind: u8, name: [u8], target: str, score: i64, mtime: u64, limit: u64, by_name: bool) {
-    insert_row_ordered(mut rows, UiRow { kind, name: std.text.from_utf8_lossy(name), target: target.clone(), id: "file:${target}", score, entry_idx: 0xFFFFFFFFFFFFFFFFu64, mtime }, limit, by_name)
+priv fn sort_rows(mut rows: Vec<UiRow>, by_name: bool) {
+    let gap = 1u64
+    while gap < rows.len() / 3u64 { gap = gap * 3u64 + 1u64 }
+    while gap > 0u64 {
+        let i = gap
+        while i < rows.len() {
+            let j = i
+            while j >= gap && row_goes_before(rows[j], rows[j - gap], by_name) {
+                rows.swap(j, j - gap)
+                j -= gap
+            }
+            i += 1u64
+        }
+        gap /= 3u64
+    }
+}
+
+priv fn file_row(kind: u8, name: [u8], target: str, score: i64, mtime: u64) -> UiRow {
+    UiRow { kind, name: std.text.from_utf8_lossy(name), target: target.clone(), id: "file:${target}", score, entry_idx: 0xFFFFFFFFFFFFFFFFu64, mtime }
+}
+
+priv fn insert_file_row(mut rows: Vec<UiRow>, kind: u8, name: [u8], target: str, score: i64, mtime: u64, limit: u64) {
+    insert_row_ordered(mut rows, file_row(kind, name, target, score, mtime), limit)
 }
 
 priv fn insert_known_file(fi: FileIndex, recent_fi: FileIndex, boosts: BoostLookup, path: str, score: i64, limit: u64, mut path_buf: std.bytes.Bytes, mut rows: Vec<UiRow>) needs { std.sys.Fs } {
     if (try std.sys.Fs.exists(path)).ok() ?? false {
         let kind = resolve_frecency_file_kind(fi, recent_fi, path, mut path_buf)
-        insert_file_row(mut rows, kind, leaf_name_of_path(path), path, score + (boosts.map.lookup("file:${path}") ?? 0), 0u64, limit, false)
+        insert_file_row(mut rows, kind, leaf_name_of_path(path), path, score + (boosts.map.lookup("file:${path}") ?? 0), 0u64, limit)
     }
 }
 
-priv fn insert_row_ordered(mut rows: Vec<UiRow>, move row: UiRow, limit: u64, by_name: bool) {
-    if limit == 0u64 {
+priv fn insert_row_ordered(mut rows: Vec<UiRow>, move row: UiRow, limit: u64) {
+    let n = rows.len()
+    if limit == 0u64 || (n == limit && !ui_row_better(row, rows[n - 1u64])) {
         return
     }
+    let pos = n
     let i: u64 = 0u64
-    while i < rows.len() {
+    while i < n {
         if rows[i].target == row.target {
-            if row_goes_before(row, rows[i], by_name) {
-                rows[i] = move row
-                let p = i
-                while p > 0u64 && row_goes_before(rows[p], rows[p - 1u64], by_name) {
-                    rows.swap(p, p - 1u64)
-                    p -= 1u64
-                }
-            }
-            return
+            if !ui_row_better(row, rows[i]) { return }
+            pos = i
+            break
         }
         i += 1
     }
-    let n = rows.len()
-    if n == limit && !row_goes_before(row, rows[n - 1u64], by_name) {
-        return
-    }
-    if n < limit {
-        rows.push(move row)
-    } else {
-        rows[limit - 1u64] = move row
-    }
-    let pos = rows.len() - 1u64
-    while pos > 0u64 {
-        if row_goes_before(rows[pos], rows[pos - 1u64], by_name) {
-            rows.swap(pos, pos - 1u64)
-            pos -= 1u64
-        } else {
-            break
-        }
+    if pos == limit { pos -= 1u64 }
+    if pos == n { rows.push(move row) } else { rows[pos] = move row }
+    while pos > 0u64 && ui_row_better(rows[pos], rows[pos - 1u64]) {
+        rows.swap(pos, pos - 1u64)
+        pos -= 1u64
     }
 }
 
@@ -814,7 +819,7 @@ priv fn push_recent_from_fi(
         let nl = fi.name_len[iu].to_u64()
         let boost = lookup_boost(boosts, "file", nv[ns..ns + nl], path_buf.view_of(), mut id_scratch)
         let sc: i64 = if boost > 0 { 1000000000000 + boost } else { fi.mtime[iu].to_i64() }
-        insert_file_row(mut out, if fi.is_dir[iu] != 0u8 { 3u8 } else { 2u8 }, nv[ns..ns + nl], pstr, sc, fi.mtime[iu], limit, false)
+        insert_file_row(mut out, if fi.is_dir[iu] != 0u8 { 3u8 } else { 2u8 }, nv[ns..ns + nl], pstr, sc, fi.mtime[iu], limit)
         ri += 1
     }
 }
@@ -1478,7 +1483,7 @@ priv fn push_file_cands(
         let ns = fi.name_start[iu].to_u64()
         let nl = fi.name_len[iu].to_u64()
         let boost = lookup_boost(boosts, "file", nv[ns..ns + nl], path_buf.view_of(), mut id_scratch)
-        insert_file_row(mut out, if fi.is_dir[iu] != 0u8 { 3u8 } else { 2u8 }, nv[ns..ns + nl], pstr, (if letters_only { below_word_matches(c.score) } else { c.score }) + boost, c.mtime, limit, false)
+        insert_file_row(mut out, if fi.is_dir[iu] != 0u8 { 3u8 } else { 2u8 }, nv[ns..ns + nl], pstr, (if letters_only { below_word_matches(c.score) } else { c.score }) + boost, c.mtime, limit)
         ci += 1
     }
 }
@@ -1524,7 +1529,7 @@ pub fn query_file_index(
                     let pstr = std.text.from_utf8_lossy(path_buf.view_of())
                     let ns = fi.name_start[i].to_u64()
                     let nl = fi.name_len[i].to_u64()
-                    insert_file_row(mut out, if fi.is_dir[i] != 0u8 { 3u8 } else { 2u8 }, nv[ns..ns + nl], pstr, 10 - fi.depth[i].to_i64(), 0u64, limit, false)
+                    insert_file_row(mut out, if fi.is_dir[i] != 0u8 { 3u8 } else { 2u8 }, nv[ns..ns + nl], pstr, 10 - fi.depth[i].to_i64(), 0u64, limit)
                 }
                 i += 1
             }
@@ -1710,7 +1715,6 @@ pub fn query_path_dir(
     let lqb = norm.view_of()
     let id_scratch = std.bytes.Bytes.with_capacity(256u64)
 
-    let found: u64 = 0u64
     let i: u64 = 0u64
     while i < list.len() {
         let item = list[i]
@@ -1746,9 +1750,11 @@ pub fn query_path_dir(
         } else {
             sc += if boost > max_other_name_memory() { max_other_name_memory() } else { boost }
         }
-        insert_file_row(mut out, if is_d { 3u8 } else { 2u8 }, item.name, full, sc, 0u64, limit, true)
-        found += 1u64
+        out.push(file_row(if is_d { 3u8 } else { 2u8 }, item.name, full, sc, 0u64))
         i += 1
     }
+    let found = out.len()
+    sort_rows(mut out, true)
+    if found > limit { out.truncate(limit) }
     found
 }

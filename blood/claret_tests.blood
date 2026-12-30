@@ -1260,16 +1260,20 @@ test "browsing a folder lists its folders first, each in name order" {
         std.sys.Fs.make_dir_all("/home/u/Work/Zebra")?
         std.sys.Fs.make_dir_all("/home/u/Work/apple pies")?
         std.sys.Fs.write("/home/u/Work/b.txt", std.bytes.of_str("x"))?
+        std.sys.Fs.write("/home/u/Work/B.txt", std.bytes.of_str("x"))?
+        std.sys.Fs.write("/home/u/Work/Apple.txt", std.bytes.of_str("x"))?
         std.sys.Fs.write("/home/u/Work/Alpha notes.txt", std.bytes.of_str("x"))?
         let boosts = make_boost_lookup(Map.new<str, FrecencyStat>(), 1000u64)
         let m = fuzzy.Matcher.new(.Insensitive)
         let rows = Vec.with_capacity<UiRow>(8u64)
-        let _ = query_path_dir("/home/u", boosts, "~/Work/", 8u64, mut m, mut rows)
-        assert rows.len() == 4u64
+        let total = query_path_dir("/home/u", boosts, "~/Work/", 8u64, mut m, mut rows)
+        assert total == 6u64 && rows.len() == 6u64
         assert rows[0].name == "apple pies"
         assert rows[1].name == "Zebra"
         assert rows[2].name == "Alpha notes.txt"
-        assert rows[3].name == "b.txt"
+        assert rows[3].name == "Apple.txt"
+        assert rows[4].name == "B.txt"
+        assert rows[5].name == "b.txt"
     }
 }
 
@@ -1312,8 +1316,8 @@ test "Return on an empty search opens Finder, and Cmd+K can copy the file itself
     let acts = Vec.new<UiRow>()
     action_rows(UiRow { kind: 2u8, name: "a.txt", target: "/a.txt", id: "file:/a.txt", score: 1, entry_idx: 0u64, mtime: 0u64 }, false, mut acts)
     assert acts[4].target == "act:copyfile"
-    assert list_note(mode_flag_browsing(), 6u64, 8u64, 14u64) == "7–14 of 14"
-    assert list_note(mode_flag_browsing(), 0u64, 3u64, 3u64).is_empty()
+    assert list_note(6u64, 8u64, 14u64) == "7–14 of 14"
+    assert list_note(0u64, 3u64, 3u64).is_empty()
 }
 
 test "Return goes into a folder while browsing, and opens it in Finder from a search" {
