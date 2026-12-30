@@ -145,6 +145,13 @@ def check_paths(c):
     query("!build")
     assert c.do("burst", n=5)["did"] == ["run_shell_cmd:printf exact"]
     c.fresh()
+    assert query("!site")["rows"][0]["name"] == "Build site"
+    assert not c.do("mark", text="!build")["did"]
+    confirmed = c.key("return")
+    assert confirmed["visible"] and not confirmed["did"]
+    assert confirmed["query"] == "!build" and confirmed["rows"][0]["name"] == "Build"
+    assert c.key("return")["did"] == ["run_shell_cmd:printf exact"]
+    c.fresh()
     query("!site")
     c.key("k", probe.CMD)
     config = Path(c.home) / ".config/claret/config.tsv"

@@ -151,6 +151,9 @@ static void p_do(NSDictionary *c) {
     else if ([op isEqual:@"type"]) {
         NSText *ed = bc_focus_search_editor(nil, NO, YES, NO);
         [(NSTextView *)ed insertText:c[@"text"] replacementRange:NSMakeRange(0, ed.string.length)];
+    } else if ([op isEqual:@"mark"]) {
+        NSTextView *ed = (NSTextView *)g_search_field.currentEditor;
+        [ed setMarkedText:c[@"text"] selectedRange:NSMakeRange([c[@"text"] length], 0) replacementRange:NSMakeRange(0, ed.string.length)];
     } else if ([op isEqual:@"repeat"]) p_repeat = [c[@"on"] boolValue];
     else if ([op isEqual:@"key"]) p_key([c[@"code"] unsignedShortValue], [c[@"mods"] unsignedIntegerValue], c[@"ch"] ?: @"");
     else if ([op isEqual:@"click"]) {
