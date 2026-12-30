@@ -123,7 +123,11 @@ def jobs(dylib, tmp):
         c.do("type", text="~/Documents/Trips/Rome")
         inside = c.key("tab")
         up = c.do("key", code=48, mods=SHIFT, ch="\x19")
-        res["power: Tab goes into a folder and Shift+Tab goes back up"] = inside["query"].rstrip("/").endswith("Rome") and up["query"].rstrip("/").endswith("Trips")
+        trips = home / "Documents/Trips"
+        res["power: Tab goes into a folder and Shift+Tab goes back up"] = (
+            inside["visible"] and up["visible"] and not inside["did"] and not up["did"]
+            and {r["target"] for r in inside["rows"]} == {str(trips / "Rome" / f"Rome Plan {i}.txt") for i in range(1, 4)}
+            and {r["target"] for r in up["rows"]} == {str(trips / "Rome"), str(trips / "Oslo")})
         c.fresh()
         c.do("type", text="oslo plan")
         s = c.key("k", CMD)

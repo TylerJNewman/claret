@@ -25,10 +25,22 @@ def check_paths(c):
     assert all(r["kind"] in (2, 3) for r in files["rows"])
     assert "Files only" in files["text"] and "⌘K" in " ".join(files["text"])
     assert chord(3, "f")["query"] == "seed plan"
-    assert c.key("up", probe.CMD)["query"] == "~/Documents/Garden/"
-    query("~/Documents/Garden/Sa")
-    assert c.key("down", probe.CMD)["query"] == "~/Documents/Garden/Sage/"
-    assert c.key("up", probe.CMD)["query"] == "~/Documents/Garden/"
+    garden = Path(c.home) / "Documents/Garden"
+    contents = [str(garden / "Sage"), str(garden / "Seed Plan.txt")]
+
+    def browse(direction):
+        s = c.key(direction, probe.CMD)
+        assert s["visible"] and not s["did"]
+        return [r["target"] for r in s["rows"]]
+
+    assert browse("up") == contents
+    c.do("key", code=1, ch="s")
+    c.do("key", code=0, ch="a")
+    filtered = c.do("key", code=5, ch="g")
+    assert filtered["query"].lower().endswith("sag")
+    assert [r["target"] for r in filtered["rows"]] == [str(garden / "Sage")]
+    assert browse("down") == [str(garden / "Sage/Guide.txt")]
+    assert browse("up") == contents
     query("seed plan")
     apps = chord(31, "o")
     assert apps["rows"] and all(r["kind"] == 0 for r in apps["rows"])
