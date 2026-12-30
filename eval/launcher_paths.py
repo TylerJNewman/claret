@@ -120,6 +120,21 @@ def check_paths(c):
         assert s["visible"] and not s["did"]
         return [r["target"] for r in s["rows"]]
 
+    def go_to_folder():
+        return c.do("key", code=5, ch="G", mods=probe.CMD | probe.SHIFT)
+
+    c.do("repeat", on=True)
+    assert go_to_folder()["query"] == "seed plan"
+    c.do("repeat", on=False)
+    address = go_to_folder()
+    assert address["query"] == "~/" and not address["did"] and not address["owns_keyboard"]
+    assert "Documents" in [r["name"] for r in address["rows"]]
+    assert query("~/Documents/Gar")["rows"][0]["name"] == "Garden"
+    assert [r["target"] for r in c.key("return")["rows"]] == contents
+    assert c.do("key", code=1, ch="s")["query"] == "s"
+    assert go_to_folder()["query"] == "~/Documents/Garden/s"
+    assert c.key("esc")["query"] == "s"
+    assert c.key("esc")["query"] == "seed plan"
     assert browse("up") == contents
     entered = c.do("key", code=124, ch="\uf703")
     assert [r["target"] for r in entered["rows"]] == [str(garden / "Sage/Guide.txt")] and not entered["did"]

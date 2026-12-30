@@ -45,12 +45,13 @@ static NSString *g_search_context = @"";
 static BOOL g_title_changed;
 static BOOL g_prompt_pending;
 static BOOL g_sync_query;
-static int g_pending_select_all = 0;
+static BOOL g_pending_select_all;
 static CGFloat g_laid_out_w = 0.0;
 static CGFloat g_laid_out_h = 0.0;
 static uint32_t g_header_mode;
 static NSRect g_open_screen;
 static BOOL g_editing_path;
+static BOOL g_select_path;
 static BOOL g_edit_pending;
 static BOOL g_confirming_text;
 static id g_outside_click_monitor = nil;
@@ -1117,6 +1118,12 @@ static void bc_layout_footer(void) {
         g_help_button.frame = NSMakeRect(left - 4, midY - 12, label ? 88 : 32, 24);
         left += label ? 92 : 38;
     }
+    if (!g_back_button.hidden) {
+        NSString *title = g_editing_path ? @"Filter this folder  Esc"
+            : (g_mode_flags & BC_MODE_WEB_OR_SCRIPTS) ? @"‹ All results"
+            : (g_mode_flags & (BC_MODE_BROWSING | BC_MODE_CHOICES)) ? @"Back to search  Esc" : @"‹ Back  Esc";
+        bc_set_button(g_back_button, title, BC_EV_BACK);
+    }
     if (g_folder) {
         if (g_current_query.length > g_folder.length) {
             bc_set_button(g_up_button, @"Clear  ⌘↑", BC_EV_TAB_BACK);
@@ -1302,7 +1309,6 @@ static void bc_position_panel_for_height(CGFloat totalH) {
     g_back_button.hidden = !back && !browsing && !scoped;
     g_browse_button.hidden = !show;
     g_search_background.hidden = back && !choices;
-    if (!g_back_button.hidden) bc_set_button(g_back_button, scoped ? @"‹ All results" : browsing || choices ? @"Back to search  Esc" : @"‹ Back  Esc", BC_EV_BACK);
     if (pw != g_laid_out_w || totalH != g_laid_out_h) {
         g_laid_out_w = pw;
         g_laid_out_h = totalH;
@@ -1491,8 +1497,8 @@ void bc_ui_present_panel(void) {
     @autoreleasepool {
         bc_guard_start();
         [g_panel makeKeyAndOrderFront:nil];
-        bc_focus_search_editor(nil, NO, g_pending_select_all != 0, YES);
-        g_pending_select_all = 0;
+        bc_focus_search_editor(nil, NO, g_pending_select_all, YES);
+        g_pending_select_all = NO;
         g_cmd_down = ([NSEvent modifierFlags] & NSEventModifierFlagCommand) != 0u;
         [g_panel displayIfNeeded];
         [CATransaction flush];
@@ -1588,7 +1594,9 @@ static void bc_capture_key(NSEvent *event) {
 }
 
 - (void)clickAction:(NSButton *)sender {
-    if (sender == g_clear_button) {
+    if (sender == g_back_button && g_editing_path) {
+        bc_escape();
+    } else if (sender == g_clear_button) {
         g_details_open = NO;
         bc_clear_search_field();
     } else if ((sender == g_context_button && !sender.tag) || (g_folder && sender == g_help_button)) {
@@ -1736,6 +1744,13 @@ static void bc_capture_key(NSEvent *event) {
         }
     }
     if (mods == (NSEventModifierFlagCommand | NSEventModifierFlagShift) && ch) {
+        if (ch == 'g' && bc_can_help()) {
+            if (!event.isARepeat) {
+                if (g_folder) bc_focus_search_editor(nil, NO, YES, NO);
+                else bc_emit_event(BC_EV_BROWSE_HOME, 1);
+            }
+            return YES;
+        }
         if ((ch == '?' || ch == '/') && bc_can_help()) {
             if (!event.isARepeat) [self clickAction:g_help_button];
             return YES;
@@ -1902,6 +1917,7 @@ static void bc_capture_key(NSEvent *event) {
     }
     if (g_mode_flags & BC_MODE_FILTER) g_search_row = nil;
     g_current_query = bc_edited_query();
+    if (g_editing_path && [g_current_query hasSuffix:@"/"]) g_editing_path = NO;
     g_selected = 0;
     bc_emit_event(BC_EV_QUERY, 0);
 }
@@ -2813,6 +2829,7 @@ int32_t bc_ui_wait_event(
             g_apps_refresh_flag = 0;
             g_apps_delivered = 1;
         }
+        g_select_path = out_ev->kind == BC_EV_BROWSE_HOME && out_ev->row_index;
         if (query_buf != NULL && query_cap > 0) {
             const char *utf8 = out_ev->kind == BC_EV_HOTKEY ? g_picked_hotkey : out_ev->kind == BC_EV_FAILED ? g_failure : ([g_current_query UTF8String] ?: "");
             size_t len = bc_utf8_truncate_len(utf8, strlen(utf8), query_cap);
@@ -2976,8 +2993,6 @@ static void bc_render_results(uint32_t mode_flags, BOOL capture) {
                     current.attributedTitle = [[NSAttributedString alloc] initWithString:current.title attributes:@{NSForegroundColorAttributeName:g_search_field.textColor,NSFontAttributeName:[NSFont boldSystemFontOfSize:13]}];
                     g_path.pathItems = items;
                 }
-                BOOL filtered = g_current_query.length > folder.length;
-                if (!filtered) g_editing_path = NO;
                 if (!g_editing_path && (g_sync_query || [g_search_field.stringValue hasPrefix:folder])) {
                     field = [g_current_query substringFromIndex:folder.length];
                     g_sync_query = YES;
@@ -2995,8 +3010,8 @@ static void bc_render_results(uint32_t mode_flags, BOOL capture) {
             prompt = NO;
         }
         if (g_sync_query) {
-            bc_focus_search_editor(field, YES, g_pending_select_all != 0, NO);
-            if (g_panel.isVisible) g_pending_select_all = 0;
+            bc_focus_search_editor(field, YES, g_pending_select_all, NO);
+            if (g_panel.isVisible) g_pending_select_all = NO;
             g_sync_query = NO;
         }
         if (!bc_has_locations() && !g_folder) g_details_open = NO;
@@ -3160,9 +3175,9 @@ void bc_ui_set_query(const uint8_t *query_ptr, size_t query_len, uint32_t select
             if (g_mode_flags & BC_MODE_FILTER) g_search_row = g_menu_row;
         }
         g_current_query = q;
-        g_editing_path = NO;
+        g_editing_path = g_select_path;
         g_selected = 0;
-        g_pending_select_all = (select_all != 0u) ? 1 : 0;
+        g_pending_select_all = select_all || g_select_path;
         g_sync_query = YES;
         bc_wake_if_deferred_ready();
     }
@@ -3210,7 +3225,7 @@ void bc_ui_shutdown(void) {
     g_ev_tail = 0;
     g_ev_count = 0;
     g_mode_flags = 0u;
-    g_pending_select_all = 0;
+    g_pending_select_all = NO;
     g_laid_out_w = 0.0;
     g_laid_out_h = 0.0;
     g_open_screen = NSZeroRect;
