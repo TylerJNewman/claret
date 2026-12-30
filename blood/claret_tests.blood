@@ -16,6 +16,43 @@ test "frecency_boost matches decay tiers and 400 cap" {
     assert frecency_boost(1u64, now + 9999u64, now) == 161
 }
 
+test "folder browsing keeps an absolute root and a home root distinct" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/home/u/Été")?
+        std.sys.Fs.make_dir_all("/Été")?
+        std.sys.Fs.write("/home/u/Été/Holiday.txt", std.bytes.of_str("x"))?
+        std.sys.Fs.write("/Été/Other.txt", std.bytes.of_str("x"))?
+        let boosts = make_boost_lookup(Map.new<str, FrecencyStat>(), 1000u64)
+        let m = fuzzy.Matcher.new(.Insensitive)
+        let rows = Vec.with_capacity<UiRow>(8u64)
+        for q in ["~/Été/", "~//Été/", "~/Été/Hol", "/home/u/Été/"] {
+            let n = query_path_dir("/home/u/", boosts, q, 8u64, mut m, mut rows)
+            assert n == 1u64 && rows[0].name == "Holiday.txt"
+        }
+        let n = query_path_dir("/home/u", boosts, "/Été/", 8u64, mut m, mut rows)
+        assert n == 1u64 && rows[0].name == "Other.txt"
+        assert format_tab_path("/home/u/", "/home/user/Été") == "/home/user/Été/"
+        assert format_tab_path("/home/u/", "/home/u") == "~/"
+        assert format_tab_path("/home/u/", "/home/u/Été/") == "~/Été/"
+    }
+}
+
+test "a frequently opened partial match cannot hide a folder prefix" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/home/u/Garden/Sage")?
+        std.sys.Fs.write("/home/u/Garden/Seed Plan.txt", std.bytes.of_str("x"))?
+        let opened = Map.new<str, FrecencyStat>()
+        opened.insert("file:/home/u/Garden/Seed Plan.txt", FrecencyStat { count: 500u64, last_ts: 1000u64 })
+        let boosts = make_boost_lookup(opened, 1000u64)
+        let m = fuzzy.Matcher.new(.Insensitive)
+        let rows = Vec.with_capacity<UiRow>(8u64)
+        let n = query_path_dir("/home/u", boosts, "~/Garden/Sa", 1u64, mut m, mut rows)
+        assert n == 2u64 && rows.len() == 1u64 && rows[0].name == "Sage"
+        let _ = query_path_dir("/home/u", boosts, "~/Garden/", 8u64, mut m, mut rows)
+        assert rows[0].name == "Seed Plan.txt"
+    }
+}
+
 test "record_frecency persists increments monotonic timestamps and reloads cleanly" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed } {
         let path = "/state/frecency.tsv"
@@ -824,7 +861,7 @@ test "LauncherMachine transitions: atomic open order, 10s resume, recent throttl
 
     let e_sf = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1036u64 }, rows)
     assert e_sf.len() == 2u64
-    assert e_sf[0] is LauncherEffect.SyncQuery { query: "> ", select_all: false }
+    assert e_sf[0] is LauncherEffect.SyncQuery { query: "", select_all: false }
     assert e_sf[1] is LauncherEffect.RenderQuery { query: "> " }
 
     let e_act = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 1u64, now_ts: 1037u64 }, rows)
@@ -1084,18 +1121,18 @@ test "Shift+Tab goes up one folder and stops at the top" {
     assert path_query_parent("/") == "/"
 }
 
-test "Search context names the destination of the parent shortcut" {
+test "Search context shows the full destination of the parent shortcut" {
     assert search_context("") == ""
     assert search_context("invoice") == ""
-    assert search_context("> invoice") == "Files only"
+    assert search_context("> invoice").is_empty()
     assert search_context("~") == ""
     assert search_context("~/") == ""
     assert search_context("/") == ""
-    assert search_context("/Users/") == "⌘↑  Up to /"
-    assert search_context("~/Documents/") == "⌘↑  Up to Home"
-    assert search_context("~/New York/Tr") == "⌘↑  Up to New York"
-    assert search_context("/Résumé/Trips/") == "⌘↑  Up to Résumé"
-    assert search_context("/a/~/Trips/") == "⌘↑  Up to ~"
+    assert search_context("/Users/") == "/"
+    assert search_context("~/Documents/") == "~/"
+    assert search_context("~/New York/Tr") == "~/New York/"
+    assert search_context("/Résumé/Trips/") == "/Résumé/"
+    assert search_context("/a/~/Trips/") == "/a/~/"
 }
 
 test "Cmd+K lists actions for a row, runs them on that row, and Esc returns to the search" {
@@ -1117,7 +1154,9 @@ test "Cmd+K lists actions for a row, runs them on that row, and Esc returns to t
     assert back[0] is LauncherEffect.SyncQuery { query: "a.txt", select_all: false }
 
     let _ = step_launcher(mut st, LauncherEvent.ShowActions { row_index: 0u64 }, rows)
-    let ran = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 2u64, now_ts: 1002u64 }, acts)
+    assert acts[0].target == "act:reveal"
+    assert acts[1].target == "act:open"
+    let ran = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1002u64 }, acts)
     assert ran[0] is LauncherEffect.HidePanel
     match ran[1] {
         LauncherEffect.ExecuteSecondary { op, row, query, .. } => {
@@ -1234,14 +1273,22 @@ test "browsing a folder lists its folders first, each in name order" {
     }
 }
 
-test "the bottom line says what the keys do for each kind of row" {
-    assert row_keys_of(0u8, "/a.app", true, mode_flag_opening()) == "Return to switch"
+test "the primary action names the destination for each kind of row" {
+    assert row_action_label(0u8, "/a.app", true, mode_flag_opening()) == "Switch"
     assert (row_caps_of(0u8, "/a.app") & cap_actions()) != 0u32
     assert (row_caps_of(2u8, "/a.txt") & cap_actions()) != 0u32
-    assert row_keys_of(2u8, "/a.txt", false, 0u32) == "Return to open"
-    assert row_keys_of(3u8, "/a", false, 0u32).starts_with("Tab to look inside")
-    assert row_keys_of(3u8, "/a", false, mode_flag_browsing()) == "Return or Tab to look inside"
-    assert row_keys_of(1u8, "help:open", false, 0u32).starts_with("Return to start searching")
+    assert row_action_label(2u8, "/a.txt", false, 0u32) == "Open"
+    assert row_action_label(3u8, "/a", false, 0u32) == "Open in Finder"
+    assert row_action_label(3u8, "/a", false, mode_flag_browsing()) == "Enter folder"
+    let tips = Vec.new<UiRow>()
+    help_rows("help", mut tips)
+    assert tips.len() == 5u64 && tips[0].keys == "Browse" && tips[1].keys == "Search files"
+    assert tips[2].target == "change shortcut" && tips[3].target == "help:Claret settings"
+    assert tips[4].target == "help:More shortcuts"
+    help_rows("More shortcuts", mut tips)
+    assert tips.len() == 3u64 && tips[0].target == "help:g " && tips[1].target == "help:gh " && tips[2].target == "help:!"
+    help_rows("Claret settings", mut tips)
+    assert tips.len() == 3u64 && tips[0].target == "change look" && tips[2].target == "open config"
 }
 
 test "Return on an empty search opens Finder, and Cmd+K can copy the file itself" {
@@ -1380,6 +1427,56 @@ test "Tab opens a folder row and does nothing on a file row" {
     assert on_folder[1] is LauncherEffect.RenderQuery { query: "~/Trips/" }
 }
 
+test "file scope survives editing, clearing words, actions and resuming without a visible prefix" {
+    let st = make_launcher_state("/h", default_config(), 0u64, 100u64, 1000u64)
+    let rows = Vec.new<UiRow>()
+    rows.push(UiRow { kind: 2u8, name: "Café.txt", target: "/h/Café.txt", id: "file:/h/Café.txt", score: 1, entry_idx: 0u64, mtime: 0u64 })
+    st.mode = PanelMode.Visible { query: "" }
+    let pasted = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "> café" }, rows)
+    assert pasted[0] is LauncherEffect.SyncQuery { query: "café", select_all: false }
+    assert pasted[1] is LauncherEffect.RenderQuery { query: "> café" }
+    let _ = step_launcher(mut st, LauncherEvent.ShowActions { row_index: 0u64 }, rows)
+    let back = step_launcher(mut st, LauncherEvent.Back, rows)
+    assert back[0] is LauncherEffect.SyncQuery { query: "café", select_all: false }
+    let _ = step_launcher(mut st, LauncherEvent.Hidden { reason: DismissReason.Blur, now_ts: 1010u64 }, rows)
+    let resume = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1011u64, cfg_stamp: 100u64 }, rows)
+    assert resume[0] is LauncherEffect.SyncQuery { query: "café", select_all: true }
+    assert resume[1] is LauncherEffect.RenderQuery { query: "> café" }
+    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "" }, rows)
+    assert st.mode is PanelMode.Visible { query: "> " }
+    let typed = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "!notes" }, rows)
+    assert typed.len() == 1u64 && typed[0] is LauncherEffect.RenderQuery { query: "> !notes" }
+    let _ = step_launcher(mut st, LauncherEvent.Back, rows)
+    assert st.mode is PanelMode.Visible { query: "" }
+    let _ = step_launcher(mut st, LauncherEvent.ToggleScope { web: false }, rows)
+    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "~/Documents/" }, rows)
+    assert st.mode is PanelMode.Visible { query: "~/Documents/" }
+}
+
+test "browse and help shortcuts start at home and never interrupt actions" {
+    let st = make_launcher_state("/h", default_config(), 0u64, 100u64, 1000u64)
+    let rows = Vec.new<UiRow>()
+    let browse = LauncherEvent.Navigate { query: "~/" }
+    assert step_launcher(mut st, browse, rows).is_empty()
+    st.mode = PanelMode.Visible { query: "notes" }
+    st.scroll = 9u64
+    let at_home = step_launcher(mut st, browse, rows)
+    assert at_home[0] is LauncherEffect.SyncQuery { query: "~/", select_all: false }
+    assert at_home[1] is LauncherEffect.RenderQuery { query: "~/" }
+    assert st.scroll == 0u64
+    let _ = step_launcher(mut st, LauncherEvent.QueryChanged { raw: "~/notes" }, rows)
+    let back = step_launcher(mut st, LauncherEvent.Back, rows)
+    assert back[0] is LauncherEffect.SyncQuery { query: "notes", select_all: false }
+    st.mode = PanelMode.PickingHotkey
+    assert step_launcher(mut st, browse, rows).is_empty()
+    assert step_launcher(mut st, LauncherEvent.Navigate { query: "help" }, rows).is_empty()
+    assert step_launcher(mut st, LauncherEvent.ChangeHotkey, rows).is_empty()
+    st.mode = PanelMode.Visible { query: "" }
+    let picker = step_launcher(mut st, LauncherEvent.ChangeHotkey, rows)
+    assert picker[1] is LauncherEffect.AskHotkey { .. }
+    assert st.mode is PanelMode.PickingHotkey
+}
+
 test "switch scopes in place and leave other panels alone" {
     let st = make_launcher_state("/h", default_config(), 0u64, 100u64, 1000u64)
     let rows = Vec.new<UiRow>()
@@ -1390,12 +1487,16 @@ test "switch scopes in place and leave other panels alone" {
     st.scroll = 9u64
     let narrow = step_launcher(mut st, files, rows)
     assert narrow.len() == 2u64 && st.scroll == 0u64
-    assert narrow[0] is LauncherEffect.SyncQuery { query: "> café", select_all: false }
+    assert narrow[0] is LauncherEffect.SyncQuery { query: "café", select_all: false }
+    assert narrow[1] is LauncherEffect.RenderQuery { query: "> café" }
     assert step_launcher(mut st, web, rows)[1] is LauncherEffect.RenderQuery { query: "g café" }
     assert step_launcher(mut st, web, rows)[1] is LauncherEffect.RenderQuery { query: "café" }
     st.mode = PanelMode.PickingHotkey
     assert step_launcher(mut st, web, rows).is_empty()
     assert toggle_scope(">invoice", false) == "invoice"
+    assert toggle_scope("~/Documents/To", true) == "g To"
+    assert toggle_scope("~/Documents/", false) == "> "
+    assert toggle_scope("help", false) == "> "
     assert toggle_scope("gh issues", false) == "> issues"
     st.mode = PanelMode.Visible { query: "gh" }
     let tab = LauncherEvent.RowSecondary { op: SecondaryOp.Tab, row_index: 0u64, now_ts: 1001u64 }
@@ -1414,6 +1515,7 @@ test "a web prefix previews one encoded destination and leaves ordinary names al
     }
     assert scoped_rows("g café & C++", cfg.commands, mut rows)
     assert rows.len() == 1u64 && rows[0].id.is_empty()
+    assert rows[0].keys == "Search" && row_action_of(rows[0].kind, rows[0].target) is .Some(ItemAction.OpenUrl { .. })
     assert rows[0].target == "open:https://www.google.com/search?q=caf%C3%A9%20%26%20C%2B%2B"
     assert scoped_rows("gh a/b#3", cfg.commands, mut rows)
     assert rows[0].target == "open:https://github.com/search?q=a%2Fb%233"
@@ -1495,6 +1597,9 @@ test "decode_ui_event maps every BC_EV code to its launcher event" {
     assert decode_ui_event_test(24u32, 2u32) is LauncherEvent.OpenWith { row_index: 2u64 }
     assert decode_ui_event_test(22u32, 0u32) is LauncherEvent.ToggleScope { web: false }
     assert decode_ui_event_test(23u32, 0u32) is LauncherEvent.ToggleScope { web: true }
+    assert decode_ui_event_test(25u32, 0u32) is LauncherEvent.Navigate { query: "~/" }
+    assert decode_ui_event_test(26u32, 0u32) is LauncherEvent.Navigate { query: "help" }
+    assert decode_ui_event_test(27u32, 0u32) is LauncherEvent.ChangeHotkey
     assert decode_ui_event_test(17u32, 0u32) is LauncherEvent.HotkeyPicked { spec: "typed" }
 }
 
@@ -1550,13 +1655,13 @@ test "Open With lists apps for a file, opens it in the chosen one, and Esc goes 
     let _ = step_launcher(mut st, LauncherEvent.ShowActions { row_index: 0u64 }, rows)
     let acts = Vec.new<UiRow>()
     action_rows(rows[0], false, mut acts)
-    assert acts[1].target == "act:openwith"
+    assert acts[2].target == "act:openwith"
     assert (row_caps_of(1u8, "act:openwith") & cap_dismiss_on_activate()) == 0u32
     let shortcut = step_launcher(mut st, LauncherEvent.OpenWith { row_index: 0u64 }, acts)
     assert shortcut.len() == 2u64 && shortcut[1] is LauncherEffect.RenderOpenWith { .. }
     assert step_launcher(mut st, LauncherEvent.Back, rows)[1] is LauncherEffect.RenderQuery { query: "a.txt" }
     let _ = step_launcher(mut st, LauncherEvent.ShowActions { row_index: 0u64 }, rows)
-    let picking = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 1u64, now_ts: 1002u64 }, acts)
+    let picking = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 2u64, now_ts: 1002u64 }, acts)
     assert picking[0] is LauncherEffect.SyncQuery { .. }
     assert picking[1] is LauncherEffect.RenderOpenWith { .. }
 

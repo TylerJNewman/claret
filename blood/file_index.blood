@@ -619,25 +619,13 @@ pub fn path_query_parent(q: str) -> str {
 }
 
 pub fn format_tab_path(home: str, path: str) -> str {
-    let out = std.bytes.Bytes.with_capacity(path.len() + 4u64)
     let hb: [u8] = home
     let pb: [u8] = path
     let hlen = hb.len
-    while hlen > 1u64 && hb[hlen - 1u64] == 47u8 {
-        hlen -= 1u64
-    }
-    if hlen > 0u64 && pb.len >= hlen && bytes_eq(pb[0u64..hlen], hb[0u64..hlen]) && (pb.len == hlen || pb[hlen] == 47u8) {
-        out.push_byte(126u8)
-        if pb.len > hlen {
-            out.push_bytes(pb[hlen..pb.len])
-        }
-    } else {
-        out.push_bytes(pb)
-    }
-    if out.len() == 0u64 || out.view_of()[out.len() - 1u64] != 47u8 {
-        out.push_byte(47u8)
-    }
-    (try out.into_str()).ok() ?? path.clone()
+    while hlen > 1u64 && hb[hlen - 1u64] == 47u8 { hlen -= 1u64 }
+    let relative = hlen > 0u64 && pb.len >= hlen && bytes_eq(pb[0u64..hlen], hb[0u64..hlen]) && (pb.len == hlen || pb[hlen] == 47u8)
+    let dir = if relative { "~${path[hlen..pb.len]}" } else { path.clone() }
+    if dir.ends_with("/") { dir } else { "${dir}/" }
 }
 
 priv fn ends_with_ci_bytes(hay: [u8], suf: [u8]) -> bool {
@@ -1678,6 +1666,12 @@ pub fn query_file_index(
     }
 }
 
+priv fn path_filter(q: str) -> [u8] {
+    let bytes: [u8] = q
+    if q == "~" || q.ends_with("/") { return bytes[0u64..0u64] }
+    leaf_name_of_path(q)
+}
+
 pub fn query_path_dir(
     home: str,
     boosts: BoostLookup,
@@ -1690,45 +1684,16 @@ pub fn query_path_dir(
     if limit == 0u64 {
         return 0u64
     }
-    let expanded = std.bytes.Bytes.with_capacity(raw_q.len() + home.len() + 4u64)
-    let qb_raw: [u8] = raw_q
-    if qb_raw.len > 0u64 && qb_raw[0] == 126u8 {
-        let hb: [u8] = home
-        let hlen = hb.len
-        while hlen > 1u64 && hb[hlen - 1u64] == 47u8 {
-            hlen -= 1u64
-        }
-        if hlen == 0u64 {
-            return 0u64
-        }
-        expanded.push_bytes(hb[0u64..hlen])
-        if qb_raw.len > 1u64 {
-            expanded.push_bytes(qb_raw[1u64..qb_raw.len])
-        } else {
-            expanded.push_byte(47u8)
-        }
-    } else {
-        expanded.push_bytes(qb_raw)
-    }
-    let exp_v = expanded.view_of()
-    let last_slash: u64 = 0u64
-    let si: u64 = 0u64
-    while si < exp_v.len {
-        if exp_v[si] == 47u8 {
-            last_slash = si
-        }
-        si += 1
-    }
-    let dir_s = if last_slash == 0u64 {
-        "/"
-    } else {
-        std.text.from_utf8_lossy(exp_v[0u64..last_slash])
-    }
-    let leaf_raw = if last_slash + 1u64 < exp_v.len {
-        exp_v[last_slash + 1u64..exp_v.len]
-    } else {
-        exp_v[0u64..0u64]
-    }
+    if !is_path_query(raw_q) { return 0u64 }
+    let leaf_raw = path_filter(raw_q)
+    let end = raw_q.len() - leaf_raw.len
+    let dir_s = if raw_q.starts_with("~") {
+        if home.is_empty() { return 0u64 }
+        let start = 1u64
+        let bytes: [u8] = raw_q
+        while start < end && bytes[start] == 47u8 { start += 1u64 }
+        if start == end { home.clone() } else { std.path.join(home, raw_q[start..end - 1u64].clone()) }
+    } else if end == 1u64 { "/" } else { raw_q[0u64..end - 1u64].clone() }
     let show_hidden = leaf_raw.len > 0u64 && leaf_raw[0] == 46u8
 
     let list = try {
@@ -1753,6 +1718,19 @@ pub fn query_path_dir(
             i += 1
             continue
         }
+        let sc: i64 = 0
+        let is_d = (item.kind is std.sys.FileKind.Dir) && !is_pkg_bundle_name(item.name)
+        if !spans.is_empty() {
+            if score_terms_folded(mut m, lqb, spans, item.name) is .Some(fsc) {
+                sc = fsc + (if is_d { 10 } else { 0 })
+                if starts_with_ci_bytes(item.name, lqb) {
+                    sc += if item.name.len() == lqb.len { 440 } else { 260 }
+                }
+            } else {
+                i += 1
+                continue
+            }
+        }
         let full = if dir_s == "/" {
             "/${item.name}"
         } else {
@@ -1762,23 +1740,11 @@ pub fn query_path_dir(
             i += 1
             continue
         }
-        let is_d = (item.kind is std.sys.FileKind.Dir) && !is_pkg_bundle_name(item.name)
         let boost = lookup_boost(boosts, "file", item.name, full, mut id_scratch)
-        let sc: i64 = 0
         if spans.is_empty() {
             sc = boost + (if is_d { 50 } else { 0 })
         } else {
-            if score_terms_folded(mut m, lqb, spans, item.name) is .Some(fsc) {
-                let sb: i64 = if starts_with_ci_bytes(item.name, lqb) {
-                    if item.name.len() == lqb.len { 440 } else { 260 }
-                } else {
-                    0
-                }
-                sc = fsc + sb + boost + (if is_d { 10 } else { 0 })
-            } else {
-                i += 1
-                continue
-            }
+            sc += if boost > max_other_name_memory() { max_other_name_memory() } else { boost }
         }
         insert_file_row(mut out, if is_d { 3u8 } else { 2u8 }, item.name, full, sc, 0u64, limit, true)
         found += 1u64

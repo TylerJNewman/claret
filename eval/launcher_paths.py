@@ -16,10 +16,54 @@ def check_paths(c):
     assert not c.fresh()["owns_keyboard"]
     menu = c.do("send_click", row=0, x=60, right=True)
     assert not menu["owns_keyboard"] and not menu["did"]
+    for words, target in (("browse folders", "~/"), ("saved scripts", "!"), ("web search", "g "), ("search github", "gh ")):
+        c.fresh()
+        assert query(words)["rows"][0]["target"] == "help:" + target
+        opened = c.key("return")
+        assert opened["visible"] and not opened["did"]
+        if target == "~/":
+            assert "Documents" in [r["name"] for r in opened["rows"]]
+        else:
+            assert opened["query"] == target
+    c.fresh()
+    query("files only")
+    assert "Files only" in c.key("return")["text"]
     assert not c.fresh()["owns_keyboard"]
     scoped = c.do("key", code=49, ch=" ")
     assert scoped["visible"] and not scoped["did"] and "Files only" in scoped["text"]
+    assert scoped["query"] == ""
     assert scoped["rows"] and all(r["kind"] in (2, 3) for r in scoped["rows"])
+    c.fresh()
+    legacy = query("> seed plan")
+    assert legacy["query"] == "seed plan" and "Files only" in legacy["text"]
+    assert legacy["rows"][0]["name"] == "Seed Plan.txt"
+    assert "Documents" in chord(34, "i")["whole"]
+    closed = c.key("esc")
+    assert closed["query"] == "seed plan" and not closed["whole"]
+    assert "Files only" in closed["text"] and not closed["did"]
+    home = chord(11, "b")
+    assert home["query"] == "" and not home["did"] and not home["owns_keyboard"]
+    assert "Documents" in [r["name"] for r in home["rows"]]
+    assert chord(37, "l")["query"] == "~/"
+    assert c.key("esc")["query"] == ""
+    restored = c.key("esc")
+    assert restored["query"] == "seed plan" and "Files only" in restored["text"]
+    assert restored["rows"][0]["name"] == "Seed Plan.txt"
+    c.fresh()
+    query("seed plan")
+    help_page = c.do("key", code=44, ch="?", mods=probe.SHIFT | probe.CMD)
+    assert help_page["rows"][0]["name"] == "Browse folders"
+    assert [r["name"] for r in help_page["rows"]][2:] == [
+        "Change Claret’s shortcut", "Settings", "Web search and scripts",
+    ]
+    more = c.do("click", row=4)
+    assert [r["name"] for r in more["rows"]] == ["Search Google", "Search GitHub", "Run a saved script"]
+    assert not more["did"] and c.key("esc")["rows"] == help_page["rows"]
+    settings = c.do("click", row=next(i for i, r in enumerate(help_page["rows"]) if r["name"] == "Settings"))
+    assert [r["target"] for r in settings["rows"]] == ["change look", "choose cartridges", "open config"]
+    assert not settings["did"]
+    assert c.key("esc")["rows"] == help_page["rows"]
+    assert c.key("esc")["query"] == "seed plan"
     c.fresh()
     query("seed plan")
     files = chord(3, "f")
@@ -37,24 +81,38 @@ def check_paths(c):
         return [r["target"] for r in s["rows"]]
 
     assert browse("up") == contents
+    entered = c.do("key", code=124, ch="\uf703")
+    assert [r["target"] for r in entered["rows"]] == [str(garden / "Sage/Guide.txt")] and not entered["did"]
+    parent = c.do("key", code=123, ch="\uf702")
+    assert [r["target"] for r in parent["rows"]] == contents and not parent["did"]
     c.do("key", code=1, ch="s")
     c.do("key", code=0, ch="a")
     filtered = c.do("key", code=5, ch="g")
-    assert filtered["query"].lower().endswith("sag")
+    assert filtered["query"] == "sag"
+    for code, key in [(123, "\uf702"), (124, "\uf703")]:
+        moved = c.do("key", code=code, ch=key)
+        assert moved["query"] == "sag" and moved["rows"] == filtered["rows"] and not moved["did"]
     assert [r["target"] for r in filtered["rows"]] == [str(garden / "Sage")]
     assert browse("down") == [str(garden / "Sage/Guide.txt")]
     assert browse("up") == contents
+    assert c.key("esc")["query"] == "seed plan"
     query("seed plan")
     apps = chord(31, "o")
     assert apps["rows"] and all(r["kind"] == 0 for r in apps["rows"])
     assert c.key("esc")["query"] == "seed plan"
+    menu = c.key("k", probe.CMD)
+    assert [r["target"] for r in menu["rows"][:3]] == ["act:reveal", "act:open", "act:openwith"]
+    assert c.key("return")["did"] == ["reveal_path:" + str(garden / "Seed Plan.txt")]
+    c.fresh()
+    query("seed plan")
     menu = c.key("k", probe.CMD)
     assert "⌘O" in " ".join(menu["text"])
     c.key("down")
     assert chord(31, "o")["rows"] == apps["rows"]
     assert c.key("esc")["query"] == "seed plan"
     miss = query("qzxvkw")
-    assert not miss["rows"] and "Search in Finder" in " ".join(miss["text"])
+    assert not miss["rows"] and not miss["did"]
+    assert "Search for “qzxvkw” in Finder" in " ".join(miss["text"])
     assert c.key("return")["did"] == ["search_finder:qzxvkw"]
     c.fresh()
 

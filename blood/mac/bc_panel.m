@@ -3,8 +3,8 @@
 enum {
     BC_MAX_RESULTS = 8,
     BC_HEADER_H = 58,
-    BC_FOOTER_H = 32,
-    BC_ROW_H = 42,
+    BC_FOOTER_H = 40,
+    BC_ROW_H = 40,
     BC_LIST_PAD = 10,
     BC_EDGE = 26,
     BC_TEXT_X = 62,
@@ -24,11 +24,9 @@ typedef struct {
 
 typedef struct {
     int is_light;
-    CGFloat bg_top_r, bg_top_g, bg_top_b, bg_top_a;
-    CGFloat bg_bot_r, bg_bot_g, bg_bot_b, bg_bot_a;
+    CGFloat bg_top_r, bg_top_g, bg_top_b;
+    CGFloat bg_bot_r, bg_bot_g, bg_bot_b;
     CGFloat acc_r, acc_g, acc_b;
-    CGFloat border_r, border_g, border_b, border_a;
-    CGFloat sheen_r, sheen_g, sheen_b, sheen_a;
     CGFloat txt_pri_r, txt_pri_g, txt_pri_b, txt_pri_a;
     CGFloat txt_sec_r, txt_sec_g, txt_sec_b, txt_sec_a;
     CGFloat txt_mut_r, txt_mut_g, txt_mut_b, txt_mut_a;
@@ -38,13 +36,13 @@ typedef struct {
 } bc_theme_t;
 
 static CGFloat g_panel_w = 640.0;
+static CGFloat g_row_h = BC_ROW_H;
 static bc_theme_t g_theme;
 static int g_theme_ready = 0;
 static uint32_t g_theme_gen = 1u;
 static char g_cfg_hotkey[64] = "";
 static char g_active_hotkey[64] = "__unset__";
-static int g_hotkey_is_fallback = 0;
-static char g_cfg_placeholder[80] = "Claret";
+static NSString *g_cfg_placeholder = @"Claret";
 static uint32_t g_mode_flags = 0u;
 static int g_capture = 0;
 static char g_picked_hotkey[64] = "";
@@ -53,10 +51,15 @@ static uint32_t g_look = 0;
 static NSString *g_title = @"";
 static NSString *g_search_context = @"";
 static BOOL g_title_waits = NO;
-static NSImage *g_title_icon = nil;
+static BOOL g_sync_query;
 static int g_pending_select_all = 0;
 static CGFloat g_laid_out_w = 0.0;
 static CGFloat g_laid_out_h = 0.0;
+static uint32_t g_header_mode;
+static NSRect g_open_screen;
+static BOOL g_editing_path;
+static BOOL g_edit_pending;
+static BOOL g_confirming_text;
 static id g_outside_click_monitor = nil;
 
 static dispatch_source_t g_cfg_watch_src = nil;
@@ -75,9 +78,9 @@ static uint32_t g_total = 0;
 static CGFloat g_wheel = 0.0;
 static BOOL g_announce = NO;
 static NSView *g_scroll_thumb = nil;
-static NSMutableArray<NSString *> *g_result_names = nil;
-static NSMutableArray<NSString *> *g_result_targets = nil;
-static NSMutableArray<NSString *> *g_result_details = nil;
+static NSString *g_result_names[BC_MAX_RESULTS];
+static NSString *g_result_targets[BC_MAX_RESULTS];
+static NSString *g_result_details[BC_MAX_RESULTS];
 static uint32_t g_result_count = 0;
 static int32_t g_selected = 0;
 
@@ -100,6 +103,7 @@ static dispatch_source_t g_sigterm_src = nil;
 static dispatch_source_t g_sigint_src = nil;
 
 static NSString *g_current_query = @"";
+static NSString *g_folder = nil;
 static NSString *g_hotkey_label = @"";
 static NSUndoManager *g_undo_manager = nil;
 static NSMutableDictionary<NSString *, NSImage *> *g_icon_cache = nil;
@@ -111,20 +115,31 @@ static NSMenuItem *g_open_menu_item = nil;
 
 @class ClaretDelegate;
 @class ClaretRowView;
-@class ClaretDropletView;
 
 static ClaretPanel *g_panel = nil;
 static ClaretDelegate *g_delegate = nil;
-static NSVisualEffectView *g_vev = nil;
-static ClaretDropletView *g_droplet_view = nil;
+static NSView *g_content = nil;
+static NSImageView *g_droplet_view = nil;
+static NSButton *g_back_button = nil;
+static NSButton *g_primary_button = nil;
+static NSButton *g_help_button = nil;
+static NSButton *g_preview_button;
 static NSTextField *g_search_field = nil;
 static NSTextField *g_empty_label = nil;
 static NSTextField *g_hint_label = nil;
 static NSTextField *g_keys_label = nil;
 static NSButton *g_action_button = nil;
-static NSTextField *g_context_label = nil;
+static NSButton *g_location_button = nil;
+static NSButton *g_up_button = nil;
+static NSPathControl *g_path = nil;
+static BOOL g_details_open = NO;
+static NSButton *g_browse_button = nil;
+static NSButton *g_tool_button = nil;
+static NSButton *g_scope_button = nil;
 static NSTextField *g_heading = nil;
-static NSTextField *g_legend = nil;
+static NSTextField *g_modified;
+static NSButton *g_legend;
+static NSString *g_path_folder;
 static CGFloat g_heading_h = 0.0;
 static NSTextField *g_whole = nil;
 static CGFloat g_whole_h = 0.0;
@@ -132,7 +147,7 @@ static double g_careful_until = 0.0;
 static NSString *g_note = @"";
 static BOOL g_note_is_new = NO;
 static NSView *g_divider_bottom = nil;
-static NSMutableArray<NSString *> *g_result_keys = nil;
+static NSString *g_result_keys[BC_MAX_RESULTS];
 static NSScrollView *g_page = nil;
 static NSString *g_page_keys = nil;
 static NSArray *g_kept_row = nil;
@@ -145,11 +160,9 @@ static BOOL g_cmd_down = NO;
 static BOOL g_keys_shown = NO;
 static uint64_t g_keys_gen = 0;
 BOOL g_cartridge_answer = NO;
-static NSMutableArray<ClaretRowView *> *g_row_views = nil;
-static NSView *g_tint_view = nil;
-static NSView *g_divider_top = nil;
+static ClaretRowView *g_row_views[BC_MAX_RESULTS];
+static NSView *g_search_background = nil;
 static CAGradientLayer *g_bg_gradient = nil;
-static CAGradientLayer *g_top_sheen = nil;
 
 static size_t bc_utf8_truncate_len(const char *s, size_t len, size_t cap) {
     if (len <= cap) {
@@ -256,8 +269,10 @@ static void bc_set_capture(int on) {
 
 static void bc_show_keys(BOOL shown);
 
+static const NSEventModifierFlags BC_MODS = NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagControl | NSEventModifierFlagOption;
+
 static void bc_cmd_changed(NSEventModifierFlags flags) {
-    NSEventModifierFlags held = flags & (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagControl | NSEventModifierFlagOption);
+    NSEventModifierFlags held = flags & BC_MODS;
     BOOL pressed = !g_cmd_down && held == NSEventModifierFlagCommand;
     g_cmd_down = (held & NSEventModifierFlagCommand) != 0u;
     uint64_t gen = ++g_keys_gen;
@@ -429,18 +444,10 @@ static void bc_theme_apply_accent(bc_theme_t *t, CGFloat r, CGFloat g, CGFloat b
     t->acc_r = r;
     t->acc_g = g;
     t->acc_b = b;
-    t->border_r = r;
-    t->border_g = g;
-    t->border_b = b;
-    t->border_a = t->is_light ? 0.28 : 0.36;
-    t->sheen_r = r;
-    t->sheen_g = g;
-    t->sheen_b = b;
-    t->sheen_a = t->is_light ? 0.35 : 0.55;
     t->row_bg_r = r;
     t->row_bg_g = g;
     t->row_bg_b = b;
-    t->row_bg_a = t->is_light ? 0.14 : 0.22;
+    t->row_bg_a = t->is_light ? 0.14 : 0.28;
     if (t->is_light) {
         t->cmd_tint_sel_r = bc_clamp_ch(r * 0.72);
         t->cmd_tint_sel_g = bc_clamp_ch(g * 0.72);
@@ -463,7 +470,7 @@ static void bc_theme_apply_text(bc_theme_t *t) {
     } else {
         t->txt_pri_r = 248.0; t->txt_pri_g = 248.0; t->txt_pri_b = 250.0; t->txt_pri_a = 1.0;
         t->txt_sec_r = 230.0; t->txt_sec_g = 232.0; t->txt_sec_b = 236.0; t->txt_sec_a = 0.92;
-        t->txt_mut_r = 186.0; t->txt_mut_g = 190.0; t->txt_mut_b = 198.0; t->txt_mut_a = 0.68;
+        t->txt_mut_r = 192.0; t->txt_mut_g = 186.0; t->txt_mut_b = 196.0; t->txt_mut_a = 0.91;
         t->txt_path_sel_r = 216.0; t->txt_path_sel_g = 220.0; t->txt_path_sel_b = 228.0; t->txt_path_sel_a = 0.86;
     }
 }
@@ -490,55 +497,36 @@ static void bc_compute_theme(uint32_t theme_id, uint32_t accent_rgb, uint32_t ha
     bc_theme_t t;
     memset(&t, 0, sizeof(t));
     const bc_look_t *look = &BC_LOOKS[g_look];
-    if (theme_id == 0 && g_look == 0 && !has_accent && !has_bg) {
-        t.is_light = 0;
-        t.bg_top_r = 44.0; t.bg_top_g = 14.0; t.bg_top_b = 19.0; t.bg_top_a = 0.84;
-        t.bg_bot_r = 20.0; t.bg_bot_g = 10.0; t.bg_bot_b = 12.0; t.bg_bot_a = 0.90;
-        t.acc_r = 224.0; t.acc_g = 72.0; t.acc_b = 86.0;
-        t.border_r = 220.0; t.border_g = 62.0; t.border_b = 74.0; t.border_a = 0.36;
-        t.sheen_r = 236.0; t.sheen_g = 74.0; t.sheen_b = 88.0; t.sheen_a = 0.55;
-        t.txt_pri_r = 250.0; t.txt_pri_g = 240.0; t.txt_pri_b = 240.0; t.txt_pri_a = 1.0;
-        t.txt_sec_r = 236.0; t.txt_sec_g = 222.0; t.txt_sec_b = 224.0; t.txt_sec_a = 0.92;
-        t.txt_mut_r = 214.0; t.txt_mut_g = 174.0; t.txt_mut_b = 178.0; t.txt_mut_a = 0.68;
-        t.txt_path_sel_r = 232.0; t.txt_path_sel_g = 194.0; t.txt_path_sel_b = 198.0; t.txt_path_sel_a = 0.86;
-        t.row_bg_r = 196.0; t.row_bg_g = 40.0; t.row_bg_b = 56.0; t.row_bg_a = 0.25;
-        t.cmd_tint_sel_r = 255.0; t.cmd_tint_sel_g = 168.0; t.cmd_tint_sel_b = 176.0; t.cmd_tint_sel_a = 1.0;
-        g_theme = t;
-        g_theme_ready = 1;
-        g_theme_gen++;
-        return;
-    }
-
     CGFloat ar = 224.0, ag = 72.0, ab = 86.0;
     if (theme_id == 1) {
         t.is_light = 0;
-        t.bg_top_r = 34.0; t.bg_top_g = 36.0; t.bg_top_b = 40.0; t.bg_top_a = 0.86;
-        t.bg_bot_r = 20.0; t.bg_bot_g = 22.0; t.bg_bot_b = 26.0; t.bg_bot_a = 0.92;
+        t.bg_top_r = 34.0; t.bg_top_g = 36.0; t.bg_top_b = 40.0;
+        t.bg_bot_r = 20.0; t.bg_bot_g = 22.0; t.bg_bot_b = 26.0;
         ar = 148.0; ag = 163.0; ab = 184.0;
     } else if (theme_id == 2) {
         t.is_light = 0;
-        t.bg_top_r = 18.0; t.bg_top_g = 26.0; t.bg_top_b = 44.0; t.bg_top_a = 0.86;
-        t.bg_bot_r = 11.0; t.bg_bot_g = 15.0; t.bg_bot_b = 26.0; t.bg_bot_a = 0.92;
+        t.bg_top_r = 18.0; t.bg_top_g = 26.0; t.bg_top_b = 44.0;
+        t.bg_bot_r = 11.0; t.bg_bot_g = 15.0; t.bg_bot_b = 26.0;
         ar = 96.0; ag = 165.0; ab = 250.0;
     } else if (theme_id == 3) {
         t.is_light = 0;
-        t.bg_top_r = 42.0; t.bg_top_g = 28.0; t.bg_top_b = 16.0; t.bg_top_a = 0.86;
-        t.bg_bot_r = 22.0; t.bg_bot_g = 15.0; t.bg_bot_b = 10.0; t.bg_bot_a = 0.92;
+        t.bg_top_r = 42.0; t.bg_top_g = 28.0; t.bg_top_b = 16.0;
+        t.bg_bot_r = 22.0; t.bg_bot_g = 15.0; t.bg_bot_b = 10.0;
         ar = 245.0; ag = 158.0; ab = 11.0;
     } else if (theme_id == 4) {
         t.is_light = 0;
-        t.bg_top_r = 16.0; t.bg_top_g = 36.0; t.bg_top_b = 28.0; t.bg_top_a = 0.86;
-        t.bg_bot_r = 10.0; t.bg_bot_g = 20.0; t.bg_bot_b = 16.0; t.bg_bot_a = 0.92;
+        t.bg_top_r = 16.0; t.bg_top_g = 36.0; t.bg_top_b = 28.0;
+        t.bg_bot_r = 10.0; t.bg_bot_g = 20.0; t.bg_bot_b = 16.0;
         ar = 52.0; ag = 211.0; ab = 153.0;
     } else if (theme_id == 5) {
         t.is_light = 1;
-        t.bg_top_r = 250.0; t.bg_top_g = 248.0; t.bg_top_b = 248.0; t.bg_top_a = 0.88;
-        t.bg_bot_r = 236.0; t.bg_bot_g = 234.0; t.bg_bot_b = 238.0; t.bg_bot_a = 0.94;
+        t.bg_top_r = 250.0; t.bg_top_g = 248.0; t.bg_top_b = 248.0;
+        t.bg_bot_r = 236.0; t.bg_bot_g = 234.0; t.bg_bot_b = 238.0;
         ar = 212.0; ag = 54.0; ab = 68.0;
     } else {
         t.is_light = 0;
-        t.bg_top_r = 44.0; t.bg_top_g = 14.0; t.bg_top_b = 19.0; t.bg_top_a = 0.84;
-        t.bg_bot_r = 20.0; t.bg_bot_g = 10.0; t.bg_bot_b = 12.0; t.bg_bot_a = 0.90;
+        t.bg_top_r = 38.0; t.bg_top_g = 29.0; t.bg_top_b = 36.0;
+        t.bg_bot_r = 21.0; t.bg_bot_g = 19.0; t.bg_bot_b = 24.0;
         ar = 224.0; ag = 72.0; ab = 86.0;
     }
 
@@ -548,8 +536,8 @@ static void bc_compute_theme(uint32_t theme_id, uint32_t accent_rgb, uint32_t ha
         ag = look->g * mul;
         ab = look->b * mul;
         if (theme_id == 0) {
-            t.bg_top_r = 12.0 + ar * 0.125; t.bg_top_g = 12.0 + ag * 0.125; t.bg_top_b = 12.0 + ab * 0.125; t.bg_top_a = 0.86;
-            t.bg_bot_r = 8.0 + ar * 0.045; t.bg_bot_g = 8.0 + ag * 0.045; t.bg_bot_b = 8.0 + ab * 0.045; t.bg_bot_a = 0.92;
+            t.bg_top_r = 12.0 + ar * 0.125; t.bg_top_g = 12.0 + ag * 0.125; t.bg_top_b = 12.0 + ab * 0.125;
+            t.bg_bot_r = 8.0 + ar * 0.045; t.bg_bot_g = 8.0 + ag * 0.045; t.bg_bot_b = 8.0 + ab * 0.045;
         }
     }
     if (has_bg) {
@@ -558,9 +546,9 @@ static void bc_compute_theme(uint32_t theme_id, uint32_t accent_rgb, uint32_t ha
         CGFloat bb = (CGFloat)(bg_rgb & 0xFFu);
         CGFloat lum = 0.299 * br + 0.587 * bg + 0.114 * bb;
         t.is_light = (lum > 160.0) ? 1 : 0;
-        t.bg_top_r = br; t.bg_top_g = bg; t.bg_top_b = bb; t.bg_top_a = t.is_light ? 0.88 : 0.86;
+        t.bg_top_r = br; t.bg_top_g = bg; t.bg_top_b = bb;
         CGFloat dark_mul = t.is_light ? 0.92 : 0.55;
-        t.bg_bot_r = br * dark_mul; t.bg_bot_g = bg * dark_mul; t.bg_bot_b = bb * dark_mul; t.bg_bot_a = t.is_light ? 0.94 : 0.92;
+        t.bg_bot_r = br * dark_mul; t.bg_bot_g = bg * dark_mul; t.bg_bot_b = bb * dark_mul;
     }
     if (has_accent) {
         ar = (CGFloat)((accent_rgb >> 16) & 0xFFu);
@@ -657,7 +645,7 @@ static NSImage *bc_look_image(uint32_t look, CGFloat size, NSColor *color) {
 }
 
 static NSString *bc_symbol_for_icon_id(uint32_t icon_id) {
-    static const char SYMS[32][36] = {
+    static const char *const SYMS[] = {
         "macwindow",
         "slider.horizontal.3",
         "arrow.clockwise",
@@ -685,13 +673,13 @@ static NSString *bc_symbol_for_icon_id(uint32_t icon_id) {
         "arrow.left.arrow.right",
         "ellipsis.circle",
         "doc.text.magnifyingglass",
-        "text.quote",
+        "terminal",
         "moon.zzz",
         "display",
         "circle.lefthalf.filled",
         "paintpalette",
     };
-    return @(SYMS[icon_id < 32u ? icon_id : 0u]);
+    return @(SYMS[icon_id]);
 }
 
 static NSString *bc_display_parent_path(NSString *target) {
@@ -720,24 +708,23 @@ static NSString *bc_display_parent_path(NSString *target) {
 }
 
 static NSString *bc_date_words(int64_t secs) {
-    static NSDateFormatter *near = nil, *this_year = nil, *older = nil;
-    if (near == nil) {
-        near = [[NSDateFormatter alloc] init];
-        near.dateStyle = NSDateFormatterMediumStyle;
-        near.timeStyle = NSDateFormatterNoStyle;
-        near.doesRelativeDateFormatting = YES;
-        this_year = [[NSDateFormatter alloc] init];
-        [this_year setLocalizedDateFormatFromTemplate:@"MMMd"];
-        older = [[NSDateFormatter alloc] init];
-        [older setLocalizedDateFormatFromTemplate:@"MMMdy"];
+    static NSDateFormatter *date;
+    if (!date) {
+        date = [NSDateFormatter new];
+        date.dateStyle = NSDateFormatterMediumStyle;
+        date.doesRelativeDateFormatting = YES;
     }
-    NSDate *d = [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)secs];
-    NSCalendar *cal = [NSCalendar currentCalendar];
-    if ([cal isDateInToday:d] || [cal isDateInYesterday:d]) {
-        return [near stringFromDate:d];
+    NSDate *d = [NSDate dateWithTimeIntervalSince1970:secs];
+    NSCalendar *cal = NSCalendar.currentCalendar;
+    if ([cal isDate:d equalToDate:NSDate.date toUnitGranularity:NSCalendarUnitYear] && ![cal isDateInToday:d] && ![cal isDateInYesterday:d]) {
+        static NSDateFormatter *shortDate;
+        if (!shortDate) {
+            shortDate = [NSDateFormatter new];
+            [shortDate setLocalizedDateFormatFromTemplate:@"MMMd"];
+        }
+        return [shortDate stringFromDate:d];
     }
-    BOOL same_year = [cal isDate:d equalToDate:[NSDate date] toUnitGranularity:NSCalendarUnitYear];
-    return [(same_year ? this_year : older) stringFromDate:d];
+    return [date stringFromDate:d];
 }
 
 static BOOL bc_is_opening(void) {
@@ -746,6 +733,7 @@ static BOOL bc_is_opening(void) {
 
 static NSString *bc_row_detail(uint32_t i) {
     if (g_result_kinds[i] != 2 && g_result_kinds[i] != 3) {
+        if (!bc_is_opening() && (g_result_caps[i] & BC_CAP_RUNNING) && !g_result_details[i].length) return @"Running";
         return g_result_details[i];
     }
     if ((g_mode_flags & BC_MODE_BROWSING) != 0u) {
@@ -754,10 +742,7 @@ static NSString *bc_row_detail(uint32_t i) {
     if (g_result_details[i].length > 0) {
         return g_result_details[i];
     }
-    NSString *path = bc_display_parent_path(g_result_targets[i]);
-    return g_result_dates[i] != nil
-        ? [NSString stringWithFormat:@"%@  ·  %@", path, g_result_dates[i]]
-        : path;
+    return bc_display_parent_path(g_result_targets[i]);
 }
 
 static void bc_refresh_row_icons(void);
@@ -777,6 +762,27 @@ static void bc_load_file_icon(NSString *key, NSString *target) {
                 bc_refresh_row_icons();
             }
         });
+    }];
+}
+
+static NSImage *bc_document_icon(NSString *extension) {
+    const char *ext = extension.UTF8String;
+    NSColor *color;
+    if (!strcmp(ext, "pdf")) color = bc_rgba(216, 52, 62, 1);
+    else if (!strcmp(ext, "docx") || !strcmp(ext, "doc")) color = bc_rgba(36, 104, 207, 1);
+    else if (!strcmp(ext, "xlsx") || !strcmp(ext, "xls") || !strcmp(ext, "csv")) color = bc_rgba(18, 134, 85, 1);
+    else if (!strcmp(ext, "pptx") || !strcmp(ext, "ppt")) color = bc_rgba(194, 80, 34, 1);
+    else return nil;
+    NSString *label = [extension substringToIndex:3].uppercaseString;
+    return [NSImage imageWithSize:NSMakeSize(26, 26) flipped:NO drawingHandler:^BOOL(NSRect box) {
+        NSImage *sheet = [NSImage imageWithSystemSymbolName:@"doc.fill" accessibilityDescription:nil];
+        [[sheet imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[NSColor.whiteColor]]]
+            drawInRect:NSInsetRect(box, 3, 0) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
+        [color setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(1, 3, 24, 12) xRadius:3 yRadius:3] fill];
+        NSDictionary *style = @{NSFontAttributeName: [NSFont systemFontOfSize:8 weight:NSFontWeightBold], NSForegroundColorAttributeName: NSColor.whiteColor};
+        [label drawAtPoint:NSMakePoint(13 - [label sizeWithAttributes:style].width * 0.5, 4) withAttributes:style];
+        return YES;
     }];
 }
 
@@ -817,8 +823,8 @@ static NSImage *bc_icon_for_result(uint8_t kind, uint32_t caps, NSString *target
     if (cached != nil) {
         return cached;
     }
-    NSImage *img = nil;
-    if (kind != 1 && !drawn && target.length > 0) {
+    NSImage *img = kind == 2 ? bc_document_icon(target.pathExtension.lowercaseString) : nil;
+    if (!img && kind != 1 && !drawn && target.length > 0) {
         bc_load_file_icon(key, target);
         img = [NSImage imageWithSystemSymbolName:(kind == 3 ? @"folder" : (kind == 2 ? @"doc" : @"app")) accessibilityDescription:nil];
     } else if (look > 0u && look <= 10u) {
@@ -827,10 +833,8 @@ static NSImage *bc_icon_for_result(uint8_t kind, uint32_t caps, NSString *target
     }
     if (img == nil) {
         NSString *sym = drawn ? target : bc_symbol_for_icon_id(icon_id);
-        if (@available(macOS 11.0, *)) {
-            NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:14.0 weight:NSFontWeightMedium];
-            img = [[NSImage imageWithSystemSymbolName:sym accessibilityDescription:nil] imageWithSymbolConfiguration:cfg];
-        }
+        NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:14.0 weight:NSFontWeightMedium];
+        img = [[NSImage imageWithSystemSymbolName:sym accessibilityDescription:nil] imageWithSymbolConfiguration:cfg];
         if (img == nil && drawn && ![target canBeConvertedToEncoding:NSASCIIStringEncoding]) {
             img = [NSImage imageWithSize:NSMakeSize(26.0, 26.0) flipped:NO drawingHandler:^BOOL(NSRect box) {
                 NSDictionary *look_of = @{ NSFontAttributeName: [NSFont systemFontOfSize:20.0] };
@@ -849,12 +853,6 @@ static NSImage *bc_icon_for_result(uint8_t kind, uint32_t caps, NSString *target
     return img;
 }
 
-static NSFont *bc_search_font(void) {
-    NSFont *f = [NSFont systemFontOfSize:20.0 weight:NSFontWeightRegular];
-    NSFontDescriptor *open = [f.fontDescriptor fontDescriptorByAddingAttributes:@{ (__bridge NSString *)kCTFontOpticalSizeAttribute: @17.0 }];
-    return [NSFont fontWithDescriptor:open size:20.0] ?: f;
-}
-
 static NSRect bc_label_frame(NSTextField *label, CGFloat x, CGFloat midY, CGFloat w) {
     CGFloat h = ceil(label.intrinsicContentSize.height);
     return NSMakeRect(x - BC_LABEL_INSET, floor((midY - h * 0.5) * 2.0) * 0.5, w, h);
@@ -866,225 +864,130 @@ static CGFloat bc_label_width(NSTextField *label) {
 
 static void bc_refresh_selection_visuals(void);
 
-static void bc_trigger_actions(uint32_t event, uint32_t idx) {
-    g_title_icon = g_result_kinds[idx] == 1 ? nil : bc_icon_for_result(g_result_kinds[idx], g_result_caps[idx], g_result_targets[idx]);
-    bc_emit_event(event, idx);
+static BOOL bc_show_back(void) {
+    return (g_mode_flags & (BC_MODE_BROWSING | BC_MODE_ACTIONS | BC_MODE_HELP)) != 0u;
 }
 
-@interface ClaretDropletView : NSView
+@interface ClaretRowView : NSButton <NSDraggingSource>
 @end
 
-@implementation ClaretDropletView
-- (BOOL)isAccessibilityElement {
-    return (g_mode_flags & BC_MODE_BROWSING) != 0u;
+static CGFloat bc_text_width(NSString *text, NSFont *font) {
+    return ceil([text sizeWithAttributes:@{NSFontAttributeName:font}].width);
 }
 
-- (NSAccessibilityRole)accessibilityRole {
-    return NSAccessibilityButtonRole;
+static void bc_draw_label(NSString *text, NSFont *font, NSColor *color, CGFloat x, CGFloat mid, CGFloat width, NSLineBreakMode wrap, NSTextAlignment align) {
+    NSMutableParagraphStyle *p = [NSMutableParagraphStyle new];
+    p.lineBreakMode = wrap;
+    p.alignment = align;
+    CGFloat h = ceil(font.ascender - font.descender + font.leading);
+    [text drawInRect:NSMakeRect(x, round(mid - h / 2), width, h + 2)
+       withAttributes:@{NSFontAttributeName:font, NSForegroundColorAttributeName:color, NSParagraphStyleAttributeName:p}];
 }
 
-- (NSString *)accessibilityLabel {
-    return @"Go up one folder";
+@implementation ClaretRowView {
+    uint32_t rowIndex;
+    uint32_t lastThemeGen;
+    uint32_t lastCaps;
+    uint8_t lastKind;
+    BOOL selected;
+    BOOL keyed;
 }
-
-- (BOOL)accessibilityPerformPress {
-    if ((g_mode_flags & BC_MODE_BROWSING) == 0u) {
-        return NO;
-    }
-    bc_emit_event(BC_EV_TAB_BACK, 0);
-    return YES;
-}
-
-- (void)mouseDown:(NSEvent *)event {
-    if (![self accessibilityPerformPress]) {
-        [super mouseDown:event];
-    }
-}
-
-- (void)drawRect:(NSRect)dirtyRect {
-    (void)dirtyRect;
-    bc_ensure_theme();
-    if ((g_mode_flags & BC_MODE_BROWSING) != 0u) {
-        NSBezierPath *arrow = [NSBezierPath bezierPath];
-        [arrow moveToPoint:NSMakePoint(12.0, 4.0)];
-        [arrow lineToPoint:NSMakePoint(6.0, 10.0)];
-        [arrow lineToPoint:NSMakePoint(12.0, 16.0)];
-        arrow.lineWidth = 2.0;
-        arrow.lineCapStyle = NSLineCapStyleRound;
-        arrow.lineJoinStyle = NSLineJoinStyleRound;
-        [bc_accent() setStroke];
-        [arrow stroke];
-        return;
-    }
-    NSImage *img = g_title.length > 0 && g_title_icon != nil
-        ? g_title_icon
-        : bc_look_image(g_look, 20.0, bc_accent());
-    [img drawInRect:self.bounds fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
-}
-@end
-
-@interface ClaretRowView : NSView <NSDraggingSource>
-@property (nonatomic, strong) NSView *keyBox;
-@property (nonatomic, assign) uint32_t rowIndex;
-@property (nonatomic, strong) NSTextField *returnHint;
-@property (nonatomic, assign) int lastSelected;
-@property (nonatomic, assign) uint8_t lastKind;
-@property (nonatomic, assign) CGFloat lastRowW;
-@property (nonatomic, assign) uint32_t lastThemeGen;
-@property (nonatomic, strong) NSView *iconBg;
-@property (nonatomic, strong) NSImageView *iconView;
-@property (nonatomic, strong) NSTextField *titleLabel;
-@property (nonatomic, strong) NSTextField *pathLabel;
-@property (nonatomic, strong) NSView *runningDot;
-@end
-
-@implementation ClaretRowView
 
 - (instancetype)initWithFrame:(NSRect)frame rowIndex:(uint32_t)idx {
     self = [super initWithFrame:frame];
     if (self != nil) {
-        self.rowIndex = idx;
-        self.lastSelected = -1;
-        self.lastKind = 255;
-        self.lastRowW = -1.0;
-        self.lastThemeGen = 0u;
+        rowIndex = idx;
+        self.bordered = NO;
+        self.focusRingType = NSFocusRingTypeNone;
         self.wantsLayer = YES;
-        self.layer.cornerRadius = 10.0;
-        self.layer.masksToBounds = YES;
-
-        self.iconBg = [[NSView alloc] initWithFrame:NSMakeRect(16, 8, 26, 26)];
-        self.iconBg.wantsLayer = YES;
-        self.iconBg.layer.cornerRadius = 6.0;
-        self.iconBg.hidden = YES;
-        [self addSubview:self.iconBg];
-
-        self.iconView = [[NSImageView alloc] initWithFrame:NSMakeRect(16, 8, 26, 26)];
-        self.iconView.imageScaling = NSImageScaleProportionallyUpOrDown;
-        [self addSubview:self.iconView];
-
-        self.runningDot = [[NSView alloc] initWithFrame:NSMakeRect(27, 4, 4, 4)];
-        self.runningDot.wantsLayer = YES;
-        self.runningDot.layer.cornerRadius = 2.0;
-        self.runningDot.hidden = YES;
-        [self addSubview:self.runningDot];
-
-        self.titleLabel = [NSTextField labelWithString:@""];
-        self.titleLabel.font = [NSFont systemFontOfSize:14.0 weight:NSFontWeightMedium];
-        self.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-        [self addSubview:self.titleLabel];
-
-        self.pathLabel = [NSTextField labelWithString:@""];
-        self.pathLabel.font = [NSFont monospacedDigitSystemFontOfSize:12.0 weight:NSFontWeightRegular];
-        self.pathLabel.alignment = NSTextAlignmentRight;
-        self.pathLabel.lineBreakMode = NSLineBreakByTruncatingHead;
-        self.pathLabel.hidden = YES;
-        [self addSubview:self.pathLabel];
-
-        self.keyBox = [[NSView alloc] initWithFrame:NSZeroRect];
-        self.keyBox.wantsLayer = YES;
-        self.keyBox.layer.cornerRadius = 5.0;
-        self.keyBox.layer.borderWidth = 1.0;
-        self.keyBox.hidden = YES;
-        [self addSubview:self.keyBox];
-
-        self.returnHint = [NSTextField labelWithString:@"↩"];
-        self.returnHint.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium];
-        self.returnHint.accessibilityElement = NO;
-        self.returnHint.hidden = YES;
-        [self addSubview:self.returnHint];
+        self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
     }
     return self;
 }
 
-- (void)applySelected:(BOOL)selected kind:(uint8_t)kind {
-    bc_ensure_theme();
-    CGFloat rowW = self.bounds.size.width > 100.0 ? self.bounds.size.width : (g_panel_w - 20.0);
-    int selInt = selected ? 1 : 0;
-    if (self.lastSelected == selInt && self.lastKind == kind &&
-        self.lastRowW == rowW && self.lastThemeGen == g_theme_gen) {
-        return;
-    }
-    self.lastSelected = selInt;
-    self.lastKind = kind;
-    self.lastRowW = rowW;
-    self.lastThemeGen = g_theme_gen;
+- (void)applySelected:(BOOL)on kind:(uint8_t)kind {
+    if (selected == on && lastKind == kind && keyed == g_keys_shown &&
+        lastThemeGen == g_theme_gen && lastCaps == g_result_caps[rowIndex]) return;
+    selected = on;
+    keyed = g_keys_shown;
+    lastKind = kind;
+    lastThemeGen = g_theme_gen;
+    lastCaps = g_result_caps[rowIndex];
+    self.needsDisplay = YES;
+}
 
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    BOOL isCmd = (kind == 1);
-    BOOL hasPath = (kind == 2 || kind == 3);
-    BOOL quoted = self.rowIndex < g_result_count && g_result_details[self.rowIndex].length > 0;
-    self.pathLabel.lineBreakMode = quoted ? NSLineBreakByTruncatingTail : NSLineBreakByTruncatingHead;
-    self.titleLabel.lineBreakMode = hasPath ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail;
-    CGFloat detailW = self.pathLabel.stringValue.length > 0 ? bc_label_width(self.pathLabel) : 0.0;
-    self.runningDot.layer.backgroundColor = bc_accent().CGColor;
-    self.iconBg.layer.backgroundColor = bc_muted(0.12).CGColor;
-    BOOL keyed = g_keys_shown;
-    self.returnHint.stringValue = keyed ? [NSString stringWithFormat:@"⌘%u", self.rowIndex + 1u] : @"↩";
-    self.returnHint.hidden = !selected && !keyed;
-    self.keyBox.hidden = !keyed;
+- (NSRect)iconFrame {
+    return NSMakeRect(16, NSMidY(self.bounds) - 13, 26, 26);
+}
+
+- (void)drawRect:(NSRect)dirty {
+    (void)dirty;
+    if (rowIndex >= g_result_count) return;
+    NSString *detail = g_result_details[rowIndex];
+    NSRect box = self.bounds;
+    CGFloat mid = NSMidY(box);
     if (selected) {
-        self.returnHint.textColor = bc_rgba(g_theme.acc_r, g_theme.acc_g, g_theme.acc_b, 0.85);
-        self.layer.backgroundColor = bc_rgba(g_theme.row_bg_r, g_theme.row_bg_g, g_theme.row_bg_b, g_theme.row_bg_a).CGColor;
-        self.titleLabel.textColor = bc_rgba(g_theme.txt_pri_r, g_theme.txt_pri_g, g_theme.txt_pri_b, g_theme.txt_pri_a);
-        self.pathLabel.textColor = bc_rgba(g_theme.txt_path_sel_r, g_theme.txt_path_sel_g, g_theme.txt_path_sel_b, g_theme.txt_path_sel_a);
-    } else {
-        self.layer.backgroundColor = NSColor.clearColor.CGColor;
-        self.titleLabel.textColor = bc_rgba(g_theme.txt_sec_r, g_theme.txt_sec_g, g_theme.txt_sec_b, g_theme.txt_sec_a);
-        self.pathLabel.textColor = bc_muted(g_theme.txt_mut_a);
+        [bc_rgba(g_theme.row_bg_r, g_theme.row_bg_g, g_theme.row_bg_b, g_theme.row_bg_a) setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:box xRadius:10 yRadius:10] fill];
     }
-    if (self.rowIndex < g_result_count && (g_result_caps[self.rowIndex] & BC_CAP_ALERT) != 0u) {
-        self.pathLabel.textColor = selected ? self.titleLabel.textColor : bc_accent();
+    NSColor *primary = selected ? g_search_field.textColor : bc_rgba(g_theme.txt_sec_r, g_theme.txt_sec_g, g_theme.txt_sec_b, g_theme.txt_sec_a);
+    NSColor *secondary = selected ? bc_rgba(g_theme.txt_path_sel_r, g_theme.txt_path_sel_g, g_theme.txt_path_sel_b, g_theme.txt_path_sel_a) : bc_muted(g_theme.txt_mut_a);
+    if (lastCaps & BC_CAP_ALERT) secondary = selected ? primary : bc_accent();
+    NSRect frame = self.iconFrame;
+    NSImage *icon = self.image;
+    BOOL symbol = lastKind == 1 || (lastKind == 4 && icon.symbolConfiguration);
+    if (symbol) {
+        [bc_muted(0.10) setFill];
+        [[NSBezierPath bezierPathWithRoundedRect:frame xRadius:6 yRadius:6] fill];
+        NSColor *tint = selected ? bc_rgba(g_theme.cmd_tint_sel_r, g_theme.cmd_tint_sel_g, g_theme.cmd_tint_sel_b, g_theme.cmd_tint_sel_a) : bc_muted(0.85);
+        icon = [icon imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[tint]]] ?: icon;
     }
-    CGFloat textX = BC_TEXT_X - BC_LIST_PAD, right = rowW - (BC_EDGE - BC_LIST_PAD) + BC_LABEL_INSET;
-    CGFloat hintW = bc_label_width(self.returnHint);
-    self.returnHint.frame = bc_label_frame(self.returnHint, right - hintW + BC_LABEL_INSET, BC_ROW_H * 0.5, hintW);
-    right -= hintW + (keyed ? 20.0 : 8.0);
-    CGFloat titleW = right - textX;
-    self.pathLabel.hidden = keyed || detailW == 0.0;
-    if (hasPath && detailW > 0.0) {
-        CGFloat room = titleW - 12.0;
-        detailW = MIN(detailW, floor(room * 0.4));
-        titleW = MIN(bc_label_width(self.titleLabel), room - detailW);
-        detailW = room - titleW;
-    } else if (detailW > 0.0) {
-        CGFloat room = titleW - 8.0;
-        detailW = MIN(detailW, MAX(room - bc_label_width(self.titleLabel), floor(room * 0.4)));
-        titleW = room - detailW;
+    CGFloat side = MAX(icon.size.width, icon.size.height);
+    if (side > 0) {
+        CGFloat scale = symbol ? MIN(1, 26 / side) : 26 / side;
+        frame = NSInsetRect(frame, (26 - icon.size.width * scale) / 2, (26 - icon.size.height * scale) / 2);
+        [icon drawInRect:frame fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
     }
-    self.titleLabel.frame = bc_label_frame(self.titleLabel, textX, BC_ROW_H * 0.5, titleW);
-    CGFloat baseline = self.titleLabel.frame.origin.y + round((self.pathLabel.font.descender - self.titleLabel.font.descender) * 2.0) * 0.5 - 0.5;
-    self.pathLabel.frame = NSMakeRect(right - detailW, baseline, detailW, ceil(self.pathLabel.intrinsicContentSize.height));
+    CGFloat x = BC_TEXT_X - BC_LIST_PAD, right = box.size.width - (BC_EDGE - BC_LIST_PAD);
+    CGFloat hint = 0;
+    NSString *date = detail.length ? g_result_dates[rowIndex] : nil;
     if (keyed) {
-        CGFloat keyW = bc_label_width(self.returnHint), boxW = keyW + 8.0, edge = rowW - (BC_EDGE - BC_LIST_PAD);
-        self.keyBox.frame = NSMakeRect(edge - boxW, (BC_ROW_H - 22.0) * 0.5, boxW, 22.0);
-        self.returnHint.frame = bc_label_frame(self.returnHint, edge - boxW + 4.0 + BC_LABEL_INSET, BC_ROW_H * 0.5, keyW);
-        self.returnHint.textColor = self.titleLabel.textColor;
-        self.keyBox.layer.borderColor = bc_muted(0.45).CGColor;
-        self.keyBox.layer.backgroundColor = bc_muted(0.12).CGColor;
+        NSString *s = [NSString stringWithFormat:@"⌘%u", rowIndex + 1];
+        hint = 36;
+        bc_draw_label(s, [NSFont systemFontOfSize:12], primary, right - hint, mid, hint, NSLineBreakByClipping, NSTextAlignmentRight);
     }
-    self.iconBg.hidden = !isCmd;
-    if (isCmd) {
-        self.iconView.frame = NSMakeRect(20, 12, 18, 18);
-        if (@available(macOS 11.0, *)) {
-            self.iconView.contentTintColor = selected
-                ? bc_rgba(g_theme.cmd_tint_sel_r, g_theme.cmd_tint_sel_g, g_theme.cmd_tint_sel_b, g_theme.cmd_tint_sel_a)
-                : bc_muted(0.85);
-        }
-    } else {
-        self.iconView.frame = NSMakeRect(16, 8, 26, 26);
-        if (@available(macOS 11.0, *)) {
-            self.iconView.contentTintColor = nil;
+    CGFloat room = right - x - hint - 10;
+    NSFont *name = [NSFont systemFontOfSize:14 weight:NSFontWeightMedium];
+    NSFont *small = [NSFont systemFontOfSize:12 weight:NSFontWeightLight];
+    BOOL file = lastKind == 2 || lastKind == 3;
+    if (!keyed && g_folder && lastKind == 3) {
+        bc_draw_label(@"›", [NSFont systemFontOfSize:18], secondary, right - 14, mid - 1, 14, NSLineBreakByClipping, NSTextAlignmentRight);
+        room -= 18;
+    }
+    if (!keyed && detail.length) {
+        if (file) {
+            CGFloat available = right - x;
+            if (date) {
+                CGFloat dw = bc_text_width(date, small) + 2;
+                bc_draw_label(date, small, selected ? secondary : bc_muted(0.78), right - dw, mid - 8, dw, NSLineBreakByClipping, NSTextAlignmentRight);
+                room -= dw + 15;
+            }
+            bc_draw_label(detail, small, secondary, x, mid + 9, available, NSLineBreakByTruncatingMiddle, NSTextAlignmentLeft);
+            mid -= 8;
+        } else {
+            CGFloat w = MIN(bc_text_width(detail, small) + 2, room * 0.56);
+            bc_draw_label(detail, small, secondary, x + room - w, mid, w, NSLineBreakByTruncatingTail, NSTextAlignmentRight);
+            room -= w + 8;
         }
     }
-    [CATransaction commit];
+    bc_draw_label(g_result_names[rowIndex], name, primary, x, mid, room, file ? NSLineBreakByTruncatingMiddle : NSLineBreakByTruncatingTail, NSTextAlignmentLeft);
 }
 
 - (void)showActions {
-    if (self.rowIndex < g_result_count && (g_mode_flags & BC_MODE_ACTIONS) == 0u) {
-        g_selected = (int32_t)self.rowIndex;
+    if (rowIndex < g_result_count && (g_mode_flags & BC_MODE_ACTIONS) == 0u) {
+        g_selected = (int32_t)rowIndex;
         bc_refresh_selection_visuals();
-        bc_trigger_actions(BC_EV_ACTIONS, self.rowIndex);
+        bc_emit_event(BC_EV_ACTIONS, rowIndex);
     }
 }
 
@@ -1094,25 +997,25 @@ static void bc_trigger_actions(uint32_t event, uint32_t idx) {
 }
 
 - (void)activate {
-    if (self.rowIndex < g_result_count) {
-        g_selected = (int32_t)self.rowIndex;
-        bc_pick(self.rowIndex);
+    if (rowIndex < g_result_count) {
+        g_selected = (int32_t)rowIndex;
+        bc_pick(rowIndex);
     }
 }
 
 - (void)mouseDown:(NSEvent *)event {
     if ((event.modifierFlags & NSEventModifierFlagControl) != 0u) {
         [self showActions];
-    } else if (self.rowIndex < g_result_count) {
-        g_selected = (int32_t)self.rowIndex;
-        g_pressed_row = bc_row_identity(self.rowIndex);
+    } else if (rowIndex < g_result_count) {
+        g_selected = (int32_t)rowIndex;
+        g_pressed_row = bc_row_identity(rowIndex);
         g_pressed_at = event.locationInWindow;
         bc_refresh_selection_visuals();
     }
 }
 
 - (BOOL)isPressedRow {
-    return g_pressed_row != nil && self.rowIndex < g_result_count && [bc_row_identity(self.rowIndex) isEqual:g_pressed_row];
+    return g_pressed_row != nil && rowIndex < g_result_count && [bc_row_identity(rowIndex) isEqual:g_pressed_row];
 }
 
 - (void)mouseUp:(NSEvent *)event {
@@ -1125,16 +1028,16 @@ static void bc_trigger_actions(uint32_t event, uint32_t idx) {
 
 - (void)mouseDragged:(NSEvent *)event {
     NSPoint from = g_pressed_at, to = event.locationInWindow;
-    if (![self isPressedRow] || (g_result_caps[self.rowIndex] & BC_CAP_DRAGGABLE) == 0u || hypot(to.x - from.x, to.y - from.y) < BC_DRAG_SLOP) {
+    if (![self isPressedRow] || (g_result_caps[rowIndex] & BC_CAP_DRAGGABLE) == 0u || hypot(to.x - from.x, to.y - from.y) < BC_DRAG_SLOP) {
         return;
     }
-    NSString *path = g_result_targets[self.rowIndex];
+    NSString *path = g_result_targets[rowIndex];
     g_pressed_row = nil;
     if (access(path.fileSystemRepresentation, F_OK) != 0) {
         return;
     }
     NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:[NSURL fileURLWithPath:path]];
-    [item setDraggingFrame:self.iconView.frame contents:self.iconView.image];
+    [item setDraggingFrame:self.iconFrame contents:self.image];
     g_dragging = YES;
     [self beginDraggingSessionWithItems:@[ item ] event:event source:self];
 }
@@ -1185,19 +1088,18 @@ static void bc_trigger_actions(uint32_t event, uint32_t idx) {
 
 - (NSString *)accessibilityLabel {
     static NSString *const KINDS[4] = { @"app", @"command", @"file", @"folder" };
-    NSString *where = self.pathLabel.stringValue;
-    NSString *label = self.titleLabel.stringValue;
-    if (self.lastKind < 4) {
-        label = [NSString stringWithFormat:@"%@, %@", label, KINDS[self.lastKind]];
+    NSString *label = self.title;
+    if (lastKind < 4) {
+        label = [NSString stringWithFormat:@"%@, %@", label, KINDS[lastKind]];
     }
-    if (self.rowIndex < g_result_count && (g_result_caps[self.rowIndex] & BC_CAP_RUNNING) != 0u) {
+    if (rowIndex < g_result_count && (g_result_caps[rowIndex] & BC_CAP_RUNNING) != 0u) {
         label = [label stringByAppendingString:@", running"];
     }
-    return where.length > 0 ? [NSString stringWithFormat:@"%@, %@", label, where] : label;
+    return label;
 }
 
 - (BOOL)accessibilityPerformPress {
-    if (self.rowIndex >= g_result_count) {
+    if (rowIndex >= g_result_count) {
         return NO;
     }
     [self activate];
@@ -1205,7 +1107,7 @@ static void bc_trigger_actions(uint32_t event, uint32_t idx) {
 }
 
 - (BOOL)accessibilityPerformShowMenu {
-    if (self.rowIndex >= g_result_count) {
+    if (rowIndex >= g_result_count) {
         return NO;
     }
     [self showActions];
@@ -1220,25 +1122,19 @@ static BOOL bc_is_welcome(void) {
     return bc_is_opening() && (g_mode_flags & BC_MODE_NEW_USER) != 0u;
 }
 
-static NSAttributedString *bc_legend_text(void) {
-    NSMutableParagraphStyle *right = [[NSMutableParagraphStyle alloc] init];
-    right.alignment = NSTextAlignmentRight;
-    NSMutableAttributedString *s = [[NSMutableAttributedString alloc]
-        initWithString:@"●  Running"
-            attributes:@{ NSParagraphStyleAttributeName: right, NSFontAttributeName: g_keys_label.font, NSForegroundColorAttributeName: g_keys_label.textColor }];
-    [s addAttributes:@{
-        NSFontAttributeName: [NSFont systemFontOfSize:4.7],
-        NSBaselineOffsetAttributeName: @2.5,
-        NSForegroundColorAttributeName: bc_accent(),
-    } range:NSMakeRange(0, 1)];
-    return s;
+static void bc_set_button(NSButton *button, NSString *title, uint32_t tag) {
+    button.tag = tag;
+    if (![button.title isEqualToString:title]) {
+        button.title = title;
+    }
 }
 
-static NSString *bc_header_context(void) {
-    if (bc_is_welcome() && g_hotkey_label.length > 0) {
-        return [g_hotkey_label stringByAppendingString:@" opens Claret"];
-    }
-    return (g_mode_flags & (BC_MODE_FILE_SEARCH | BC_MODE_BROWSING)) ? g_search_context : @"";
+static BOOL bc_has_locations(void) {
+    return (g_mode_flags & BC_MODE_FILTER) && g_search_context.length;
+}
+
+static BOOL bc_single_file(void) {
+    return bc_has_locations() && g_result_count == 1 && g_result_kinds[0] == 2;
 }
 
 static void bc_layout_footer(void) {
@@ -1250,44 +1146,85 @@ static void bc_layout_footer(void) {
         NSString *none = (g_mode_flags & BC_MODE_ACTIONS) != 0u ? @"Esc to go back" : bc_has_query_text() ? @"Esc to clear" : @"Esc to close";
         keys = g_page_keys != nil ? g_page_keys : picked ? g_result_keys[(NSUInteger)g_selected] : (g_result_count == 0 ? none : @"");
     }
-    if (![g_keys_label.stringValue isEqualToString:keys]) {
-        g_keys_label.stringValue = keys;
-    }
-    CGFloat midY = BC_FOOTER_H * 0.5, right = g_panel_w - BC_EDGE + 2.0 * BC_LABEL_INSET;
     BOOL finder = (g_mode_flags & BC_MODE_FINDER) != 0u;
-    BOOL actions = picked && !bc_is_opening() && !(g_mode_flags & BC_MODE_ACTIONS) && (g_result_caps[g_selected] & BC_CAP_ACTIONS);
-    g_action_button.hidden = !(finder || actions);
-    if (!g_action_button.hidden) {
-        NSString *title = finder ? @"Search in Finder  ↩" : @"⌘K  Actions";
-        if (![g_action_button.title isEqualToString:title]) {
-            g_action_button.title = title;
+    BOOL actions = picked && !(g_mode_flags & (BC_MODE_ACTIONS | BC_MODE_HELP)) && (g_result_caps[g_selected] & BC_CAP_ACTIONS);
+    BOOL tool = (g_mode_flags & BC_MODE_FILTER) && !g_capture && !(g_mode_flags & BC_MODE_FILE_SEARCH);
+    BOOL into = actions && !g_folder && g_result_kinds[g_selected] == 3;
+    BOOL preview = into || (actions && g_result_kinds[g_selected] == 2 && g_panel_w >= 555);
+    BOOL help = ((g_mode_flags & BC_MODE_FILTER) || g_folder) && !g_capture;
+    BOOL web = finder && !g_details_open && !(g_mode_flags & (BC_MODE_FILE_SEARCH | BC_MODE_BROWSING));
+    CGFloat midY = BC_FOOTER_H * 0.5, right = g_panel_w - BC_EDGE + 2.0 * BC_LABEL_INSET;
+    BOOL offer = finder && !(g_mode_flags & BC_MODE_BROWSING);
+    NSString *primary = offer && g_current_query.length <= 30 ? [NSString stringWithFormat:@"Search for “%@” in Finder  Return", g_current_query] : finder ? @"Search in Finder  Return" : nil;
+    if (picked && !g_page_keys && !g_capture && g_result_kinds[g_selected] != 4) {
+        primary = [keys stringByAppendingString:@"  Return"];
+        keys = g_result_count > 1 ? @"↑↓ Select" : @"";
+    }
+    g_primary_button.hidden = !primary;
+    if (primary) {
+        bc_set_button(g_primary_button, primary, BC_EV_ACTIVATE);
+        if (offer) {
+            g_primary_button.frame = NSMakeRect(BC_EDGE, BC_FOOTER_H + BC_LIST_PAD, g_panel_w - 2 * BC_EDGE, 36);
+        } else {
+            CGFloat width = MIN(192, MAX(106, bc_text_width(primary, g_primary_button.font) + 34));
+            g_primary_button.frame = NSMakeRect(g_panel_w - BC_EDGE - width, midY - 13, width, 26);
+            right -= width + 12;
         }
-        CGFloat width = ceil(g_action_button.intrinsicContentSize.width) + 16.0;
-        g_action_button.frame = NSMakeRect(g_panel_w - BC_EDGE - width, finder ? BC_FOOTER_H + BC_LIST_PAD + 8.0 : midY - 11.0, width, finder ? 26.0 : 22.0);
-        if (actions) right -= width + 14.0;
     }
-    CGFloat w = bc_label_width(g_keys_label);
+    g_action_button.hidden = !actions && !web;
+    g_help_button.hidden = !help;
+    if (g_details_open && !g_folder) tool = YES;
+    if (into && g_panel_w < 520) tool = NO;
+    g_tool_button.hidden = !tool;
+    g_preview_button.hidden = !preview;
+    if (g_mode_flags & BC_MODE_BROWSING && !picked) keys = g_folder && g_current_query.length > g_folder.length ? @"⌘↑ to clear filter" : @"Esc to go back";
+    if (g_details_open) keys = g_page && !g_page.hidden ? @"↑↓ Scroll   Esc Close" : @"Esc to close";
+    if (actions || web) {
+        bc_set_button(g_action_button, web ? @"Search Google  ⌘G" : @"Actions  ⌘K", web ? BC_EV_TOGGLE_WEB : BC_EV_ACTIONS);
+        CGFloat width = web ? 130 : 90;
+        g_action_button.frame = NSMakeRect(right - width, midY - 11, width, 22);
+        right -= width + 14;
+    }
+    if (preview) {
+        bc_set_button(g_preview_button, into ? @"Browse  Tab" : @"Quick Look  ⌘Y", into ? BC_EV_TAB : BC_EV_QUICKLOOK);
+        CGFloat width = into ? 86 : 106;
+        g_preview_button.frame = NSMakeRect(right - width, midY - 11, width, 22);
+        right -= width + 9;
+    }
+    CGFloat left = BC_EDGE;
+    if (help) {
+        BOOL label = g_panel_w >= 600 || (!preview && !finder && g_panel_w >= 555);
+        NSCellImagePosition position = label ? NSImageLeft : NSImageOnly;
+        if (g_help_button.imagePosition != position) g_help_button.imagePosition = position;
+        g_help_button.frame = NSMakeRect(left - 4, midY - 12, label ? 68 : 32, 24);
+        left += label ? 72 : 38;
+    }
+    if (tool) {
+        bc_set_button(g_tool_button, g_details_open ? @"Edit config  ⌘," : @"Files only  ⌘F", g_details_open ? BC_EV_OPEN_CONFIG : BC_EV_TOGGLE_FILES);
+        if (g_panel_w >= 620 && !g_details_open) {
+            NSRect browse = g_browse_button.frame;
+            g_tool_button.frame = NSMakeRect(NSMinX(browse) - 104, NSMinY(browse), 94, 26);
+        } else {
+            g_tool_button.frame = NSMakeRect(left, midY - 11, 100, 22);
+            left += 110;
+        }
+    }
+    if (offer && !g_details_open && right - left >= 210) keys = @"Try fewer letters or press Esc to clear";
+    if (right - left < 60 && !g_page_keys) keys = g_details_open && right - left >= 30 ? @"Esc" : @"";
+    if (![g_keys_label.stringValue isEqualToString:keys]) g_keys_label.stringValue = keys;
+    CGFloat w = MAX(0, MIN(right - left, bc_label_width(g_keys_label)));
     g_keys_label.frame = bc_label_frame(g_keys_label, right - w, midY, w);
-    NSString *hint = bc_is_opening() ? @"Type “help” for tips" : (g_mode_flags & BC_MODE_CAREFUL) != 0u ? @"" : g_note;
-    if (![g_hint_label.stringValue isEqualToString:hint]) {
-        g_hint_label.stringValue = hint;
-    }
+    g_hint_label.hidden = (g_mode_flags & BC_MODE_FILTER) || g_capture || (g_mode_flags & BC_MODE_CAREFUL) || !g_note.length;
+    if (g_hint_label.hidden) return;
+    if (![g_hint_label.stringValue isEqualToString:g_note]) g_hint_label.stringValue = g_note;
     CGFloat hw = bc_label_width(g_hint_label);
-    g_hint_label.frame = bc_label_frame(g_hint_label, BC_EDGE, midY, hw);
-    g_hint_label.hidden = g_capture || !hint.length || hw + BC_EDGE + 12.0 > right - w;
+    g_hint_label.frame = bc_label_frame(g_hint_label, left, midY, hw);
+    g_hint_label.hidden = hw + left + 10.0 > right - w;
 }
 
 static void bc_refresh_selection_visuals(void) {
-    for (uint32_t i = 0; i < BC_MAX_RESULTS; i++) {
-        ClaretRowView *rv = g_row_views[i];
-        if (i < g_result_count) {
-            NSString *detail = bc_row_detail(i);
-            if (![rv.pathLabel.stringValue isEqualToString:detail]) {
-                rv.pathLabel.stringValue = detail;
-                rv.lastSelected = -1;
-            }
-            [rv applySelected:((int32_t)i == g_selected) kind:g_result_kinds[i]];
-        }
+    for (uint32_t i = 0; i < g_result_count; i++) {
+        [g_row_views[i] applySelected:((int32_t)i == g_selected) kind:g_result_kinds[i]];
     }
     bc_layout_footer();
 }
@@ -1297,9 +1234,6 @@ static void bc_show_keys(BOOL shown) {
         return;
     }
     g_keys_shown = shown;
-    for (ClaretRowView *rv in g_row_views) {
-        rv.lastSelected = -1;
-    }
     bc_refresh_selection_visuals();
 }
 
@@ -1328,7 +1262,7 @@ static void bc_announce_selection(void) {
 }
 
 static void bc_move_selection(int32_t by) {
-    if (g_page_keys != nil) {
+    if (g_page && !g_page.hidden) {
         NSPoint at = g_page.contentView.bounds.origin;
         CGFloat last = MAX(0.0, g_page.documentView.frame.size.height - g_page.contentView.bounds.size.height);
         [g_page.contentView scrollToPoint:NSMakePoint(0.0, MAX(0.0, MIN(last, at.y + (CGFloat)by * 48.0)))];
@@ -1364,22 +1298,24 @@ static BOOL bc_has_selection(void) {
 }
 
 static void bc_apply_placeholder(void) {
-    NSString *ph = g_title.length > 0 ? g_title : ([NSString stringWithUTF8String:g_cfg_placeholder] ?: @"");
+    g_title_waits = g_search_field.stringValue.length != 0;
+    if (g_title_waits) return;
+    NSString *ph = g_title.length ? g_title : g_folder ? @"Filter this folder only"
+        : (g_mode_flags & BC_MODE_FILE_SEARCH) ? @"File name"
+        : g_cfg_placeholder;
     NSMutableParagraphStyle *room = [[NSMutableParagraphStyle alloc] init];
     room.firstLineHeadIndent = BC_CARET_GAP;
     room.lineBreakMode = NSLineBreakByTruncatingTail;
-    g_search_field.placeholderAttributedString = nil;
     g_search_field.placeholderAttributedString = [[NSAttributedString alloc]
         initWithString:ph
             attributes:@{
                 NSForegroundColorAttributeName: g_title.length > 0
                     ? bc_rgba(g_theme.txt_pri_r, g_theme.txt_pri_g, g_theme.txt_pri_b, g_theme.txt_pri_a)
-                    : bc_muted(0.82),
-                NSFontAttributeName: g_title.length > 0 ? [NSFont systemFontOfSize:17.0 weight:NSFontWeightSemibold] : g_search_field.font,
-                NSBaselineOffsetAttributeName: g_title.length > 0 ? @-1.0 : @0.0,
+                    : bc_muted(0.94),
+                NSFontAttributeName: g_title.length > 0 ? [NSFont systemFontOfSize:17.0 weight:NSFontWeightSemibold] : [NSFont systemFontOfSize:g_panel_w < 540 ? 13 : 18],
+                NSBaselineOffsetAttributeName: @-1.0,
                 NSParagraphStyleAttributeName: room,
             }];
-    g_title_waits = g_search_field.stringValue.length > 0;
 }
 
 static NSScreen *bc_target_screen(void) {
@@ -1393,11 +1329,9 @@ static NSScreen *bc_target_screen(void) {
 }
 
 static void bc_position_panel_for_height(CGFloat totalH) {
-    NSScreen *targetScreen = bc_target_screen();
-    if (targetScreen == nil) {
-        return;
-    }
-    NSRect vf = targetScreen.visibleFrame;
+    if (NSIsEmptyRect(g_open_screen) || !g_panel.isVisible) g_open_screen = bc_target_screen().visibleFrame;
+    NSRect vf = g_open_screen;
+    if (NSIsEmptyRect(vf)) return;
     CGFloat pw = g_panel_w;
     CGFloat x = floor(vf.origin.x + (vf.size.width - pw) * 0.5);
     CGFloat topAnchor = vf.origin.y + vf.size.height * 0.80;
@@ -1406,58 +1340,86 @@ static void bc_position_panel_for_height(CGFloat totalH) {
         y = vf.origin.y + 40.0;
     }
     NSRect targetFrame = NSMakeRect(x, y, pw, totalH);
-    if (!NSEqualRects(g_panel.frame, targetFrame)) {
-        [g_panel setFrame:targetFrame display:NO];
-    }
 
     CGFloat headerY = totalH - BC_HEADER_H;
-    NSString *context = bc_header_context();
-    if (![g_context_label.stringValue isEqualToString:context]) {
-        g_context_label.stringValue = context;
-        g_laid_out_h = 0.0;
-    }
+    BOOL browsing = (g_mode_flags & BC_MODE_BROWSING) != 0u;
+    BOOL show = (g_mode_flags & BC_MODE_FILTER) != 0u;
+    BOOL files = (g_mode_flags & BC_MODE_FILE_SEARCH) != 0u;
+    BOOL back = bc_show_back();
+    uint32_t header = g_mode_flags & (BC_MODE_BROWSING | BC_MODE_FILTER | BC_MODE_FILE_SEARCH | BC_MODE_ACTIONS | BC_MODE_HELP | BC_MODE_OPENING | BC_MODE_NEW_USER);
+    if (header != g_header_mode) g_laid_out_h = 0.0;
+    g_header_mode = header;
+    g_scope_button.hidden = !files;
+    g_droplet_view.hidden = back;
+    g_back_button.hidden = !back;
+    g_browse_button.hidden = !show;
+    if (back) bc_set_button(g_back_button, browsing ? @"‹ Back to search  Esc" : @"‹ Back  Esc", BC_EV_BACK);
     if (pw != g_laid_out_w || totalH != g_laid_out_h) {
         g_laid_out_w = pw;
         g_laid_out_h = totalH;
-        NSView *cv = g_panel.contentView;
-        if (g_tint_view != nil) {
-            g_tint_view.frame = cv.bounds;
-        }
-        if (g_bg_gradient != nil) {
-            [CATransaction begin];
-            [CATransaction setDisableActions:YES];
-            g_bg_gradient.frame = cv.bounds;
-            if (g_top_sheen != nil) {
-                g_top_sheen.frame = NSMakeRect(24, totalH - 1.5, pw - 48, 1.5);
-            }
-            [CATransaction commit];
-        }
         CGFloat midY = headerY + BC_HEADER_H * 0.5;
-        g_context_label.hidden = context.length == 0;
-        CGFloat contextW = g_context_label.hidden ? 0.0 : MIN(bc_label_width(g_context_label), floor(pw * 0.36));
-        BOOL files = (g_mode_flags & BC_MODE_FILE_SEARCH) != 0u;
-        g_context_label.frame = bc_label_frame(g_context_label, files ? BC_TEXT_X : pw - BC_EDGE + 2.0 * BC_LABEL_INSET - contextW, midY, contextW);
-        CGFloat inset = contextW > 0.0 ? contextW + 10.0 : 0.0;
-        CGFloat fieldW = pw - BC_TEXT_X - BC_EDGE + 2.0 * BC_LABEL_INSET;
-        g_search_field.frame = bc_label_frame(g_search_field, BC_TEXT_X - 1.0 + (files ? inset : 0.0), midY, fieldW - inset);
-        g_divider_top.frame = NSMakeRect(BC_EDGE, headerY, pw - 2 * BC_EDGE, 1);
-        if (g_droplet_view != nil) {
-            g_droplet_view.frame = NSMakeRect(BC_EDGE + 3, headerY + (BC_HEADER_H - 20) * 0.5, 20, 20);
-        }
+        CGFloat width = 126.0;
+        g_browse_button.frame = NSMakeRect(pw - BC_EDGE - width, midY - 13.0, width, 26.0);
+        CGFloat fieldW = pw - BC_TEXT_X - BC_EDGE + 2.0 * BC_LABEL_INSET - (show ? width + 12.0 : browsing ? 106.0 : 0.0);
+        g_scope_button.frame = NSMakeRect(BC_TEXT_X, midY - 13.0, 96.0, 26.0);
+        g_back_button.frame = NSMakeRect(BC_EDGE, midY - 13.0, browsing ? 146.0 : 88.0, 26.0);
+        if (show && pw >= 620 && !files) fieldW -= 104;
+        CGFloat offset = files ? 105.0 : browsing ? 120.0 : back ? 62.0 : 0.0;
+        g_search_field.frame = bc_label_frame(g_search_field, BC_TEXT_X + 2.0 + offset, midY, fieldW - offset - 12);
+        CGFloat start = back ? NSMinX(g_search_field.frame) - 10 : BC_EDGE - 10;
+        g_search_background.hidden = (g_mode_flags & BC_MODE_ACTIONS) != 0u;
+        g_search_background.frame = NSMakeRect(start, midY - 19, NSMaxX(g_search_field.frame) - start + 8, 38);
+        g_droplet_view.frame = NSMakeRect(BC_EDGE + 3, midY - 10, 20, 20);
         g_divider_bottom.frame = NSMakeRect(BC_EDGE, BC_FOOTER_H, pw - 2 * BC_EDGE, 1);
     }
 
     CGFloat listTop = headerY - BC_LIST_PAD - g_heading_h - g_whole_h;
-    g_whole.hidden = g_whole_h == 0.0;
-    g_whole.frame = NSMakeRect(BC_EDGE, listTop + 4.0, pw - 2 * BC_EDGE, MAX(0.0, g_whole_h - 4.0));
-    g_heading.hidden = g_legend.hidden = g_heading_h == 0.0;
-    g_heading.frame = bc_label_frame(g_heading, BC_EDGE, listTop + 13.0, 200);
-    g_legend.frame = bc_label_frame(g_legend, pw - BC_EDGE - 100.0 + 2.0 * BC_LABEL_INSET, listTop + 13.0, 100);
+    BOOL scrolling = g_details_open && g_page && !g_page.hidden;
+    if (scrolling) [g_page setFrameOrigin:NSMakePoint(BC_EDGE + 3, listTop)];
+    g_whole.hidden = g_whole_h == 0.0 || scrolling;
+    if (!g_whole.hidden) {
+        g_whole.frame = NSMakeRect(BC_EDGE, listTop + 4.0, pw - 2 * BC_EDGE, g_whole_h - 4.0);
+    }
+    BOOL where = bc_has_locations();
+    g_location_button.hidden = !g_folder && !where;
+    g_path.hidden = !g_folder;
+    BOOL shortcuts = (g_mode_flags & BC_MODE_ACTIONS) && g_search_context.length;
+    g_modified.hidden = !shortcuts && (!where || !g_result_count || !g_result_dates[0]);
+    if (!g_modified.hidden) {
+        NSString *title = shortcuts ? @"From search results" : @"Modified";
+        if (![g_modified.stringValue isEqualToString:title]) g_modified.stringValue = title;
+        CGFloat w = shortcuts ? 138 : 55;
+        g_modified.frame = bc_label_frame(g_modified, pw - BC_EDGE - w, listTop + g_whole_h + 17, w + 4);
+    }
+    g_heading.hidden = g_heading_h == 0.0 || g_folder;
+    g_legend.hidden = !bc_is_welcome() || !g_hotkey_label.length;
+    if (!g_legend.hidden) g_legend.frame = NSMakeRect(pw - BC_EDGE - 182, listTop + 3, 188, 24);
+    g_up_button.hidden = !bc_single_file() && (!g_folder || !g_search_context.length);
+    if (g_folder) {
+        CGFloat parent = 116;
+        g_up_button.frame = NSMakeRect(pw - BC_EDGE - parent, listTop + g_whole_h + 3, parent, 24);
+        g_path.frame = NSMakeRect(BC_EDGE - 3, listTop + g_whole_h + 3, pw - BC_EDGE * 2 - parent - 12, 24);
+        bc_set_button(g_location_button, @"Edit path  ⌘L", 0);
+        g_location_button.frame = NSMakeRect(pw - BC_EDGE - 100.0, headerY + 16.0, 100.0, 26.0);
+    } else if (where) {
+        if (bc_single_file()) {
+            bc_set_button(g_up_button, @"Browse containing folder  ⌘↑", BC_EV_TAB_BACK);
+            g_up_button.toolTip = nil;
+            g_up_button.frame = NSMakeRect(BC_TEXT_X - 8, BC_FOOTER_H + BC_LIST_PAD - 1, 188, 24);
+        }
+        bc_set_button(g_location_button, g_details_open ? @"Hide locations  ⌘I" : !g_result_count ? @"Check search folders ▾  ⌘I" : [g_note stringByAppendingString:@" ▾  ⌘I"], 0);
+        CGFloat w = MIN(pw - 2 * BC_EDGE - 165, bc_text_width(g_location_button.title, g_location_button.font) + 35);
+        g_location_button.frame = NSMakeRect(!g_result_count ? pw - BC_EDGE - w : BC_EDGE + 100, listTop + g_whole_h + 5, w, 24);
+    }
+    if (!g_heading.hidden) {
+        CGFloat width = where && g_result_count ? 96 : pw - 2 * BC_EDGE - (where ? NSWidth(g_location_button.frame) + 6 : bc_is_welcome() ? 226 : shortcuts ? 146 : 0);
+        g_heading.frame = bc_label_frame(g_heading, BC_EDGE, listTop + g_whole_h + g_heading_h / 2 + 2, width + 4);
+    }
     for (uint32_t i = 0; i < BC_MAX_RESULTS; i++) {
         ClaretRowView *rv = g_row_views[i];
         if (i < g_result_count) {
-            CGFloat ry = listTop - (CGFloat)(i + 1) * BC_ROW_H;
-            NSRect rf = NSMakeRect(10, ry, pw - 20, BC_ROW_H);
+            CGFloat ry = listTop - (CGFloat)(i + 1) * g_row_h;
+            NSRect rf = NSMakeRect(10, ry, pw - 20, g_row_h);
             if (!NSEqualRects(rv.frame, rf)) {
                 rv.frame = rf;
             }
@@ -1467,6 +1429,7 @@ static void bc_position_panel_for_height(CGFloat totalH) {
         }
     }
     bc_refresh_selection_visuals();
+    if (!NSEqualRects(g_panel.frame, targetFrame)) [g_panel setFrame:targetFrame display:NO];
 }
 
 static void bc_capture_prev_app(void) {
@@ -1482,42 +1445,32 @@ static NSText *bc_focus_search_editor(NSString *text, BOOL update_text, BOOL sel
         return nil;
     }
     NSString *q = text ?: @"";
+    if (g_folder && select_all && !update_text && !clear_undo) {
+        q = g_current_query;
+        update_text = YES;
+        g_editing_path = YES;
+        bc_layout_footer();
+    }
     if (!g_panel.isVisible) {
         if (update_text) {
             g_search_field.stringValue = q;
         }
         return nil;
     }
-    if (g_search_field.currentEditor == nil) {
-        if (update_text) {
-            g_search_field.stringValue = q;
-        }
-        [g_panel makeFirstResponder:g_search_field];
-    } else {
-        if (g_panel.firstResponder != g_search_field.currentEditor) {
-            [g_panel makeFirstResponder:g_search_field];
-        }
-        if (update_text && g_search_field.currentEditor != nil) {
-            g_search_field.currentEditor.string = q;
-        }
-    }
     NSText *editor = g_search_field.currentEditor;
-    if (editor == nil) {
+    BOOL acquire = !editor || g_panel.firstResponder != editor;
+    if (acquire) {
+        if (update_text && !editor) g_search_field.stringValue = q;
         [g_panel makeFirstResponder:g_search_field];
         editor = g_search_field.currentEditor;
     }
-    if (editor != nil) {
-        if (update_text && ![editor.string isEqualToString:q]) {
-            editor.string = q;
-        }
-        if ([editor isKindOfClass:[NSTextView class]]) {
+    if (editor) {
+        if (update_text && ![editor.string isEqualToString:q]) editor.string = q;
+        if ((acquire || clear_undo) && [editor isKindOfClass:NSTextView.class]) {
             NSTextView *tv = (NSTextView *)editor;
-            bc_ensure_theme();
-            [tv setInsertionPointColor:bc_accent()];
+            tv.insertionPointColor = bc_accent();
             tv.allowsUndo = YES;
-            if (clear_undo && g_undo_manager != nil) {
-                [g_undo_manager removeAllActions];
-            }
+            if (clear_undo) [g_undo_manager removeAllActions];
         }
         if (select_all && editor.string.length > 0) {
             [editor selectAll:nil];
@@ -1529,21 +1482,13 @@ static NSText *bc_focus_search_editor(NSString *text, BOOL update_text, BOOL sel
 }
 
 static BOOL bc_has_query_text(void) {
-    if (g_current_query.length > 0) {
-        return YES;
-    }
-    if (g_search_field == nil) {
-        return NO;
-    }
-    NSText *ed = g_search_field.currentEditor;
-    if (ed != nil && ed.string.length > 0) {
-        return YES;
-    }
-    return g_search_field.stringValue.length > 0;
+    return g_current_query.length || g_search_field.currentEditor.string.length || g_search_field.stringValue.length;
 }
 
 static void bc_clear_search_field(void) {
     g_current_query = @"";
+    g_folder = nil;
+    g_editing_path = NO;
     g_selected = 0;
     if (g_search_field != nil && g_panel != nil && g_panel.isVisible) {
         NSText *ed = bc_focus_search_editor(nil, NO, NO, NO);
@@ -1572,6 +1517,12 @@ static void bc_clear_search_field(void) {
 }
 
 static void bc_return_pressed(void) {
+    if (g_confirming_text) {
+        NSTextView *editor = (NSTextView *)g_search_field.currentEditor;
+        [editor unmarkText];
+        [editor didChangeText];
+        return;
+    }
     if (bc_has_selection()) {
         bc_trigger_activate((uint32_t)g_selected);
     } else if (!g_page_busy && (g_page_keys != nil || (g_result_count == 0 && !g_capture && bc_has_query_text()))) {
@@ -1580,7 +1531,14 @@ static void bc_return_pressed(void) {
 }
 
 static void bc_escape(void) {
-    if (g_capture || (g_mode_flags & BC_MODE_ACTIONS) != 0u) {
+    if (g_details_open) {
+        g_details_open = NO;
+        bc_ui_render_results(g_mode_flags);
+    } else if (g_editing_path && g_folder) {
+        g_editing_path = NO;
+        bc_focus_search_editor([g_current_query substringFromIndex:g_folder.length], YES, NO, NO);
+        bc_layout_footer();
+    } else if (g_capture || bc_show_back() || (g_mode_flags & BC_MODE_FILE_SEARCH)) {
         bc_emit_event(BC_EV_BACK, 0);
     } else if (bc_has_query_text()) {
         bc_clear_search_field();
@@ -1603,7 +1561,6 @@ void bc_ui_present_panel(void) {
         return;
     }
     @autoreleasepool {
-        bc_position_panel_for_height(g_panel.frame.size.height);
         bc_guard_start();
         [g_panel makeKeyAndOrderFront:nil];
         bc_focus_search_editor(nil, NO, g_pending_select_all != 0, YES);
@@ -1630,34 +1587,34 @@ static void bc_toggle_panel(void) {
     }
 }
 
-static const struct { char name[7]; uint8_t code; char label[6]; } BC_KEYS[] = {
-    { "space", kVK_Space, "Space" },
-    { "return", kVK_Return, "↩" },
-    { "tab", kVK_Tab, "⇥" },
-    { "escape", kVK_Escape, "⎋" },
-    { "a", kVK_ANSI_A, "A" }, { "b", kVK_ANSI_B, "B" }, { "c", kVK_ANSI_C, "C" },
-    { "d", kVK_ANSI_D, "D" }, { "e", kVK_ANSI_E, "E" }, { "f", kVK_ANSI_F, "F" },
-    { "g", kVK_ANSI_G, "G" }, { "h", kVK_ANSI_H, "H" }, { "i", kVK_ANSI_I, "I" },
-    { "j", kVK_ANSI_J, "J" }, { "k", kVK_ANSI_K, "K" }, { "l", kVK_ANSI_L, "L" },
-    { "m", kVK_ANSI_M, "M" }, { "n", kVK_ANSI_N, "N" }, { "o", kVK_ANSI_O, "O" },
-    { "p", kVK_ANSI_P, "P" }, { "q", kVK_ANSI_Q, "Q" }, { "r", kVK_ANSI_R, "R" },
-    { "s", kVK_ANSI_S, "S" }, { "t", kVK_ANSI_T, "T" }, { "u", kVK_ANSI_U, "U" },
-    { "v", kVK_ANSI_V, "V" }, { "w", kVK_ANSI_W, "W" }, { "x", kVK_ANSI_X, "X" },
-    { "y", kVK_ANSI_Y, "Y" }, { "z", kVK_ANSI_Z, "Z" },
-    { "0", kVK_ANSI_0, "0" }, { "1", kVK_ANSI_1, "1" }, { "2", kVK_ANSI_2, "2" },
-    { "3", kVK_ANSI_3, "3" }, { "4", kVK_ANSI_4, "4" }, { "5", kVK_ANSI_5, "5" },
-    { "6", kVK_ANSI_6, "6" }, { "7", kVK_ANSI_7, "7" }, { "8", kVK_ANSI_8, "8" },
-    { "9", kVK_ANSI_9, "9" },
-    { "f1", kVK_F1, "F1" }, { "f2", kVK_F2, "F2" }, { "f3", kVK_F3, "F3" },
-    { "f4", kVK_F4, "F4" }, { "f5", kVK_F5, "F5" }, { "f6", kVK_F6, "F6" },
-    { "f7", kVK_F7, "F7" }, { "f8", kVK_F8, "F8" }, { "f9", kVK_F9, "F9" },
-    { "f10", kVK_F10, "F10" }, { "f11", kVK_F11, "F11" }, { "f12", kVK_F12, "F12" },
-    { "/", kVK_ANSI_Slash, "/" }, { ".", kVK_ANSI_Period, "." }, { ",", kVK_ANSI_Comma, "," },
-    { ";", kVK_ANSI_Semicolon, ";" }, { "'", kVK_ANSI_Quote, "'" },
-    { "[", kVK_ANSI_LeftBracket, "[" }, { "]", kVK_ANSI_RightBracket, "]" },
-    { "\\", kVK_ANSI_Backslash, "\\" }, { "-", kVK_ANSI_Minus, "-" },
-    { "=", kVK_ANSI_Equal, "=" }, { "`", kVK_ANSI_Grave, "`" },
-    { "", 0, "" }
+static const struct { char name[7]; uint8_t code; } BC_KEYS[] = {
+    { "space", kVK_Space },
+    { "return", kVK_Return },
+    { "tab", kVK_Tab },
+    { "escape", kVK_Escape },
+    { "a", kVK_ANSI_A }, { "b", kVK_ANSI_B }, { "c", kVK_ANSI_C },
+    { "d", kVK_ANSI_D }, { "e", kVK_ANSI_E }, { "f", kVK_ANSI_F },
+    { "g", kVK_ANSI_G }, { "h", kVK_ANSI_H }, { "i", kVK_ANSI_I },
+    { "j", kVK_ANSI_J }, { "k", kVK_ANSI_K }, { "l", kVK_ANSI_L },
+    { "m", kVK_ANSI_M }, { "n", kVK_ANSI_N }, { "o", kVK_ANSI_O },
+    { "p", kVK_ANSI_P }, { "q", kVK_ANSI_Q }, { "r", kVK_ANSI_R },
+    { "s", kVK_ANSI_S }, { "t", kVK_ANSI_T }, { "u", kVK_ANSI_U },
+    { "v", kVK_ANSI_V }, { "w", kVK_ANSI_W }, { "x", kVK_ANSI_X },
+    { "y", kVK_ANSI_Y }, { "z", kVK_ANSI_Z },
+    { "0", kVK_ANSI_0 }, { "1", kVK_ANSI_1 }, { "2", kVK_ANSI_2 },
+    { "3", kVK_ANSI_3 }, { "4", kVK_ANSI_4 }, { "5", kVK_ANSI_5 },
+    { "6", kVK_ANSI_6 }, { "7", kVK_ANSI_7 }, { "8", kVK_ANSI_8 },
+    { "9", kVK_ANSI_9 },
+    { "f1", kVK_F1 }, { "f2", kVK_F2 }, { "f3", kVK_F3 },
+    { "f4", kVK_F4 }, { "f5", kVK_F5 }, { "f6", kVK_F6 },
+    { "f7", kVK_F7 }, { "f8", kVK_F8 }, { "f9", kVK_F9 },
+    { "f10", kVK_F10 }, { "f11", kVK_F11 }, { "f12", kVK_F12 },
+    { "/", kVK_ANSI_Slash }, { ".", kVK_ANSI_Period }, { ",", kVK_ANSI_Comma },
+    { ";", kVK_ANSI_Semicolon }, { "'", kVK_ANSI_Quote },
+    { "[", kVK_ANSI_LeftBracket }, { "]", kVK_ANSI_RightBracket },
+    { "\\", kVK_ANSI_Backslash }, { "-", kVK_ANSI_Minus },
+    { "=", kVK_ANSI_Equal }, { "`", kVK_ANSI_Grave },
+    { "", 0 }
 };
 
 static void bc_capture_key(NSEvent *event) {
@@ -1688,12 +1645,41 @@ static void bc_capture_key(NSEvent *event) {
 
 @implementation ClaretPanel
 
-- (void)clickAction:(id)sender {
-    (void)sender;
-    if (g_mode_flags & BC_MODE_FINDER) {
+- (void)changeFolder:(NSPathControl *)sender {
+    NSUInteger i = [sender.pathItems indexOfObject:sender.clickedPathItem];
+    if (!g_folder || i == NSNotFound) return;
+    NSArray *parts = [g_folder componentsSeparatedByString:@"/"];
+    if (i + 1 >= parts.count) return;
+    g_current_query = [[[parts subarrayWithRange:NSMakeRange(0, i + 1)] componentsJoinedByString:@"/"] stringByAppendingString:@"/"];
+    g_editing_path = NO;
+    g_selected = 0;
+    bc_focus_search_editor(@"", YES, NO, NO);
+    bc_emit_event(BC_EV_QUERY, 0);
+}
+
+- (void)clickAction:(NSButton *)sender {
+    if (sender == g_location_button || (g_folder && sender == g_help_button)) {
+        if (g_folder && sender == g_location_button) {
+            bc_focus_search_editor(nil, NO, YES, NO);
+        } else if (bc_has_locations() || g_folder) {
+            g_details_open = !g_details_open;
+            bc_ui_render_results(g_mode_flags);
+        }
+    } else if (sender.tag == BC_EV_OPEN_CONFIG) {
+        bc_dismiss_panel_visual(BC_DISMISS_ACTIVATED, 0);
+        bc_emit_event(BC_EV_OPEN_CONFIG, 0);
+    } else if (sender.tag == BC_EV_TAB) {
+        if (bc_has_selection()) bc_emit_event(BC_EV_TAB, (uint32_t)g_selected);
+    } else if (sender.tag == BC_EV_QUICKLOOK) {
+        if (bc_has_selection()) bc_trigger_path_action(BC_EV_QUICKLOOK, (uint32_t)g_selected);
+    } else if (sender.tag == BC_EV_ACTIVATE) {
         bc_return_pressed();
-    } else if (bc_has_selection()) {
-        [g_row_views[g_selected] showActions];
+    } else if (sender.tag == BC_EV_ACTIONS) {
+        if (bc_has_selection()) {
+            [g_row_views[g_selected] showActions];
+        }
+    } else {
+        bc_emit_event((uint32_t)sender.tag, 0);
     }
 }
 
@@ -1706,10 +1692,10 @@ static void bc_capture_key(NSEvent *event) {
 }
 
 - (void)scrollWheel:(NSEvent *)event {
-    g_wheel += event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * BC_ROW_H;
-    int64_t steps = (int64_t)(g_wheel / BC_ROW_H);
+    g_wheel += event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * g_row_h;
+    int64_t steps = (int64_t)(g_wheel / g_row_h);
     if (steps != 0) {
-        g_wheel -= (CGFloat)steps * BC_ROW_H;
+        g_wheel -= (CGFloat)steps * g_row_h;
         bc_scroll_to((int64_t)g_first - steps);
     }
 }
@@ -1719,26 +1705,34 @@ static void bc_capture_key(NSEvent *event) {
         bc_cmd_changed(event.modifierFlags);
     } else if (event.type == NSEventTypeKeyDown) {
         g_keys_gen++;
-    }
-    if (g_capture && event.type == NSEventTypeKeyDown) {
-        bc_capture_key(event);
-        return;
-    }
-    if (event.type == NSEventTypeKeyDown && event.keyCode == kVK_Space && bc_is_opening() &&
-        !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagControl | NSEventModifierFlagOption)) &&
-        !bc_has_query_text()) {
-        if (!event.isARepeat) {
-            bc_emit_event(BC_EV_TOGGLE_FILES, 0);
+        if (g_capture) {
+            bc_capture_key(event);
+            return;
         }
-        return;
-    }
-    if (event.type == NSEventTypeKeyDown && event.isARepeat && (event.keyCode == 36 || event.keyCode == 76)) {
-        return;
-    }
-    if (event.type == NSEventTypeKeyDown && (event.keyCode == 125 || event.keyCode == 126) &&
-        (event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagControl | NSEventModifierFlagOption)) == NSEventModifierFlagOption) {
-        bc_move_selection(event.keyCode == 125 ? BC_MAX_RESULTS : -BC_MAX_RESULTS);
-        return;
+        unsigned short code = event.keyCode;
+        NSEventModifierFlags mods = event.modifierFlags & BC_MODS;
+        if (code == kVK_Space && !mods && bc_is_opening() && !bc_has_query_text()) {
+            if (!event.isARepeat) bc_emit_event(BC_EV_TOGGLE_FILES, 0);
+            return;
+        }
+        if (code == kVK_Return || code == kVK_ANSI_KeypadEnter) {
+            if (event.isARepeat) return;
+            NSTextView *editor = (NSTextView *)g_search_field.currentEditor;
+            if (editor.hasMarkedText) {
+                g_confirming_text = YES;
+                [super sendEvent:event];
+                g_confirming_text = NO;
+                return;
+            }
+            if (!mods && !g_ev_count && !g_edit_pending && editor && self.firstResponder == editor) {
+                bc_return_pressed();
+                return;
+            }
+        }
+        if ((code == kVK_DownArrow || code == kVK_UpArrow) && mods == NSEventModifierFlagOption) {
+            bc_move_selection(code == kVK_DownArrow ? BC_MAX_RESULTS : -BC_MAX_RESULTS);
+            return;
+        }
     }
     [super sendEvent:event];
 }
@@ -1783,12 +1777,7 @@ static void bc_capture_key(NSEvent *event) {
         bc_capture_key(event);
         return YES;
     }
-    NSEventModifierFlags mods = event.modifierFlags & (
-        NSEventModifierFlagCommand |
-        NSEventModifierFlagShift |
-        NSEventModifierFlagControl |
-        NSEventModifierFlagOption
-    );
+    NSEventModifierFlags mods = event.modifierFlags & BC_MODS;
     NSString *chars = event.charactersIgnoringModifiers;
     if (mods == NSEventModifierFlagCommand && event.keyCode == kVK_UpArrow &&
         ((g_mode_flags & BC_MODE_BROWSING) || (bc_has_selection() && (g_result_caps[g_selected] & BC_CAP_FILE) && !(g_mode_flags & BC_MODE_ACTIONS)))) {
@@ -1815,6 +1804,10 @@ static void bc_capture_key(NSEvent *event) {
     }
     if (mods == (NSEventModifierFlagCommand | NSEventModifierFlagShift) && chars.length == 1) {
         unichar ch = [chars characterAtIndex:0];
+        if ((ch == '?' || ch == '/') && !g_help_button.hidden) {
+            if (!event.isARepeat) [self clickAction:g_help_button];
+            return YES;
+        }
         if (ch == 'o' || ch == 'O') {
             if (bc_has_selection()) {
                 if ((g_mode_flags & BC_MODE_CAREFUL) == 0u) {
@@ -1832,10 +1825,7 @@ static void bc_capture_key(NSEvent *event) {
         if (ch == 'z' || ch == 'Z') {
             if (g_search_field != nil) {
                 NSText *ed = [g_search_field currentEditor];
-                if (ed == nil) {
-                    [self makeFirstResponder:g_search_field];
-                    ed = [g_search_field currentEditor];
-                }
+                if (ed == nil) ed = bc_focus_search_editor(nil, NO, NO, NO);
                 if ([ed isKindOfClass:[NSTextView class]]) {
                     [[(NSTextView *)ed undoManager] redo];
                 }
@@ -1864,10 +1854,7 @@ static void bc_capture_key(NSEvent *event) {
         if (ch == 'c' || ch == 'C' || ch == 'v' || ch == 'V' || ch == 'x' || ch == 'X' || ch == 'a' || ch == 'A' || ch == 'z' || ch == 'Z') {
             if (g_search_field != nil) {
                 NSText *ed = [g_search_field currentEditor];
-                if (ed == nil) {
-                    [self makeFirstResponder:g_search_field];
-                    ed = [g_search_field currentEditor];
-                }
+                if (ed == nil) ed = bc_focus_search_editor(nil, NO, NO, NO);
                 if (ed != nil) {
                     if (ch == 'c' || ch == 'C') {
                         if (ed.selectedRange.length == 0 && bc_has_selection()) {
@@ -1885,6 +1872,20 @@ static void bc_capture_key(NSEvent *event) {
                         [[(NSTextView *)ed undoManager] undo];
                     }
                 }
+            }
+            return YES;
+        }
+        if ((ch == 'i' || ch == 'I') && bc_has_locations()) {
+            if (!event.isARepeat) [self clickAction:g_location_button];
+            return YES;
+        }
+        if ((ch == 'l' || ch == 'L') && (g_mode_flags & BC_MODE_BROWSING)) {
+            bc_focus_search_editor(nil, NO, YES, NO);
+            return YES;
+        }
+        if (ch == 'b' || ch == 'B') {
+            if (!event.isARepeat) {
+                bc_emit_event(BC_EV_BROWSE_HOME, 0);
             }
             return YES;
         }
@@ -1914,7 +1915,7 @@ static void bc_capture_key(NSEvent *event) {
                 if (g_mode_flags & BC_MODE_ACTIONS) {
                     bc_emit_event(BC_EV_OPEN_WITH, (uint32_t)g_selected);
                 } else if (g_result_kinds[g_selected] == 2) {
-                    bc_trigger_actions(BC_EV_OPEN_WITH, (uint32_t)g_selected);
+                    bc_emit_event(BC_EV_OPEN_WITH, (uint32_t)g_selected);
                 }
             }
             return YES;
@@ -1923,7 +1924,7 @@ static void bc_capture_key(NSEvent *event) {
             if ((g_mode_flags & BC_MODE_ACTIONS) != 0u) {
                 bc_emit_event(BC_EV_BACK, 0);
             } else if (bc_has_selection()) {
-                bc_trigger_actions(BC_EV_ACTIONS, (uint32_t)g_selected);
+                bc_emit_event(BC_EV_ACTIONS, (uint32_t)g_selected);
             }
             return YES;
         }
@@ -1965,6 +1966,12 @@ static void bc_capture_key(NSEvent *event) {
     bc_ql_end_panel(panel);
 }
 
+- (void)applicationDidChangeScreenParameters:(NSNotification *)notification {
+    (void)notification;
+    g_open_screen = NSZeroRect;
+    if (g_panel.isVisible) bc_position_panel_for_height(g_panel.frame.size.height);
+}
+
 - (void)applicationDidResignActive:(NSNotification *)notification {
     (void)notification;
     bc_ql_handle_resign_active();
@@ -1997,14 +2004,20 @@ static void bc_capture_key(NSEvent *event) {
 
 - (void)controlTextDidChange:(NSNotification *)obj {
     (void)obj;
-    g_current_query = g_search_field.stringValue ?: @"";
+    NSString *text = [g_search_field.currentEditor.string copy] ?: g_search_field.stringValue;
+    g_details_open = NO;
+    if (!g_edit_pending) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        g_edit_pending = YES;
+    }
+    g_current_query = g_folder && !g_editing_path ? [g_folder stringByAppendingString:text] : text;
     g_selected = 0;
     bc_emit_event(BC_EV_QUERY, 0);
 }
 
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)commandSelector {
     (void)control;
-    (void)textView;
     if (commandSelector == @selector(moveDown:)) {
         bc_move_selection(1);
         return YES;
@@ -2029,6 +2042,20 @@ static void bc_capture_key(NSEvent *event) {
     }
     if (commandSelector == @selector(cancelOperation:)) {
         bc_escape();
+        return YES;
+    }
+    if (g_folder && !g_editing_path && !textView.string.length) {
+        if (commandSelector == @selector(deleteBackward:) || commandSelector == @selector(moveLeft:)) {
+            bc_emit_event(BC_EV_TAB_BACK, 0);
+            return YES;
+        }
+        if (commandSelector == @selector(moveRight:) && bc_has_selection() && (g_result_caps[g_selected] & BC_CAP_TABBABLE)) {
+            bc_emit_event(BC_EV_TAB, (uint32_t)g_selected);
+            return YES;
+        }
+    }
+    if (commandSelector == @selector(deleteBackward:) && (g_mode_flags & BC_MODE_FILE_SEARCH) && !bc_has_query_text()) {
+        bc_emit_event(BC_EV_TOGGLE_FILES, 0);
         return YES;
     }
     return NO;
@@ -2121,35 +2148,27 @@ static void bc_float(NSPanel *panel) {
 
 static NSArray *bc_backdrop_colors(void) {
     return @[
-        (__bridge id)bc_rgba(g_theme.bg_top_r, g_theme.bg_top_g, g_theme.bg_top_b, g_theme.bg_top_a).CGColor,
-        (__bridge id)bc_rgba(g_theme.bg_bot_r, g_theme.bg_bot_g, g_theme.bg_bot_b, g_theme.bg_bot_a).CGColor,
+        (__bridge id)bc_rgba(g_theme.bg_top_r, g_theme.bg_top_g, g_theme.bg_top_b, 1.0).CGColor,
+        (__bridge id)bc_rgba(g_theme.bg_bot_r, g_theme.bg_bot_g, g_theme.bg_bot_b, 1.0).CGColor,
     ];
 }
 
 static void bc_apply_theme_to_views(void) {
     if (g_panel == nil) return;
     bc_ensure_theme();
+    g_path_folder = nil;
     g_panel.appearance = [NSAppearance appearanceNamed:(g_theme.is_light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua)];
-    if (g_vev != nil) {
-        g_vev.material = g_theme.is_light ? NSVisualEffectMaterialPopover : NSVisualEffectMaterialHUDWindow;
-        g_vev.layer.borderColor = bc_rgba(g_theme.border_r, g_theme.border_g, g_theme.border_b, g_theme.border_a).CGColor;
-    }
+    g_content.layer.borderColor = bc_muted(0.23).CGColor;
     if (g_bg_gradient != nil) {
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
         g_bg_gradient.colors = bc_backdrop_colors();
-        if (g_top_sheen != nil) {
-            g_top_sheen.colors = @[
-                (__bridge id)bc_rgba(g_theme.sheen_r, g_theme.sheen_g, g_theme.sheen_b, 0.0).CGColor,
-                (__bridge id)bc_rgba(g_theme.sheen_r, g_theme.sheen_g, g_theme.sheen_b, g_theme.sheen_a).CGColor,
-                (__bridge id)bc_rgba(g_theme.sheen_r, g_theme.sheen_g, g_theme.sheen_b, 0.0).CGColor,
-            ];
-        }
         [CATransaction commit];
     }
-    if (g_divider_top != nil) {
-        g_divider_bottom.layer.backgroundColor =
-        g_divider_top.layer.backgroundColor = bc_rgba(g_theme.acc_r, g_theme.acc_g, g_theme.acc_b, g_theme.is_light ? 0.16 : 0.22).CGColor;
+    if (g_search_background != nil) {
+        g_divider_bottom.layer.backgroundColor = bc_muted(0.15).CGColor;
+        g_search_background.layer.backgroundColor = bc_muted(0.07).CGColor;
+        g_search_background.layer.borderColor = [bc_accent() colorWithAlphaComponent:0.45].CGColor;
         g_scroll_thumb.layer.backgroundColor = bc_muted(0.5).CGColor;
     }
     if (g_search_field != nil) {
@@ -2161,22 +2180,27 @@ static void bc_apply_theme_to_views(void) {
         }
     }
     if (g_empty_label != nil) {
-        g_empty_label.textColor = bc_muted(g_theme.txt_mut_a);
+        g_empty_label.textColor = g_search_field.textColor;
     }
     if (g_hint_label != nil) {
-        g_hint_label.textColor = g_empty_label.textColor;
-        g_keys_label.textColor = g_empty_label.textColor;
-        g_action_button.contentTintColor = g_empty_label.textColor;
-        g_action_button.layer.backgroundColor = bc_muted(0.13).CGColor;
-        g_context_label.textColor = g_empty_label.textColor;
-        g_heading.textColor = g_empty_label.textColor;
-        g_legend.attributedStringValue = bc_legend_text();
+        g_hint_label.textColor = bc_muted(g_theme.txt_mut_a);
+        g_keys_label.textColor = bc_muted(g_theme.is_light ? 0.92 : 0.72);
+        g_scope_button.contentTintColor = g_search_field.textColor;
+        g_scope_button.layer.backgroundColor = [bc_accent() colorWithAlphaComponent:0.24].CGColor;
+        g_primary_button.contentTintColor = g_search_field.textColor;
+        g_primary_button.layer.backgroundColor = bc_rgba(g_theme.row_bg_r, g_theme.row_bg_g, g_theme.row_bg_b, g_theme.row_bg_a).CGColor;
+        for (NSButton *button in @[g_action_button, g_browse_button, g_tool_button, g_help_button, g_preview_button, g_back_button, g_location_button, g_up_button]) {
+            button.contentTintColor = bc_muted(0.91);
+            button.layer.backgroundColor = nil;
+        }
+        g_location_button.layer.backgroundColor = bc_muted(0.07).CGColor;
+        g_legend.contentTintColor = bc_muted(0.86);
+        g_heading.textColor = bc_muted(1.0);
+        g_modified.textColor = bc_muted(0.85);
         g_whole.textColor = bc_rgba(g_theme.txt_pri_r, g_theme.txt_pri_g, g_theme.txt_pri_b, g_theme.txt_pri_a);
         bc_layout_footer();
     }
-    if (g_droplet_view != nil) {
-        [g_droplet_view setNeedsDisplay:YES];
-    }
+    g_droplet_view.image = bc_look_image(g_look, 20.0, bc_accent());
     bc_position_panel_for_height(g_panel.frame.size.height);
     bc_update_status_bar_visuals();
 }
@@ -2185,7 +2209,8 @@ static int bc_lookup_keycode(const char *k, UInt32 *out_code, NSString **out_lab
     for (int i = 0; BC_KEYS[i].name[0] != '\0'; i++) {
         if (strcmp(k, BC_KEYS[i].name) == 0) {
             *out_code = BC_KEYS[i].code;
-            *out_label = [NSString stringWithUTF8String:BC_KEYS[i].label];
+            *out_label = *out_code == kVK_Return ? @"↩" : *out_code == kVK_Tab ? @"⇥"
+                : *out_code == kVK_Escape ? @"⎋" : [NSString stringWithUTF8String:k].capitalizedString;
             return 0;
         }
     }
@@ -2238,7 +2263,7 @@ static BOOL bc_system_uses_hotkey(UInt32 code, UInt32 mods) {
 }
 
 static void bc_register_configured_hotkey(int force) {
-    if (!force && strcmp(g_cfg_hotkey, g_active_hotkey) == 0 && !g_hotkey_is_fallback &&
+    if (!force && strcmp(g_cfg_hotkey, g_active_hotkey) == 0 &&
         (g_hotkey_ref != NULL || strcmp(g_cfg_hotkey, "none") == 0)) {
         return;
     }
@@ -2246,7 +2271,6 @@ static void bc_register_configured_hotkey(int force) {
         UnregisterEventHotKey(g_hotkey_ref);
         g_hotkey_ref = NULL;
     }
-    g_hotkey_is_fallback = 0;
     strncpy(g_active_hotkey, g_cfg_hotkey, sizeof(g_active_hotkey) - 1);
     g_active_hotkey[sizeof(g_active_hotkey) - 1] = '\0';
 
@@ -2270,7 +2294,6 @@ static void bc_register_configured_hotkey(int force) {
             reg = RegisterEventHotKey(kVK_Space, optionKey, hk_id, GetApplicationEventTarget(), 0, &g_hotkey_ref);
             if (reg == noErr) {
                 g_hotkey_label = @"⌥Space";
-                g_hotkey_is_fallback = 1;
             } else {
                 g_hotkey_label = @"";
                 fprintf(stderr, "claret: Option+Space unavailable too (status=%d); use menu bar icon\n", (int)reg);
@@ -2311,12 +2334,12 @@ bc_card_t bc_card(CGFloat width, CGFloat height) {
     NSVisualEffectView *back = [[NSVisualEffectView alloc] initWithFrame:box];
     back.blendingMode = NSVisualEffectBlendingModeBehindWindow;
     back.state = NSVisualEffectStateActive;
-    back.material = g_vev.material;
+    back.material = g_theme.is_light ? NSVisualEffectMaterialPopover : NSVisualEffectMaterialHUDWindow;
     back.wantsLayer = YES;
     back.layer.cornerRadius = 10.0;
     back.layer.masksToBounds = YES;
     back.layer.borderWidth = 1.0;
-    back.layer.borderColor = g_vev.layer.borderColor;
+    back.layer.borderColor = g_content.layer.borderColor;
     NSView *tint = [[NSView alloc] initWithFrame:box];
     tint.wantsLayer = YES;
     CAGradientLayer *shade = [CAGradientLayer layer];
@@ -2360,9 +2383,82 @@ void bc_say(NSString *words) {
     });
 }
 
+@interface ClaretButton : NSButton
+@end
+
+@implementation ClaretButton
+- (void)drawRect:(NSRect)rect {
+    if (self.image) {
+        [super drawRect:rect];
+        return;
+    }
+    if (self.highlighted) {
+        [bc_muted(0.16) setFill];
+        NSRectFill(self.bounds);
+    }
+    NSString *text = self.title;
+    NSRect box = self.bounds;
+    CGFloat mid = NSMidY(box), width = box.size.width;
+    NSRange split = [text rangeOfString:@"  " options:NSBackwardsSearch];
+    if (split.location == NSNotFound) {
+        bc_draw_label(text, self.font, self.contentTintColor, 0, mid, width, NSLineBreakByTruncatingTail, NSTextAlignmentCenter);
+        return;
+    }
+    NSString *keys = [text substringFromIndex:NSMaxRange(split)];
+    text = [text substringToIndex:split.location];
+    NSFont *key = [NSFont systemFontOfSize:11];
+    CGFloat w = bc_text_width(keys, key) + 10;
+    CGFloat label = MIN(width - w - 6, bc_text_width(text, self.font) + 1);
+    CGFloat x = floor((width - label - w - 6) / 2);
+    bc_draw_label(text, self.font, self.contentTintColor, x, mid, label, NSLineBreakByTruncatingMiddle, NSTextAlignmentLeft);
+    x += label + 6;
+    [bc_muted(0.075) setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x, mid - 9, w, 18) xRadius:4 yRadius:4] fill];
+    bc_draw_label(keys, key, self == g_primary_button || self == g_legend ? self.contentTintColor : bc_muted(0.76), x, mid, w, NSLineBreakByClipping, NSTextAlignmentCenter);
+}
+@end
+
+static NSButton *bc_button(NSString *title, uint32_t event) {
+    NSButton *button = [ClaretButton buttonWithTitle:title target:g_panel action:@selector(clickAction:)];
+    button.tag = event;
+    button.bordered = NO;
+    button.focusRingType = NSFocusRingTypeNone;
+    button.font = [NSFont systemFontOfSize:12 weight:NSFontWeightLight];
+    button.lineBreakMode = NSLineBreakByTruncatingTail;
+    button.wantsLayer = YES;
+    button.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
+    button.layer.cornerRadius = 6.0;
+    button.hidden = YES;
+    [g_content addSubview:button];
+    return button;
+}
+
+static NSView *bc_rule(void) {
+    NSView *line = [[NSView alloc] initWithFrame:NSZeroRect];
+    line.wantsLayer = YES;
+    [g_content addSubview:line];
+    return line;
+}
+
+static NSTextField *bc_label(NSFont *font) {
+    NSTextField *label = [NSTextField labelWithString:@""];
+    label.font = font;
+    label.wantsLayer = YES;
+    [g_content addSubview:label];
+    return label;
+}
+
+static NSButton *bc_symbol_button(NSString *title, uint32_t event, NSString *symbol, NSCellImagePosition position) {
+    NSButton *button = bc_button(title, event);
+    button.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
+    button.imagePosition = position;
+    button.imageHugsTitle = YES;
+    return button;
+}
+
 static void bc_build_panel(void) {
     bc_ensure_theme();
-    CGFloat initH = BC_HEADER_H + BC_FOOTER_H + BC_LIST_PAD * 2 + BC_ROW_H * BC_MAX_RESULTS;
+    CGFloat initH = BC_HEADER_H + BC_FOOTER_H + BC_LIST_PAD * 2 + g_row_h * BC_MAX_RESULTS;
     g_panel = [[ClaretPanel alloc] initWithContentRect:NSMakeRect(0, 0, g_panel_w, initH)
                                                 styleMask:(NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel)
                                                   backing:NSBackingStoreBuffered
@@ -2371,104 +2467,90 @@ static void bc_build_panel(void) {
     g_panel.movableByWindowBackground = YES;
     g_panel.delegate = (id<NSWindowDelegate>)g_delegate;
 
-    NSVisualEffectView *vev = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, g_panel_w, initH)];
-    vev.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-    vev.state = NSVisualEffectStateActive;
-    vev.wantsLayer = YES;
-    vev.layer.cornerRadius = 16.0;
-    vev.layer.masksToBounds = YES;
-    vev.layer.borderWidth = 1.0;
-    g_vev = vev;
-
-    g_tint_view = [[NSView alloc] initWithFrame:vev.bounds];
-    g_tint_view.wantsLayer = YES;
-    [vev addSubview:g_tint_view];
+    NSView *content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, g_panel_w, initH)];
+    content.wantsLayer = YES;
+    content.layer.cornerRadius = 16.0;
+    content.layer.masksToBounds = YES;
+    content.layer.borderWidth = 1.0;
+    g_content = content;
+    content.autoresizesSubviews = NO;
 
     g_bg_gradient = [CAGradientLayer layer];
-    g_bg_gradient.frame = g_tint_view.bounds;
+    g_bg_gradient.frame = content.bounds;
+    g_bg_gradient.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
     g_bg_gradient.startPoint = CGPointMake(0.5, 1.0);
     g_bg_gradient.endPoint = CGPointMake(0.5, 0.0);
-    [g_tint_view.layer addSublayer:g_bg_gradient];
+    [content.layer addSublayer:g_bg_gradient];
 
-    g_top_sheen = [CAGradientLayer layer];
-    g_top_sheen.frame = NSMakeRect(24, initH - 1.5, g_panel_w - 48, 1.5);
-    g_top_sheen.startPoint = CGPointMake(0.0, 0.5);
-    g_top_sheen.endPoint = CGPointMake(1.0, 0.5);
-    [g_tint_view.layer addSublayer:g_top_sheen];
-
-    g_droplet_view = [[ClaretDropletView alloc] initWithFrame:NSMakeRect(18, initH - 39, 20, 20)];
-    [vev addSubview:g_droplet_view];
+    g_search_background = bc_rule();
+    g_search_background.layer.cornerRadius = 9;
+    g_search_background.layer.borderWidth = 1;
+    g_droplet_view = [[NSImageView alloc] initWithFrame:NSZeroRect];
+    [content addSubview:g_droplet_view];
 
     g_search_field = [[NSTextField alloc] initWithFrame:NSMakeRect(48, initH - 45, g_panel_w - 68, 30)];
+    g_search_field.wantsLayer = YES;
+    g_search_field.layerContentsRedrawPolicy = NSViewLayerContentsRedrawOnSetNeedsDisplay;
     g_search_field.bordered = NO;
     g_search_field.drawsBackground = NO;
     g_search_field.focusRingType = NSFocusRingTypeNone;
-    g_search_field.font = bc_search_font();
+    g_search_field.font = [NSFont systemFontOfSize:20];
     g_search_field.cell.wraps = NO;
     g_search_field.cell.scrollable = YES;
     g_search_field.delegate = (id<NSTextFieldDelegate>)g_delegate;
-    [vev addSubview:g_search_field];
+    [content addSubview:g_search_field];
 
-    g_divider_top = [[NSView alloc] initWithFrame:NSMakeRect(16, initH - BC_HEADER_H, g_panel_w - 32, 1)];
-    g_divider_top.wantsLayer = YES;
-    [vev addSubview:g_divider_top];
-    g_divider_bottom = [[NSView alloc] initWithFrame:NSMakeRect(16, BC_FOOTER_H, g_panel_w - 32, 1)];
-    g_divider_bottom.wantsLayer = YES;
-    [vev addSubview:g_divider_bottom];
-    g_scroll_thumb = [[NSView alloc] initWithFrame:NSZeroRect];
-    g_scroll_thumb.wantsLayer = YES;
+    g_divider_bottom = bc_rule();
+    g_scroll_thumb = bc_rule();
     g_scroll_thumb.layer.cornerRadius = 1.5;
     g_scroll_thumb.hidden = YES;
-    [vev addSubview:g_scroll_thumb];
 
-    g_row_views = [NSMutableArray arrayWithCapacity:BC_MAX_RESULTS];
     for (uint32_t i = 0; i < BC_MAX_RESULTS; i++) {
-        ClaretRowView *rv = [[ClaretRowView alloc] initWithFrame:NSMakeRect(10, 0, g_panel_w - 20, BC_ROW_H) rowIndex:i];
+        ClaretRowView *rv = [[ClaretRowView alloc] initWithFrame:NSMakeRect(10, 0, g_panel_w - 20, g_row_h) rowIndex:i];
         rv.hidden = YES;
-        [vev addSubview:rv];
-        [g_row_views addObject:rv];
+        [content addSubview:rv];
+        g_row_views[i] = rv;
     }
 
-    g_hint_label = [NSTextField labelWithString:@""];
-    g_hint_label.font = [NSFont monospacedDigitSystemFontOfSize:12.0 weight:NSFontWeightRegular];
-    g_hint_label.hidden = YES;
-    [vev addSubview:g_hint_label];
-    g_keys_label = [NSTextField labelWithString:@""];
-    g_keys_label.font = g_hint_label.font;
-    [vev addSubview:g_keys_label];
-    g_action_button = [NSButton buttonWithTitle:@"⌘K  Actions" target:g_panel action:@selector(clickAction:)];
-    g_action_button.bordered = NO;
-    g_action_button.focusRingType = NSFocusRingTypeNone;
-    g_action_button.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium];
-    g_action_button.wantsLayer = YES;
-    g_action_button.layer.cornerRadius = 6.0;
-    g_action_button.hidden = YES;
-    [vev addSubview:g_action_button];
-    g_context_label = [NSTextField labelWithString:@""];
-    g_context_label.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium];
-    g_context_label.lineBreakMode = NSLineBreakByTruncatingTail;
-    g_context_label.hidden = YES;
-    [vev addSubview:g_context_label];
-    g_heading = [NSTextField labelWithString:@"Recent apps"];
-    g_heading.font = [NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium];
-    g_heading.hidden = YES;
-    [vev addSubview:g_heading];
+    g_hint_label = bc_label([NSFont monospacedDigitSystemFontOfSize:11.5 weight:NSFontWeightRegular]);
+    g_keys_label = bc_label([NSFont systemFontOfSize:11.5 weight:NSFontWeightLight]);
+    g_action_button = bc_button(@"", BC_EV_ACTIONS);
+    g_help_button = bc_symbol_button(@"Help", BC_EV_HELP, @"questionmark.circle", NSImageLeft);
+    g_help_button.accessibilityLabel = @"Help";
+    g_help_button.toolTip = @"Help and keyboard shortcuts (⌘?)";
+    g_preview_button = bc_button(@"", BC_EV_QUICKLOOK);
+    g_primary_button = bc_button(@"", BC_EV_ACTIVATE);
+    g_primary_button.font = [NSFont systemFontOfSize:12 weight:NSFontWeightMedium];
+    g_back_button = bc_button(@"", BC_EV_BACK);
+    g_tool_button = bc_button(@"", BC_EV_TOGGLE_FILES);
+    g_scope_button = bc_symbol_button(@"Files only", BC_EV_TOGGLE_FILES, @"xmark.circle.fill", NSImageRight);
+    g_scope_button.toolTip = @"Show all results (⌘F)";
+    g_browse_button = bc_button(@"Browse folders  ⌘B", BC_EV_BROWSE_HOME);
+    g_browse_button.font = g_tool_button.font = [NSFont systemFontOfSize:11.5];
+    g_location_button = bc_button(@"", 0);
+    g_up_button = bc_button(@"", BC_EV_TAB_BACK);
+    g_path = [[NSPathControl alloc] initWithFrame:NSZeroRect];
+    g_path.editable = NO;
+    g_path.target = g_panel;
+    g_path.action = @selector(changeFolder:);
+    g_path.hidden = YES;
+    [content addSubview:g_path];
+    g_heading = bc_label([NSFont systemFontOfSize:12]);
+    g_modified = bc_label(g_heading.font);
+    g_modified.alignment = NSTextAlignmentRight;
+    g_heading.cell.usesSingleLineMode = NO;
+    g_heading.lineBreakMode = NSLineBreakByTruncatingMiddle;
     g_whole = [NSTextField wrappingLabelWithString:@""];
     g_whole.lineBreakMode = NSLineBreakByCharWrapping;
     g_whole.selectable = NO;
     g_whole.hidden = YES;
-    [vev addSubview:g_whole];
-    g_legend = [NSTextField labelWithString:@""];
-    g_legend.alignment = NSTextAlignmentRight;
-    g_legend.hidden = YES;
-    [vev addSubview:g_legend];
+    [content addSubview:g_whole];
+    g_legend = bc_button(@"", BC_EV_CHANGE_HOTKEY);
+    g_legend.toolTip = @"Change Claret’s shortcut";
 
-    g_empty_label = [NSTextField labelWithString:@""];
-    g_empty_label.font = [NSFont systemFontOfSize:13.0 weight:NSFontWeightRegular];
-    g_empty_label.hidden = YES;
-    [vev addSubview:g_empty_label];
+    g_empty_label = bc_label([NSFont systemFontOfSize:13 weight:NSFontWeightMedium]);
 
-    g_panel.contentView = vev;
+    g_panel.contentView = content;
     bc_apply_theme_to_views();
     [g_panel setAlphaValue:0.0];
     [g_panel orderFrontRegardless];
@@ -2521,14 +2603,7 @@ void bc_ui_apply_config(
         if (hlen > 0) memcpy(g_cfg_hotkey, hotkey_ptr, hlen);
         g_cfg_hotkey[hlen] = '\0';
 
-        size_t plen = placeholder_ptr != NULL ? placeholder_len : 0;
-        if (plen == 0) {
-            strcpy(g_cfg_placeholder, "Claret");
-        } else {
-            plen = bc_utf8_truncate_len((const char *)placeholder_ptr, plen, sizeof(g_cfg_placeholder) - 1);
-            memcpy(g_cfg_placeholder, placeholder_ptr, plen);
-            g_cfg_placeholder[plen] = '\0';
-        }
+        g_cfg_placeholder = placeholder_len ? bc_text(placeholder_ptr, placeholder_len) : @"Claret";
 
         uint32_t pw = panel_width;
         if (pw < 480) pw = 480;
@@ -2721,10 +2796,6 @@ int32_t bc_ui_init(uint32_t open_immediately) {
     g_apps_refresh_flag = 0;
     g_apps_delivered = 0;
     @autoreleasepool {
-        g_result_names = [NSMutableArray arrayWithCapacity:BC_MAX_RESULTS];
-        g_result_targets = [NSMutableArray arrayWithCapacity:BC_MAX_RESULTS];
-        g_result_details = [NSMutableArray arrayWithCapacity:BC_MAX_RESULTS];
-        g_result_keys = [NSMutableArray arrayWithCapacity:BC_MAX_RESULTS];
         NSApplication *app = [NSApplication sharedApplication];
         [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
         g_delegate = [[ClaretDelegate alloc] init];
@@ -2764,11 +2835,19 @@ int32_t bc_ui_init(uint32_t open_immediately) {
     return 0;
 }
 
+static void bc_finish_edit(void) {
+    if (g_edit_pending) {
+        g_edit_pending = NO;
+        [CATransaction commit];
+    }
+}
+
 int32_t bc_ui_wait_event(
     uint8_t *query_buf,
     size_t query_cap,
     bc_ui_event_t *out_ev
 ) {
+    bc_finish_edit();
     if (out_ev == NULL) {
         return -1;
     }
@@ -2857,12 +2936,13 @@ int32_t bc_ui_wait_event(
 }
 
 void bc_ui_clear_results(void) {
-    @autoreleasepool {
-        g_result_count = 0;
-        [g_result_names removeAllObjects];
-        [g_result_targets removeAllObjects];
-        [g_result_details removeAllObjects];
-        [g_result_keys removeAllObjects];
+    while (g_result_count > 0) {
+        uint32_t i = --g_result_count;
+        g_result_names[i] = nil;
+        g_result_targets[i] = nil;
+        g_result_details[i] = nil;
+        g_result_dates[i] = nil;
+        g_result_keys[i] = nil;
     }
 }
 
@@ -2883,23 +2963,17 @@ void bc_ui_push_result(
         return;
     }
     @autoreleasepool {
-        NSString *name = (name_ptr != NULL && name_len > 0)
-            ? ([[NSString alloc] initWithBytes:name_ptr length:name_len encoding:NSUTF8StringEncoding] ?: @"")
-            : @"";
-        NSString *target = (target_ptr != NULL && target_len > 0)
-            ? ([[NSString alloc] initWithBytes:target_ptr length:target_len encoding:NSUTF8StringEncoding] ?: @"")
-            : @"";
         g_result_kinds[g_result_count] = kind;
         g_result_caps[g_result_count] = caps;
         g_result_dates[g_result_count] = kind == 2 && mtime > 0 ? bc_date_words(mtime) : nil;
-        [g_result_names addObject:name];
-        [g_result_targets addObject:target];
-        NSString *detail = (caps & BC_CAP_SHOWS_HOTKEY) != 0u && g_hotkey_label.length > 0 ? [@"Currently " stringByAppendingString:g_hotkey_label] : @"";
-        if (detail_ptr != NULL && detail_len > 0) {
-            detail = [[NSString alloc] initWithBytes:detail_ptr length:detail_len encoding:NSUTF8StringEncoding] ?: @"";
+        g_result_names[g_result_count] = bc_text(name_ptr, name_len);
+        g_result_targets[g_result_count] = bc_text(target_ptr, target_len);
+        NSString *detail = bc_text(detail_ptr, detail_len);
+        if (!detail.length && (caps & BC_CAP_SHOWS_HOTKEY) && g_hotkey_label.length) {
+            detail = [@"Currently " stringByAppendingString:g_hotkey_label];
         }
-        [g_result_details addObject:detail];
-        [g_result_keys addObject:(keys_ptr != NULL ? [[NSString alloc] initWithBytes:keys_ptr length:keys_len encoding:NSUTF8StringEncoding] : nil) ?: @""];
+        g_result_details[g_result_count] = detail;
+        g_result_keys[g_result_count] = bc_text(keys_ptr, keys_len);
         g_result_count++;
     }
 }
@@ -2908,13 +2982,64 @@ static void bc_refresh_row_icons(void) {
     for (uint32_t i = 0; i < g_result_count; i++) {
         NSImage *icon = bc_icon_for_result(g_result_kinds[i], g_result_caps[i], g_result_targets[i]);
         ClaretRowView *rv = g_row_views[i];
-        if (rv.iconView.image != icon) {
-            rv.iconView.image = icon;
+        if (rv.image != icon) {
+            rv.image = icon;
         }
     }
 }
 
+static CGFloat bc_layout_page(NSString *text, BOOL fixed, CGFloat limit) {
+    if (g_page == nil) {
+        g_page = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, g_panel_w, 100)];
+        g_page.drawsBackground = NO;
+        g_page.hasVerticalScroller = YES;
+        g_page.scrollerStyle = NSScrollerStyleOverlay;
+        NSTextView *made = [[NSTextView alloc] initWithFrame:g_page.bounds];
+        made.editable = NO;
+        made.selectable = NO;
+        made.drawsBackground = NO;
+        made.textContainerInset = NSMakeSize(0, 12);
+        made.textContainer.lineFragmentPadding = 0;
+        g_page.documentView = made;
+        [g_content addSubview:g_page];
+    }
+    NSMutableParagraphStyle *roomy = [[NSMutableParagraphStyle alloc] init];
+    roomy.lineSpacing = 3.0;
+    NSFont *font = [NSFont systemFontOfSize:14.0];
+    if (fixed) {
+        font = [NSFont monospacedSystemFontOfSize:11.5 weight:NSFontWeightRegular];
+        roomy.tabStops = @[];
+        roomy.defaultTabInterval = 8.0 * font.maximumAdvancement.width;
+    }
+    NSTextView *tv = (NSTextView *)g_page.documentView;
+    [tv.textStorage setAttributedString:[[NSAttributedString alloc] initWithString:text attributes:@{
+        NSFontAttributeName: font,
+        NSForegroundColorAttributeName: bc_rgba(g_theme.txt_pri_r, g_theme.txt_pri_g, g_theme.txt_pri_b, g_theme.txt_pri_a),
+        NSParagraphStyleAttributeName: roomy,
+    }]];
+    CGFloat w = g_panel_w - 2.0 * (BC_EDGE + 3.0);
+    [tv setFrameSize:NSMakeSize(w, 10)];
+    [tv.layoutManager ensureLayoutForTextContainer:tv.textContainer];
+    CGFloat full = ceil([tv.layoutManager usedRectForTextContainer:tv.textContainer].size.height) + 24.0;
+    CGFloat h = MIN(full, limit);
+    [tv setFrameSize:NSMakeSize(w, full)];
+    g_page.frame = NSMakeRect(BC_EDGE + 3.0, BC_FOOTER_H, w, h);
+    g_page.hidden = NO;
+    g_page.accessibilityLabel = text;
+    return h;
+}
+
 static CGFloat bc_whole_height(CGFloat listH) {
+    if (g_details_open) {
+        g_whole.stringValue = g_folder ? @"Type to filter this folder. Return opens the selection.\nWith an empty filter, Left goes up and Right enters a folder." : g_search_context;
+        g_whole.font = [NSFont systemFontOfSize:13];
+        CGFloat height = ceil([g_whole.cell cellSizeForBounds:NSMakeRect(0, 0, g_panel_w - 2 * BC_EDGE, CGFLOAT_MAX)].height) + 14;
+        CGFloat room = MIN(260, g_open_screen.size.height - listH - BC_HEADER_H - BC_FOOTER_H - g_heading_h - 48);
+        if (height <= room) return height;
+        CGFloat h = bc_layout_page(g_whole.stringValue, NO, MAX(48, room));
+        [g_page.contentView scrollToPoint:NSZeroPoint];
+        return h;
+    }
     if ((g_mode_flags & BC_MODE_CAREFUL) == 0u) {
         return 0.0;
     }
@@ -2932,10 +3057,52 @@ void bc_ui_render_results(uint32_t mode_flags) {
         bc_set_capture(0);
         g_page_keys = nil;
         g_page.hidden = YES;
-        if ((g_mode_flags ^ mode_flags) & BC_MODE_BROWSING) {
-            [g_droplet_view setNeedsDisplay:YES];
-        }
+        BOOL changed = ((g_mode_flags ^ mode_flags) & (BC_MODE_FILE_SEARCH | BC_MODE_BROWSING)) != 0u;
         g_mode_flags = mode_flags;
+        NSString *field = g_current_query;
+        if ((mode_flags & BC_MODE_BROWSING) && ![g_current_query isEqualToString:@"~"]) {
+            NSRange slash = [g_current_query rangeOfString:@"/" options:NSBackwardsSearch];
+            if (slash.location != NSNotFound) {
+                NSString *folder = [g_current_query substringToIndex:NSMaxRange(slash)];
+                if (!g_folder) changed = YES;
+                g_folder = folder;
+                if (![folder isEqualToString:g_path_folder]) {
+                    g_path_folder = folder;
+                    NSMutableArray *items = [NSMutableArray array];
+                    NSArray *parts = [[folder substringToIndex:slash.location] componentsSeparatedByString:@"/"];
+                    for (NSString *name in parts) {
+                        NSPathControlItem *item = [NSPathControlItem new];
+                        NSString *label = items.count ? name : [folder hasPrefix:@"~"] ? @"Home" : @"Mac";
+                        BOOL last = items.count + 1 == parts.count;
+                        item.attributedTitle = [[NSAttributedString alloc] initWithString:label attributes:@{
+                            NSFontAttributeName:[NSFont systemFontOfSize:13 weight:last ? NSFontWeightSemibold : NSFontWeightRegular],
+                            NSForegroundColorAttributeName:last ? g_search_field.textColor : bc_muted(0.92),
+                            NSUnderlineStyleAttributeName:@(last ? NSUnderlineStyleNone : NSUnderlineStyleSingle)
+                        }];
+                        [items addObject:item];
+                    }
+                    g_path.pathItems = items;
+                }
+                BOOL filtered = g_current_query.length > folder.length;
+                if (!filtered) g_editing_path = NO;
+                if (!g_editing_path && (g_sync_query || [g_search_field.stringValue hasPrefix:folder])) {
+                    field = [g_current_query substringFromIndex:folder.length];
+                    g_sync_query = YES;
+                }
+                bc_set_button(g_up_button, filtered ? @"Clear filter  ⌘↑" : @"Go up  ⌘↑", BC_EV_TAB_BACK);
+                g_up_button.toolTip = g_search_context;
+            }
+        } else {
+            g_folder = nil;
+            g_editing_path = NO;
+        }
+        if (g_sync_query) {
+            bc_focus_search_editor(field, YES, g_pending_select_all != 0, NO);
+            if (g_panel.isVisible) g_pending_select_all = 0;
+            g_sync_query = NO;
+        }
+        if (!bc_has_locations() && !g_folder) g_details_open = NO;
+        if (changed || g_title_waits) bc_apply_placeholder();
         if (g_note_is_new && (mode_flags & BC_MODE_CAREFUL) != 0u) {
             bc_hold_for_reading();
         }
@@ -2944,38 +3111,61 @@ void bc_ui_render_results(uint32_t mode_flags) {
         if (g_selected >= (int32_t)g_result_count) {
             g_selected = 0;
         }
+        g_row_h = (mode_flags & BC_MODE_BROWSING) ? 36.0 : BC_ROW_H;
         for (uint32_t i = 0; i < g_result_count; i++) {
             ClaretRowView *rv = g_row_views[i];
             NSString *nm = g_result_names[i];
-            if (![rv.titleLabel.stringValue isEqualToString:nm]) {
-                rv.titleLabel.stringValue = nm;
-                if (rv.pathLabel.stringValue.length > 0) {
-                    rv.lastSelected = -1;
-                }
-            }
-            rv.runningDot.hidden = (g_result_caps[i] & BC_CAP_RUNNING) == 0;
+            NSString *detail = bc_row_detail(i);
+            if (detail.length && (g_result_kinds[i] == 2 || g_result_kinds[i] == 3)) g_row_h = 48.0;
+            g_result_details[i] = detail;
+            NSString *title = detail.length ? [NSString stringWithFormat:@"%@  %@", nm, detail] : nm;
+            if (detail.length && g_result_dates[i]) title = [NSString stringWithFormat:@"%@  ·  Modified %@", title, g_result_dates[i]];
+            if (![rv.title isEqualToString:title]) rv.title = title;
+            NSString *path = (g_result_kinds[i] == 2 || g_result_kinds[i] == 3) ? g_result_targets[i] : nil;
+            if (path != rv.toolTip && ![path isEqualToString:rv.toolTip]) rv.toolTip = path;
         }
         bc_refresh_row_icons();
 
-        CGFloat listH = MAX(1u, g_result_count) * BC_ROW_H + BC_LIST_PAD * 2;
-        g_empty_label.hidden = (g_result_count > 0);
-        if (g_result_count == 0) {
-            BOOL finder = (g_mode_flags & BC_MODE_FINDER) != 0u;
-            g_empty_label.alignment = finder ? NSTextAlignmentLeft : NSTextAlignmentCenter;
-            g_empty_label.frame = bc_label_frame(g_empty_label, BC_EDGE, BC_FOOTER_H + BC_LIST_PAD + BC_ROW_H * 0.5, (g_panel_w - BC_EDGE * 2) * (finder ? 0.5 : 1.0));
-            g_empty_label.stringValue = (g_mode_flags & BC_MODE_ACTIONS) != 0u ? @"No choices available."
-                : finder ? @"No local matches" : @"Type part of a name to start searching.";
+        BOOL browsing = (mode_flags & BC_MODE_BROWSING) != 0u;
+        CGFloat listH = MAX(browsing ? 2u : 1u, g_result_count) * g_row_h + BC_LIST_PAD * 2 + (bc_single_file() ? 24 : 0);
+        BOOL finder = (mode_flags & BC_MODE_FINDER) != 0u;
+        g_empty_label.hidden = g_result_count || (finder && !browsing);
+        if (!g_empty_label.hidden) {
+            g_empty_label.stringValue = (mode_flags & BC_MODE_ACTIONS) ? @"No choices available."
+                : browsing ? (finder ? @"No matches in this folder" : @"No items to show in this folder") : @"Type a name to search";
+            g_empty_label.frame = bc_label_frame(g_empty_label, BC_EDGE, BC_FOOTER_H + listH * 0.5, g_panel_w - BC_EDGE * 2);
         }
-        g_heading_h = bc_is_welcome() && (g_result_caps[0] & BC_CAP_RUNNING) != 0u ? 22.0 : 0.0;
+        g_heading_h = 30;
+        if ((mode_flags & BC_MODE_FILTER) && !bc_is_welcome() && (g_result_count || bc_has_locations())) {
+            g_heading.stringValue = finder ? @"No matches in Claret"
+                : g_note.length && !bc_has_locations() ? g_note
+                : g_total == 1 ? @"1 result" : g_total > g_result_count ? [NSString stringWithFormat:@"Results %u–%u", g_first + 1, g_first + g_result_count] : [NSString stringWithFormat:@"%u results", g_total];
+        } else if (mode_flags & BC_MODE_HELP) {
+            g_heading_h = [g_search_context containsString:@"\n"] ? 46 : 26;
+            g_heading.stringValue = g_search_context;
+        } else if ((mode_flags & BC_MODE_ACTIONS) && g_search_context.length) {
+            g_heading.stringValue = bc_display_parent_path(g_search_context);
+        } else if (bc_is_welcome()) {
+            BOOL running = YES;
+            for (uint32_t i = 0; i < g_result_count; i++) {
+                running &= (g_result_caps[i] & BC_CAP_RUNNING) != 0u;
+            }
+            NSString *title = running ? @"Running apps" : @"Recent";
+            if (![title isEqualToString:g_heading.stringValue]) g_heading.stringValue = title;
+            bc_set_button(g_legend, [@"Open Claret with  " stringByAppendingString:g_hotkey_label], BC_EV_CHANGE_HOTKEY);
+        } else {
+            if (!g_folder) g_heading_h = 0;
+        }
         g_whole_h = bc_whole_height(listH);
         bc_position_panel_for_height(BC_HEADER_H + BC_FOOTER_H + listH + g_heading_h + g_whole_h);
         g_scroll_thumb.hidden = g_total <= g_result_count;
         if (!g_scroll_thumb.hidden) {
-            CGFloat track = (CGFloat)g_result_count * BC_ROW_H;
+            CGFloat track = (CGFloat)g_result_count * g_row_h;
             CGFloat h = MAX(28.0, track * (CGFloat)g_result_count / (CGFloat)g_total);
             CGFloat down = (track - h) * (CGFloat)g_first / (CGFloat)(g_total - g_result_count);
             g_scroll_thumb.frame = NSMakeRect(g_panel_w - 7.0, BC_FOOTER_H + BC_LIST_PAD + track - h - down, 3.0, h);
         }
+        bc_finish_edit();
         if (g_announce) {
             g_announce = NO;
             bc_announce_selection();
@@ -2988,25 +3178,16 @@ void bc_ui_set_note(const uint8_t *note_ptr, size_t note_len, uint32_t first, ui
     g_total = total;
     g_note_is_new = YES;
     @autoreleasepool {
-        g_note = (note_ptr != NULL && note_len > 0)
-            ? ([[NSString alloc] initWithBytes:note_ptr length:note_len encoding:NSUTF8StringEncoding] ?: @"")
-            : @"";
+        g_note = bc_text(note_ptr, note_len);
     }
 }
 
 void bc_ui_set_header(const uint8_t *title_ptr, size_t title_len, const uint8_t *context_ptr, size_t context_len) {
     @autoreleasepool {
-        g_search_context = context_len > 0
-            ? ([[NSString alloc] initWithBytes:context_ptr length:context_len encoding:NSUTF8StringEncoding] ?: @"")
-            : @"";
-        NSString *t = (title_ptr != NULL && title_len > 0)
-            ? ([[NSString alloc] initWithBytes:title_ptr length:title_len encoding:NSUTF8StringEncoding] ?: @"")
-            : @"";
-        if (![t isEqualToString:g_title] || (g_title_waits && g_search_field.stringValue.length == 0)) {
-            g_title = t;
-            bc_apply_placeholder();
-            [g_droplet_view setNeedsDisplay:YES];
-        }
+        g_search_context = bc_text(context_ptr, context_len);
+        NSString *t = bc_text(title_ptr, title_len);
+        if (![t isEqualToString:g_title]) g_title_waits = YES;
+        g_title = t;
     }
 }
 
@@ -3014,7 +3195,7 @@ void bc_ui_show_notice(const uint8_t *msg_ptr, size_t msg_len, uint32_t capture)
     @autoreleasepool {
         bc_ui_clear_results();
         bc_ui_render_results(0u);
-        g_empty_label.stringValue = [[NSString alloc] initWithBytes:msg_ptr length:msg_len encoding:NSUTF8StringEncoding] ?: @"";
+        g_empty_label.stringValue = bc_text(msg_ptr, msg_len);
         bc_set_capture(capture != 0u ? 1 : 0);
         bc_layout_footer();
     }
@@ -3027,47 +3208,11 @@ void bc_ui_show_page(const uint8_t *text_ptr, size_t text_len, const uint8_t *ot
             bc_ui_render_results(BC_MODE_ACTIONS);
             g_empty_label.hidden = YES;
         }
-        if (g_page == nil) {
-            g_page = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, g_panel_w, 100)];
-            g_page.drawsBackground = NO;
-            g_page.hasVerticalScroller = YES;
-            g_page.scrollerStyle = NSScrollerStyleOverlay;
-            NSTextView *made = [[NSTextView alloc] initWithFrame:g_page.bounds];
-            made.editable = NO;
-            made.selectable = NO;
-            made.drawsBackground = NO;
-            made.textContainerInset = NSMakeSize(0, 12);
-            made.textContainer.lineFragmentPadding = 0;
-            g_page.documentView = made;
-            [g_vev addSubview:g_page];
-        }
         BOOL busy = g_page_busy, ended = !busy && text_len > 0;
         NSString *other = other_len > 0 && (early != 0u || ended) ? [bc_text(other_ptr, other_len) stringByAppendingString:@"  ·  "] : @"";
         g_page_keys = [other stringByAppendingString:busy ? @"↑↓ to scroll  ·  Esc or click away to stop" : ended ? @"↑↓ to scroll  ·  Return to copy  ·  Esc to go back" : @"Esc to go back"];
         NSString *text = text_len > 0 ? bc_text(text_ptr, text_len) : @"Working…";
-        NSMutableParagraphStyle *roomy = [[NSMutableParagraphStyle alloc] init];
-        roomy.lineSpacing = 3.0;
-        NSFont *font = [NSFont systemFontOfSize:14.0];
-        if (g_page_fixed) {
-            font = [NSFont monospacedSystemFontOfSize:11.5 weight:NSFontWeightRegular];
-            roomy.tabStops = @[];
-            roomy.defaultTabInterval = 8.0 * font.maximumAdvancement.width;
-        }
-        NSTextView *tv = (NSTextView *)g_page.documentView;
-        [tv.textStorage setAttributedString:[[NSAttributedString alloc] initWithString:text attributes:@{
-            NSFontAttributeName: font,
-            NSForegroundColorAttributeName: bc_rgba(g_theme.txt_pri_r, g_theme.txt_pri_g, g_theme.txt_pri_b, g_theme.txt_pri_a),
-            NSParagraphStyleAttributeName: roomy,
-        }]];
-        CGFloat w = g_panel_w - 2.0 * (BC_EDGE + 3.0);
-        [tv setFrameSize:NSMakeSize(w, 10)];
-        [tv.layoutManager ensureLayoutForTextContainer:tv.textContainer];
-        CGFloat full = ceil([tv.layoutManager usedRectForTextContainer:tv.textContainer].size.height) + 24.0;
-        CGFloat h = MIN(full, 380.0);
-        [tv setFrameSize:NSMakeSize(w, full)];
-        g_page.frame = NSMakeRect(BC_EDGE + 3.0, BC_FOOTER_H, w, h);
-        g_page.hidden = NO;
-        g_page.accessibilityLabel = text;
+        CGFloat h = bc_layout_page(text, g_page_fixed, 380);
         bc_position_panel_for_height(BC_HEADER_H + BC_FOOTER_H + h);
     }
 }
@@ -3103,25 +3248,19 @@ void bc_ui_hide(void) {
 
 void bc_ui_set_query(const uint8_t *query_ptr, size_t query_len, uint32_t select_all) {
     @autoreleasepool {
-        NSString *q = (query_ptr != NULL && query_len > 0)
-            ? ([[NSString alloc] initWithBytes:query_ptr length:query_len encoding:NSUTF8StringEncoding] ?: @"")
-            : @"";
+        NSString *q = bc_text(query_ptr, query_len);
+        g_details_open = NO;
         g_current_query = q;
+        g_editing_path = NO;
         g_selected = 0;
         g_pending_select_all = (select_all != 0u) ? 1 : 0;
-        if (g_search_field != nil) {
-            if (g_panel != nil && g_panel.isVisible) {
-                bc_focus_search_editor(q, YES, select_all != 0u, NO);
-                g_pending_select_all = 0;
-            } else {
-                g_search_field.stringValue = q;
-            }
-        }
+        g_sync_query = YES;
         bc_wake_if_deferred_ready();
     }
 }
 
 void bc_ui_shutdown(void) {
+    bc_finish_edit();
     atomic_store(&g_should_stop, 1);
     bc_stop_outside_click_watch();
     bc_actions_shutdown();
@@ -3147,7 +3286,6 @@ void bc_ui_shutdown(void) {
         g_cfg_watch_dir[0] = '\0';
     }
     strcpy(g_active_hotkey, "__unset__");
-    g_hotkey_is_fallback = 0;
     if (g_sigterm_src != nil) {
         dispatch_source_cancel(g_sigterm_src);
         g_sigterm_src = nil;
@@ -3166,6 +3304,7 @@ void bc_ui_shutdown(void) {
     g_pending_select_all = 0;
     g_laid_out_w = 0.0;
     g_laid_out_h = 0.0;
+    g_open_screen = NSZeroRect;
     g_files_ready_flag = 0;
     g_recent_ready_flag = 0;
     g_apps_refresh_flag = 0;

@@ -1283,40 +1283,55 @@ priv fn load_live_index(home: str, cfg: Config, boosts: BoostLookup, app_names: 
     if !home.is_empty() {
         scan_app_dir(std.path.join(home, "Applications"), app_names, mut seen, mut names, mut targets, mut initials, mut hot, mut cold, boosts, mut id_scratch)
     }
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Search Files", "search files", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Edit Config", "open config", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Reload Config", "reload config", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Help", "show help", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Change Claret's Shortcut", "change shortcut", boosts, mut id_scratch)
-    push_cmd_alias(mut names, mut targets, mut initials, mut hot, mut cold, "Change Shortcut")
-    push_cmd_alias(mut names, mut targets, mut initials, mut hot, mut cold, "Shortcut")
-    push_cmd_alias(mut names, mut targets, mut initials, mut hot, mut cold, "Hotkey")
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Change Claret's Look", "change look", boosts, mut id_scratch)
-    push_cmd_alias(mut names, mut targets, mut initials, mut hot, mut cold, "Change Symbol and Color")
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Cartridges", "choose cartridges", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Sleep", "shell:${sleep_cmd()}", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Start Screen Saver", "shell:${screen_saver_cmd()}", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Toggle Dark Mode", "shell:${dark_mode_cmd()}", boosts, mut id_scratch)
-    push_cmd_alias(mut names, mut targets, mut initials, mut hot, mut cold, "Toggle Light Mode")
-    push_cmd_alias(mut names, mut targets, mut initials, mut hot, mut cold, "Toggle Theme")
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Window: Left Half", "left half", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Window: Right Half", "right half", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Window: Top Half", "top half", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Window: Bottom Half", "bottom half", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Window: Top-Left Quarter", "top left", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Window: Top-Right Quarter", "top right", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Window: Bottom-Left Quarter", "bottom left", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Window: Bottom-Right Quarter", "bottom right", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Window: Left Third", "left third", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Window: Center Third", "center third", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Window: Right Third", "right third", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Window: Center Two-Thirds", "center two thirds", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Maximize Window", "maximize", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Center Window", "center", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Window: Next Display", "move to display", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Window: Previous Display", "move to previous display", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Close Window, Then Mission Control", "close window mission control", boosts, mut id_scratch)
-    push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, "Kill Process", "kill process cpu", boosts, mut id_scratch)
+    for entry in [
+        ("Search Files", "search files"),
+        ("Files only", ""),
+        ("Edit Config", "open config"),
+        ("Reload Config", "reload config"),
+        ("Help", "show help"),
+        ("Change Claret's Shortcut", "change shortcut"),
+        ("Change Shortcut", ""),
+        ("Shortcut", ""),
+        ("Hotkey", ""),
+        ("Change Claret's Look", "change look"),
+        ("Change Symbol and Color", ""),
+        ("Cartridges", "choose cartridges"),
+        ("Sleep", "shell:${sleep_cmd()}"),
+        ("Start Screen Saver", "shell:${screen_saver_cmd()}"),
+        ("Toggle Dark Mode", "shell:${dark_mode_cmd()}"),
+        ("Toggle Light Mode", ""),
+        ("Toggle Theme", ""),
+        ("Browse folders", "help:~/"),
+        ("Saved scripts", "help:!"),
+        ("Run a saved script", ""),
+        ("Search Google", "help:g "),
+        ("Web search", ""),
+        ("Search GitHub", "help:gh "),
+        ("Window: Left Half", "left half"),
+        ("Window: Right Half", "right half"),
+        ("Window: Top Half", "top half"),
+        ("Window: Bottom Half", "bottom half"),
+        ("Window: Top-Left Quarter", "top left"),
+        ("Window: Top-Right Quarter", "top right"),
+        ("Window: Bottom-Left Quarter", "bottom left"),
+        ("Window: Bottom-Right Quarter", "bottom right"),
+        ("Window: Left Third", "left third"),
+        ("Window: Center Third", "center third"),
+        ("Window: Right Third", "right third"),
+        ("Window: Center Two-Thirds", "center two thirds"),
+        ("Maximize Window", "maximize"),
+        ("Center Window", "center"),
+        ("Window: Next Display", "move to display"),
+        ("Window: Previous Display", "move to previous display"),
+        ("Close Window, Then Mission Control", "close window mission control"),
+        ("Kill Process", "kill process cpu"),
+    ] {
+        if entry.1.is_empty() {
+            push_cmd_alias(mut names, mut targets, mut initials, mut hot, mut cold, entry.0)
+        } else {
+            push_cmd(mut names, mut targets, mut initials, mut hot, mut cold, entry.0, entry.1, boosts, mut id_scratch)
+        }
+    }
     let ci: u64 = 0u64
     while ci < cfg.commands.len() {
         let cc = cfg.commands[ci]

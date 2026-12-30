@@ -27,10 +27,12 @@ https://github.com/user-attachments/assets/98524576-e66b-410a-b7f4-dc8b83640998
 - Opens and closes as a true nonactivating `NSPanel` (`canBecomeMainWindow = NO`, `animationBehavior = None`, outside-click global monitor, startup surface pre-warm, memoized row views) with zero macOS app activation switching, zero `[NSApp hide:nil]` handoff stalls, and a single atomic paint per open.
 - Dismisses immediately on `Return` with async app launching, window commands, and background frecency and query-history writes so activation never stalls the UI. Reopening within 10 seconds after blur or hotkey toggle resumes the last query selected for instant overwrite (`resume_secs` in config, `0` to disable).
 - Finds apps by the name macOS shows and by the names they also go by, so a renamed app still turns up under its old name (`cursor` and `grok build` both find Grok Build). Claret also remembers the names each app has had on this Mac (`~/.local/state/claret/app_names.tsv`), so an app that renames itself without saying so is still found by the old one.
-- Switches between apps: running apps have a dot under their icon, and the app you used before the current one is first in the list, so opening Claret and pressing `Return` goes back to it.
+- Puts the previous app first so you can open Claret and press `Return` to switch back. A matching app that is already open says **Running**.
 - Shows up to three matching files under the apps once you type three characters.
-- Searches user files when you type `>` (or choose `Search Files`) using a background walker that caches to `~/.local/state/claret/files.bin` (`0600`) and refreshes `Desktop` and `Downloads` asynchronously on open. Supports diacritics, macOS NFD paths, Damerau-1 typo fallback, noise-file downranking, slash paths (`> downloads/pdf`), space-separated folder and filename terms in any order (`> downloads invoice` or `> invoice downloads`), and acronyms (`> lphl`).
-- Browses any directory live when you type `~/` or `/`.
+- Click **Files only** or press `Cmd+F` to narrow the same words to files and folders. Try `downloads invoice`, `invoice downloads`, `downloads/pdf` or an acronym like `lphl`. Click the × beside **Files only** or press `Cmd+F` again to keep the words and search everything.
+- Click **Browse folders** or press `Cmd+B` to start at Home. Type to filter the current folder. Click a folder or press `Return` to enter it. Click a parent folder in the path to go back. Press `Esc` to return to the search you left.
+- You can also type `browse folders`, `files only`, `web search`, `search github` or `saved scripts` and press `Return` to open that tool.
+- Searches files using a background walker that saves a private index in `~/.local/state/claret/files.bin` (`0600`). Claret refreshes Desktop and Downloads in the background on open. Folder browsing reads the folder directly.
 - Opens a file in the app you choose with `Cmd+O`. Press `Cmd+K` for more actions, including quitting a running app.
 - Has 10 looks to choose from, each a symbol with a matching color: type `look` and press `Return`.
 - Runs everyday Mac commands: `Sleep`, `Start Screen Saver`, and `Toggle Dark Mode`.
@@ -44,7 +46,7 @@ Measured on Apple M4 Max (macOS 27.3, commit `65e674b`, built with `--opt=z`):
 | What | Result |
 |---|---:|
 | App and command search, 2.1k entries (`eval/corpus.tsv`, 40 q) | `0.33 us` p50, `5.9 us` p95 |
-| File search, 100k real files (`>`, 13 q) | `1.92 ms` p50, `4.12 ms` p95 |
+| File search, 100k real files (Files only, 13 q) | `1.92 ms` p50, `4.12 ms` p95 |
 | Stripped CLI | `697.8 KiB`, `2.27 MiB` peak RSS, `4.72 ms` fresh process |
 | App binaries (`claret` and `libclaret_ui.dylib`) | `970,208` bytes |
 | Memory and CPU at idle | `19.0 MB`, `0.0%` |
@@ -60,7 +62,7 @@ These are v0.4.0 figures (commit `9518bcb`, built with `--opt=s`), from interlea
 | 2.1k launcher (`eval/corpus.tsv`, 40 q) | **0.23 us** | 7.19 us | 35.47 us | 19.09 us | 66.53 us |
 | 13k UE4 paths (20 q) | **4.44 us** | 50.01 us | 86.69 us | 223.45 us | 404.97 us |
 | 47k Steam titles (20 q) | **34.69 us** | 352.94 us | 137.72 us | 1,561.14 us | 1,655.95 us |
-| 69k real files (`>` `FileIndex`, 13 q) | **37.56 us** | 979.44 us | 298.41 us | 3,288.88 us | 6,671.00 us |
+| 69k real files (`FileIndex`, 13 q) | **37.56 us** | 979.44 us | 298.41 us | 3,288.88 us | 6,671.00 us |
 
 See [BENCHMARKS.md](BENCHMARKS.md) for the full 8-arm suite, how the build setting changes size and speed, v2 hill-climb trajectory, and reproducible commands.
 
@@ -130,7 +132,7 @@ placeholder	Launch
 width	680
 resume_secs	10
 
-# Extra folders to index for `>` file search, and extra directory names to skip
+# Extra folders to index for file search, and extra directory names to skip
 folder	~/Work
 skip	.venv
 # default_folders	off
@@ -170,10 +172,13 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 | `Option+Up` / `Option+Down` | Jump eight rows. Every list scrolls when there are more results than fit |
 | `Return` | Open or switch to app, or open file, folder, or command. While browsing, go into a folder. With no match, search in Finder |
 | `Cmd+F` | Narrow a search to files and folders. Press again to search everything |
-| `>` or `Space` before typing | Start a file search |
-| `~/` or `/` | Browse folders live |
+| `Space` before typing | Start a file search |
+| `Cmd+B`, `~/` or `/` | Browse live folders from Home or the disk root |
+| `Cmd+L` while browsing | Edit the full path. Press `Esc` to return to filtering |
+| `Cmd+I` with file results or no matches | Show or hide the folders Claret searches |
 | `Tab` or `Cmd+Down` on a folder | Look inside |
-| `Shift+Tab` or `Cmd+Up` | Go up a folder, or browse the parent of a selected file or folder |
+| `Right` / `Left` with an empty folder filter | Enter the selected folder or go up one level |
+| `Shift+Tab` or `Cmd+Up` | Clear the folder filter, move up a folder or browse the parent of a search result |
 | `Cmd+O` on a file | Choose an app to open it with |
 | `Cmd+G` | Preview a Google search with the current words. Press again to go back to local search |
 | `g weather` or `gh claret` | Search Google or GitHub. Press `Return` to open the search |
@@ -187,10 +192,10 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 | Drag a file or folder | Drop a copy into an email, a chat or a Finder folder |
 | `Cmd+R` | Refresh apps, files, and config |
 | `Cmd+,` | Edit config (`~/.config/claret/config.tsv`) |
-| `Esc` | Clear or close |
+| `Esc` | Back out of a panel, clear a search or close Claret |
 | `Cmd+W` / `Cmd+Q` | Close the window. Claret keeps running; quit it from the menu bar icon |
 
-Type `help` or `?` to see how to use Claret.
+Click **Help**, type `help` or press `Cmd+?` while searching. Choose **Web search and scripts** for Google, GitHub and saved scripts. **Settings** opens appearance, add-ons and the settings file. Type `shortcut` and press `Return` to change the keys that open Claret.
 
 Click **Actions** to see the options for a search result. If there are no local matches, click **Search in Finder** or press `Return`.
 
