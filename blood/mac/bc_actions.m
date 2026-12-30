@@ -471,6 +471,13 @@ int32_t bc_ui_open_with(const uint8_t *path_ptr, size_t path_len, const uint8_t 
             return -1;
         }
         uint64_t gen = ++g_launch_gen;
+        if ([path hasSuffix:@"/"]) {
+            BOOL directory = NO;
+            if (![[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&directory] || !directory) {
+                bc_fail(gen, bc_gone(path));
+                return -1;
+            }
+        }
         [[NSWorkspace sharedWorkspace] openURLs:@[ [NSURL fileURLWithPath:path] ]
                            withApplicationAtURL:[NSURL fileURLWithPath:app]
                                   configuration:[NSWorkspaceOpenConfiguration configuration]

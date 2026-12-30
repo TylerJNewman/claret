@@ -1322,7 +1322,7 @@ test "Cmd+K lists actions for a row, runs them on that row, and Esc returns to t
     assert st.mode is PanelMode.Actions { .. }
     let acts = Vec.new<UiRow>()
     action_rows(rows[0], false, mut acts)
-    assert acts.len() == 7u64 && acts[6].target == "act:browse"
+    assert acts.len() == 8u64 && acts[6].target == "act:browse" && acts[7].target == "act:name"
     assert (row_caps_of(1u8, acts[0].target) & cap_dismiss_on_activate()) != 0u32
     let sticky = Vec.new<UiRow>()
     action_rows(UiRow { kind: 1u8, name: "Search Files", target: "search files", id: "cmd:Search Files", score: 1, entry_idx: 0u64, mtime: 0u64 }, false, mut sticky)
@@ -1385,7 +1385,7 @@ test "filtering Actions and Open With keeps the source file and the full list" {
     assert narrow.len() == 1u64 && narrow[0] is LauncherEffect.RenderChoices { load: false }
     filter_choices(choices, st.choice_filter, mut rows)
     assert rows.len() == 1u64 && rows[0].target == "act:openwith"
-    assert choices.len() == 7u64
+    assert choices.len() == 8u64
     let pick = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1000u64 }, rows)
     assert pick[1] is LauncherEffect.RenderChoices { load: true }
     assert st.choice_filter.is_empty()
@@ -1553,7 +1553,7 @@ test "Return on an empty search opens Finder, and Cmd+K can copy the file itself
     let acts = Vec.new<UiRow>()
     action_rows(UiRow { kind: 2u8, name: "a.txt", target: "/a.txt", id: "file:/a.txt", score: 1, entry_idx: 0u64, mtime: 0u64 }, false, mut acts)
     assert acts[4].target == "act:copyfile"
-    assert list_note(0u64, 8u64, 17u64) == "17 items"
+    assert list_note(0u64, 8u64, 17u64) == "1–8 of 17"
     assert list_note(6u64, 8u64, 14u64) == "7–14 of 14"
     assert list_note(0u64, 3u64, 3u64).is_empty()
 }
@@ -1655,6 +1655,41 @@ test "Esc clears the search so reopening starts empty" {
     assert closed[1] is LauncherEffect.RenderQuery { query: "" }
     let reopened = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1003u64, cfg_stamp: 100u64 }, rows)
     assert reopened[0] is LauncherEffect.SyncQuery { query: "", select_all: false }
+}
+
+test "Terminal takes a folder and Copy Name keeps the complete name" {
+    let st = make_launcher_state("/home/u", default_config(), 0u64, 100u64, 1000u64)
+    let rows = Vec.new<UiRow>()
+    rows.push(UiRow { kind: 3u8, name: "My Trips", target: "/home/u/My Trips", id: "file:/home/u/My Trips", score: 1, entry_idx: 0u64, mtime: 0u64 })
+    rows.push(UiRow { kind: 2u8, name: "a.b.txt", target: "/home/u/a.b.txt", id: "file:/home/u/a.b.txt", score: 1, entry_idx: 1u64, mtime: 0u64 })
+    let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1001u64, cfg_stamp: 100u64 }, rows)
+    let denied = step_launcher(mut st, decode_ui_event_test(28u32, 1u32), rows)
+    assert denied.is_empty()
+    let directory = step_launcher(mut st, decode_ui_event_test(28u32, 0u32), rows)
+    assert directory[1] is LauncherEffect.ExecuteSecondary { op: SecondaryOp.Terminal, .. }
+    let choices = Vec.new<UiRow>()
+    let matches = Vec.new<UiRow>()
+    for index in [0u64, 1u64] {
+        action_rows(rows[index], false, mut choices)
+        filter_choices(choices, "terminal", mut matches)
+        if index == 0u64 {
+            assert matches.len() == 1u64 && matches[0].target == "act:terminal"
+        } else {
+            assert matches.is_empty()
+        }
+        filter_choices(choices, "name", mut matches)
+        assert matches.len() == 1u64 && matches[0].target == "act:name"
+        let _ = step_launcher(mut st, LauncherEvent.Shown { now_ts: 1003u64, cfg_stamp: 100u64 }, rows)
+        let _ = step_launcher(mut st, LauncherEvent.ShowActions { row_index: index }, rows)
+        let run = step_launcher(mut st, LauncherEvent.ActivateRow { row_index: 0u64, now_ts: 1004u64 }, matches)
+        match run[1] {
+            LauncherEffect.ExecuteSecondary { op, row, .. } => {
+                assert op is SecondaryOp.CopyName
+                assert row.name == rows[index].name
+            }
+            _ => { assert false }
+        }
+    }
 }
 
 test "Tab opens a folder row and does nothing on a file row" {
@@ -1853,6 +1888,7 @@ test "decode_ui_event maps every BC_EV code to its launcher event" {
     assert decode_ui_event_test(25u32, 0u32) is LauncherEvent.Navigate { query: "~/" }
     assert decode_ui_event_test(26u32, 0u32) is LauncherEvent.Navigate { query: "?" }
     assert decode_ui_event_test(27u32, 0u32) is LauncherEvent.ChangeHotkey
+    assert decode_ui_event_test(28u32, 1u32) is LauncherEvent.RowSecondary { op: SecondaryOp.Terminal, row_index: 1u64, now_ts: 1000u64 }
     assert decode_ui_event_test(17u32, 0u32) is LauncherEvent.HotkeyPicked { spec: "typed" }
 }
 
