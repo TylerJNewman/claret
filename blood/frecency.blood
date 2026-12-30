@@ -12,9 +12,17 @@ pub struct FrecencyStat {
     last_ts: u64,
 }
 
+pub struct LearnedFile {
+    path: str,
+    skip_folder: bool,
+    mask: u32,
+}
+
 pub struct BoostLookup {
     map: Map<str, i64>,
     hashes: Set<u64>,
+    files: Vec<LearnedFile>,
+    home: str,
 }
 
 pub struct QueryHistEntry {
@@ -232,19 +240,44 @@ pub fn record_frecency(path: str, id: str, now_ts: u64) needs { std.sys.Fs, std.
 }
 
 pub fn make_boost_lookup(table: Map<str, FrecencyStat>, now_ts: u64) -> BoostLookup {
-    let map = Map.new<str, i64>()
-    let hashes = Set.new<u64>()
-    let keys = table.keys_view()
-    let i: u64 = 0
-    while i < keys.len {
-        let k = keys[i]
-        if table.lookup(k) is .Some(st) {
-            map.insert(k.clone(), frecency_boost(st.count, st.last_ts, now_ts))
-            let _ = hashes.insert(fnv1a_str(k))
+    scoped_boosts(table, now_ts, "", default_config())
+}
+
+priv fn remember_file(mut boosts: BoostLookup, id: str, cfg: Config) {
+    if !id.starts_with("file:/") || id.len() <= 6u64 { return }
+    let path = id[5u64..id.len()].clone()
+    let skip_folder = false
+    if !cfg.default_folders || !cfg.extra_skips.is_empty() {
+        let shown = format_tab_path(boosts.home, path)
+        for part in shown.split("/") {
+            if part.is_empty() { continue }
+            if skip_folder || part == ".." { return }
+            skip_folder = vec_contains_str(cfg.extra_skips, part)
         }
-        i += 1
+        if !cfg.default_folders {
+            let allowed = for dir in cfg.extra_folders {
+                let prefix = "${dir}/"
+                if dir == "/" || path == dir || path.starts_with(prefix) || shown.starts_with(prefix) {
+                    break true
+                }
+            } else { false }
+            if !allowed { return }
+        }
     }
-    BoostLookup { map: map, hashes: hashes }
+    let mask = compute_entry_mask_bytes(shown_path(path, boosts.home))
+    boosts.files.push(LearnedFile { path: move path, skip_folder: skip_folder, mask: mask })
+}
+
+priv fn scoped_boosts(table: Map<str, FrecencyStat>, now_ts: u64, home: str, cfg: Config) -> BoostLookup {
+    let boosts = BoostLookup { map: Map.new<str, i64>(), hashes: Set.new<u64>(), files: Vec.new<LearnedFile>(), home: home.clone() }
+    for k in table.keys_view() {
+        if table.lookup(k) is .Some(st) {
+            boosts.map.insert(k.clone(), frecency_boost(st.count, st.last_ts, now_ts))
+            let _ = boosts.hashes.insert(fnv1a_str(k))
+            remember_file(mut boosts, k, cfg)
+        }
+    }
+    boosts
 }
 
 priv fn lookup_boost(boosts: BoostLookup, kind_s: [u8], name: [u8], target: [u8], mut id_scratch: std.bytes.Bytes) -> i64 {
