@@ -581,7 +581,7 @@ static NSString *bc_symbol_for_icon_id(uint32_t icon_id) {
         "globe",
         "folder",
         "terminal",
-        "folder",
+        "textformat",
         "rectangle.lefthalf.filled",
         "rectangle.righthalf.filled",
         "rectangle.tophalf.filled",

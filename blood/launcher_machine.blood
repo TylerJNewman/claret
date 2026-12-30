@@ -377,7 +377,7 @@ pub fn row_icon_id_of(action: ItemAction) -> u32 {
         }
         ItemAction.ChangeLook => 31u32,
         ItemAction.ChooseCartridges => 1u32,
-        ItemAction.EnterFileSearch => 6u32,
+        ItemAction.EnterFileSearch => 4u32,
         ItemAction.ChangeHotkey => 21u32,
         ItemAction.SetQuery { .. } => 22u32,
         ItemAction.RunWindow { cmd } => {
@@ -473,16 +473,15 @@ pub fn action_rows(row: UiRow, running: bool, mut rows: Vec<UiRow>) {
     if (caps & cap_copyable()) != 0u32 {
         add_action(mut rows, if row.kind == 1u8 { "Copy Link" } else { "Copy Path as Text" }, "act:copy")
     }
+    if row.kind == 2u8 || row.kind == 3u8 {
+        add_action(mut rows, "Copy Name", "act:name")
+    }
     if row.kind == 2u8 {
         let parent = rows.len()
         add_action(mut rows, "Browse Containing Folder", "act:browse")
         rows[parent].detail = "⌘↑"
         rows[parent].keys = "Browse"
-    }
-    if row.kind == 2u8 || row.kind == 3u8 {
-        add_action(mut rows, "Copy Name", "act:name")
-    }
-    if row.kind == 3u8 {
+    } else if row.kind == 3u8 {
         add_action(mut rows, "Open in Terminal", "act:terminal")
     }
     if running && !row.target.ends_with("/Finder.app") {
@@ -586,7 +585,7 @@ priv fn act_icon_of(target: str) -> u32 {
         ("act:quicklook", 18u32),
         ("act:copy", 27u32),
         ("act:copyfile", 19u32),
-        ("act:name", 27u32),
+        ("act:name", 6u32),
         ("act:terminal", 5u32),
         ("act:browse", 4u32),
         ("act:openwith", 0u32),
