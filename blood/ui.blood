@@ -210,7 +210,7 @@ pub fn put_own_names_first(index: Index, q: str, mut rows: Vec<UiRow>) {
         }
         i += 1u64
     }
-    sort_rows(mut rows)
+    sort_rows(mut rows, false)
 }
 
 pub fn tidy_app_rows(q: str, mut rows: Vec<UiRow>) {
@@ -303,7 +303,6 @@ priv fn render_ui_query(
     if qstr.is_empty() {
         mode_flags |= mode_flag_opening()
     }
-    let found: u64 = 0u64
     let more = false
     let lowest = lowest_score()
     let others = Vec.new<UiRow>()
@@ -325,9 +324,10 @@ priv fn render_ui_query(
         }
     } else if is_path_query(qstr) {
         mode_flags |= mode_flag_browsing()
-        found = query_path_dir(home, boosts, qstr, max_browse_rows(), mut m, mut rows)
+        let page_limit = 0xFFFFFFFFu64
+        let _ = query_path_dir(home, boosts, qstr, page_limit, mut m, mut rows)
         if !norm_q.is_empty() {
-            apply_query_history_to_rows(index, false, qh, norm_q, cur_ts, max_browse_rows(), mut rows)
+            apply_query_history_to_rows(index, false, qh, norm_q, cur_ts, page_limit, mut rows)
         }
     } else if qstr.is_empty() {
         top_default_entries(index, 8u64, mut top)
@@ -378,8 +378,9 @@ priv fn render_ui_query(
     } else if locations { search_locations(state.cfg) } else { search_context(qstr) }
     MacUI.set_header(if (mode_flags & mode_flag_help()) != 0u32 { "Claret Help" } else { "" }, context)
     if note.is_empty() {
-        note = list_note(mode_flags, first, rows.len(), found)
-        if (mode_flags & mode_flag_browsing()) == 0u32 {
+        if (mode_flags & mode_flag_browsing()) != 0u32 {
+            note = list_note(first, rows.len(), total)
+        } else {
             mode_flags |= mode_flag_filter()
             if locations {
                 let n = state.cfg.extra_folders.len() + if state.cfg.default_folders { 11u64 } else { 0u64 }
@@ -461,7 +462,7 @@ priv fn render_looks(current: str, scroll: u64, mut rows: Vec<UiRow>) needs { Ma
 }
 
 priv fn show_place(first: u64, shown: u64, total: u64) needs { MacUI } {
-    MacUI.set_note(if total > shown { "${first + 1u64}–${first + shown} of ${total}" } else { "" }, first.to_u32(), total.to_u32())
+    MacUI.set_note(list_note(first, shown, total), first.to_u32(), total.to_u32())
 }
 
 priv fn render_deck(deck: Deck, scroll: u64, mut rows: Vec<UiRow>) needs { MacUI } {

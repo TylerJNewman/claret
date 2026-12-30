@@ -525,8 +525,8 @@ pub fn search_context(query: str) -> str {
     path_query_parent(query)
 }
 
-pub fn list_note(mode_flags: u32, first: u64, shown: u64, found: u64) -> str {
-    if (mode_flags & mode_flag_browsing()) != 0u32 && found > shown {
+pub fn list_note(first: u64, shown: u64, found: u64) -> str {
+    if found > shown {
         "${first + 1u64}–${first + shown} of ${found}"
     } else {
         ""
