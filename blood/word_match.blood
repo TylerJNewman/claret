@@ -104,7 +104,6 @@ priv fn is_word_byte(b: u8) -> bool {
     b >= 128u8 || is_alnum_ascii(b)
 }
 
-@inline(always)
 priv fn apostrophe_len(s: [u8], i: u64) -> u64 {
     if s[i] == 39u8 {
         return 1u64

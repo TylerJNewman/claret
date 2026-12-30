@@ -29,8 +29,8 @@ https://github.com/user-attachments/assets/98524576-e66b-410a-b7f4-dc8b83640998
 - Finds apps by the name macOS shows and by the names they also go by, so a renamed app still turns up under its old name (`cursor` and `grok build` both find Grok Build). Claret also remembers the names each app has had on this Mac (`~/.local/state/claret/app_names.tsv`), so an app that renames itself without saying so is still found by the old one.
 - Puts the previous app first so you can open Claret and press `Return` to switch back. A matching app that is already open says **Running**.
 - Shows up to three matching files under the apps once you type three characters.
-- Click **Files only** or press `Cmd+F` to narrow the same words to files and folders. Try `downloads invoice`, `invoice downloads`, `downloads/pdf` or an acronym like `lphl`. Click **Files only** again or press `Cmd+F` to keep your words and search everything. Click **View search folders** or press `Cmd+I` to see the configured folders and exclusions.
-- Click **Browse folders** or press `Cmd+B` to start at Home. Type to filter the current folder. Click a folder or press `Return` to enter it. Click a parent folder in the path to go back. Press `Esc` to return to the search you left.
+- Click **Files only** or press `Cmd+F` to narrow the same words to files and folders. Try `downloads invoice`, `invoice downloads`, `downloads/pdf` or an acronym like `lphl`. Click **Files only** again or press `Cmd+F` to keep your words and search everything. Click **Search locations** or press `Cmd+I` to see the configured folders and exclusions.
+- Click **Browse folders** or press `Cmd+B` to start at Home. Type to filter the current folder. Click a folder or press `Return` to enter it. Click a parent folder in the path to go back, or choose **Go to folder** to edit the path. Press `Esc` to return to the search you left.
 - You can also type `browse folders`, `files only`, `web search`, `search github` or `saved scripts` and press `Return` to open that tool.
 - Searches files using a background walker that saves a private index in `~/.local/state/claret/files.bin` (`0600`). Claret refreshes Desktop and Downloads in the background on open. Folder browsing reads the folder directly.
 - Opens a file in the app you choose with `Cmd+O`. Press `Cmd+K` for more actions, including quitting a running app.
@@ -179,11 +179,11 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 | `Tab` or `Cmd+Down` on a folder | Look inside |
 | `Right` / `Left` with an empty folder filter | Enter the selected folder or go up one level |
 | `Shift+Tab` or `Cmd+Up` | Clear the folder filter, move up a folder or browse the parent of a search result |
-| `Cmd+O` on a file | Choose an app to open it with |
+| `Cmd+O` on a file | Choose an app to open it with. Start typing to filter the list |
 | `Cmd+G` | Preview a Google search with the current words. Press again to go back to local search |
 | `g weather` or `gh claret` | Search Google or GitHub. Press `Return` to open the search |
 | `!` | List saved scripts. Type part of a name to filter, then press `Return` to run the selected script |
-| `Cmd+K` or right-click | List actions for the selection. For a file, choose **Open** or move down once for **Show in Finder** |
+| `Cmd+K` or right-click | List actions for the selection. Type to filter actions or move down once from **Open** to **Show in Finder** on a file |
 | `Cmd+Y` | Quick Look preview |
 | `Cmd+Return` or `Cmd+Shift+O` | Reveal in Finder |
 | `Cmd+C` | Copy the file or folder itself |
@@ -197,7 +197,7 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 
 Click **Help**, press `Cmd+?` or type `help` and press `Return`. **Try a search** shows results for Notes without opening it. Choose **Web search and scripts** for Google, GitHub and saved scripts. **Settings** opens appearance, add-ons and the settings file. Type `shortcut` and press `Return` to change the keys that open Claret.
 
-Click **Actions** to see the options for a search result. If there are no local matches, click **Search in Finder** or press `Return`.
+Choose **All results** to return from a web or script search with the same words. If there are no local matches, press `Return` to search in Finder. Press `Cmd+G` to preview a Google search first.
 
 Web shortcuts work without a cartridge. Type lowercase `g` or `gh`, then a space or `Tab`. A bare keyword stays local.
 

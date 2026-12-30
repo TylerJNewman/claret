@@ -458,9 +458,6 @@ uint64_t bc_ui_apps_for_file_copy(const uint8_t *path_ptr, size_t path_len, uint
         }
         NSMutableArray<NSString *> *lines = [NSMutableArray array];
         for (NSString *app in apps) {
-            if (lines.count == 8) {
-                break;
-            }
             if ([app rangeOfCharacterFromSet:[NSCharacterSet controlCharacterSet]].location == NSNotFound) {
                 [lines addObject:app];
             }
