@@ -532,12 +532,9 @@ priv fn sort_rows(mut rows: Vec<UiRow>, by_name: bool) {
     }
 }
 
-priv fn file_row(kind: u8, name: [u8], target: str, score: i64, mtime: u64) -> UiRow {
-    UiRow { kind, name: std.text.from_utf8_lossy(name), target: target.clone(), id: "file:${target}", score, entry_idx: 0xFFFFFFFFFFFFFFFFu64, mtime }
-}
-
 priv fn insert_file_row(mut rows: Vec<UiRow>, kind: u8, name: [u8], target: str, score: i64, mtime: u64, limit: u64) {
-    insert_row_ordered(mut rows, file_row(kind, name, target, score, mtime), limit)
+    let row = UiRow { kind, name: std.text.from_utf8_lossy(name), target: target.clone(), id: "file:${target}", score, entry_idx: 0xFFFFFFFFFFFFFFFFu64, mtime }
+    insert_row_ordered(mut rows, move row, limit, false)
 }
 
 priv fn insert_known_file(fi: FileIndex, recent_fi: FileIndex, boosts: BoostLookup, path: str, score: i64, limit: u64, mut path_buf: std.bytes.Bytes, mut rows: Vec<UiRow>) needs { std.sys.Fs } {
@@ -547,14 +544,14 @@ priv fn insert_known_file(fi: FileIndex, recent_fi: FileIndex, boosts: BoostLook
     }
 }
 
-priv fn insert_row_ordered(mut rows: Vec<UiRow>, move row: UiRow, limit: u64) {
+priv fn insert_row_ordered(mut rows: Vec<UiRow>, move row: UiRow, limit: u64, by_name: bool) {
     let n = rows.len()
-    if limit == 0u64 || (n == limit && !ui_row_better(row, rows[n - 1u64])) {
+    if limit == 0u64 || (n == limit && !row_goes_before(row, rows[n - 1u64], by_name)) {
         return
     }
     let pos = n
     let i: u64 = 0u64
-    while i < n {
+    while !by_name && i < n {
         if rows[i].target == row.target {
             if !ui_row_better(row, rows[i]) { return }
             pos = i
@@ -564,7 +561,7 @@ priv fn insert_row_ordered(mut rows: Vec<UiRow>, move row: UiRow, limit: u64) {
     }
     if pos == limit { pos -= 1u64 }
     if pos == n { rows.push(move row) } else { rows[pos] = move row }
-    while pos > 0u64 && ui_row_better(rows[pos], rows[pos - 1u64]) {
+    while pos > 0u64 && row_goes_before(rows[pos], rows[pos - 1u64], by_name) {
         rows.swap(pos, pos - 1u64)
         pos -= 1u64
     }
@@ -1677,11 +1674,17 @@ priv fn path_filter(q: str) -> [u8] {
     leaf_name_of_path(q)
 }
 
-pub fn query_path_dir(
+pub fn query_path_dir(home: str, boosts: BoostLookup, raw_q: str, limit: u64, mut m: fuzzy.Matcher, mut out: Vec<UiRow>) -> u64 needs { std.sys.Fs } {
+    path_page(home, boosts, raw_q, 0u64, limit, Map.new<str, i64>(), mut m, mut out)
+}
+
+priv fn path_page(
     home: str,
     boosts: BoostLookup,
     raw_q: str,
+    scroll: u64,
     limit: u64,
+    history: Map<str, i64>,
     mut m: fuzzy.Matcher,
     mut out: Vec<UiRow>,
 ) -> u64 needs { std.sys.Fs } {
@@ -1701,6 +1704,7 @@ pub fn query_path_dir(
     } else if end == 1u64 { "/" } else { raw_q[0u64..end - 1u64].clone() }
     let show_hidden = leaf_raw.len > 0u64 && leaf_raw[0] == 46u8
 
+    if has_control_byte(dir_s) { return 0u64 }
     let list = try {
         std.sys.Fs.list(dir_s)?
     } catch {
@@ -1713,17 +1717,25 @@ pub fn query_path_dir(
         normalize_query(leaf_raw, mut norm, mut spans)
     }
     let lqb = norm.view_of()
-    let id_scratch = std.bytes.Bytes.with_capacity(256u64)
-
+    let base = if dir_s.ends_with("/") { move dir_s } else { "${dir_s}/" }
+    let prefix = "file:${base}"
+    let dir_hash = fnv1a_str(prefix)
+    let previous = Set.new<u64>()
+    for id in history.keys_view() {
+        let _ = previous.insert(fnv1a_str(id))
+    }
+    let learned = !previous.is_empty() || !boosts.hashes.is_empty()
+    let first_pages = limit <= max_result_rows() && scroll <= max_result_rows()
+    let found = 0u64
     let i: u64 = 0u64
     while i < list.len() {
         let item = list[i]
-        if item.name.is_empty() || (!show_hidden && item.name.starts_with(".")) {
+        if item.name.is_empty() || (!show_hidden && item.name.starts_with(".")) || has_control_byte(item.name) {
             i += 1
             continue
         }
-        let sc: i64 = 0
         let is_d = (item.kind is std.sys.FileKind.Dir) && !is_pkg_bundle_name(item.name)
+        let sc: i64 = if is_d { 50 } else { 0 }
         if !spans.is_empty() {
             if score_terms_folded(mut m, lqb, spans, item.name) is .Some(fsc) {
                 sc = fsc + (if is_d { 10 } else { 0 })
@@ -1735,26 +1747,34 @@ pub fn query_path_dir(
                 continue
             }
         }
-        let full = if dir_s == "/" {
-            "/${item.name}"
+        let kind = if is_d { 3u8 } else { 2u8 }
+        if learned {
+            let hash = fnv1a_step(dir_hash, item.name)
+            if boosts.hashes.contains(hash) || previous.contains(hash) {
+                let id = "${prefix}${item.name}"
+                let boost = boosts.map.lookup(id) ?? 0
+                sc += if !spans.is_empty() && boost > max_other_name_memory() { max_other_name_memory() } else { boost }
+                sc += history.lookup(id) ?? 0
+            }
+        }
+        let row = UiRow { kind, name: item.name.clone(), target: "", id: "", score: sc, entry_idx: 0xFFFFFFFFFFFFFFFFu64, mtime: 0u64 }
+        if first_pages {
+            insert_row_ordered(mut out, move row, scroll + limit, true)
         } else {
-            std.path.join(dir_s, item.name)
+            out.push(move row)
         }
-        if has_control_byte(full) {
-            i += 1
-            continue
-        }
-        let boost = lookup_boost(boosts, "file", item.name, full, mut id_scratch)
-        if spans.is_empty() {
-            sc = boost + (if is_d { 50 } else { 0 })
-        } else {
-            sc += if boost > max_other_name_memory() { max_other_name_memory() } else { boost }
-        }
-        out.push(file_row(if is_d { 3u8 } else { 2u8 }, item.name, full, sc, 0u64))
+        found += 1u64
         i += 1
     }
-    let found = out.len()
-    sort_rows(mut out, true)
-    if found > limit { out.truncate(limit) }
+    if !first_pages { sort_rows(mut out, true) }
+    if scroll > 0u64 { keep_rows_from(scroll_start(scroll, found), mut out) }
+    out.truncate(limit)
+    let j = 0u64
+    while j < out.len() {
+        let full = "${base}${out[j].name}"
+        out[j].id = "file:${full}"
+        out[j].target = move full
+        j += 1u64
+    }
     found
 }

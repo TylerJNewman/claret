@@ -59,6 +59,8 @@ enum {
     BC_CAP_OTHER_STAYS = 1u << 14,
     BC_CAP_ALERT = 1u << 15,
     BC_CAP_ACTIONS = 1u << 20,
+    BC_CAP_HELP = 1u << 21,
+    BC_CAP_FOLDER = 1u << 22,
 };
 
 enum {

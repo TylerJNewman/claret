@@ -1,2 +1,2 @@
 #!/bin/sh
-exec /usr/bin/clang -Wno-unused-command-line-argument -Wl,-mllvm,-machine-outliner-reruns=3 -Wl,-rename_section,__TEXT,__blood_blame,__DATA_CONST,__blood_blame "$@"
+exec /usr/bin/clang -Wno-unused-command-line-argument -Wl,-mllvm,-machine-outliner-reruns=3 -Wl,-mllvm,-inline-threshold=15 -Wl,-rename_section,__TEXT,__blood_blame,__DATA_CONST,__blood_blame "$@"
