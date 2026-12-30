@@ -399,6 +399,7 @@ static void bc_trigger_path_action(uint32_t ev, uint32_t idx) {
     else if (ev == BC_EV_COPY_PATH) need = BC_CAP_COPYABLE;
     else if (ev == BC_EV_QUICKLOOK) need = BC_CAP_QUICKLOOKABLE;
     else if (ev == BC_EV_COPY_FILE) need = BC_CAP_FILE;
+    else if (ev == BC_EV_TERMINAL) need = BC_CAP_FOLDER;
     if (need == 0u || (cap & need) == 0u) {
         return;
     }
@@ -580,7 +581,7 @@ static NSString *bc_symbol_for_icon_id(uint32_t icon_id) {
         "globe",
         "folder",
         "terminal",
-        "folder",
+        "textformat",
         "rectangle.lefthalf.filled",
         "rectangle.righthalf.filled",
         "rectangle.tophalf.filled",
@@ -1824,8 +1825,8 @@ static void bc_capture_key(NSEvent *event) {
             bc_emit_event(BC_EV_OPEN_CONFIG, 0);
             return YES;
         }
-        if (ch == 'y' && bc_has_selection()) {
-            bc_trigger_path_action(BC_EV_QUICKLOOK, (uint32_t)g_selected);
+        if ((ch == 'y' || ch == 't') && bc_has_selection()) {
+            if (!event.isARepeat) bc_trigger_path_action(ch == 'y' ? BC_EV_QUICKLOOK : BC_EV_TERMINAL, (uint32_t)g_selected);
             return YES;
         }
         if (ch == 'o' && bc_has_selection() && (g_result_caps[g_selected] & BC_CAP_FILE)) {
@@ -2107,30 +2108,20 @@ static int bc_lookup_keycode(const char *k, UInt32 *out_code, NSString **out_lab
 }
 
 static int bc_parse_hotkey_spec(const char *spec, UInt32 *out_code, UInt32 *out_mods, NSString **out_label) {
-    char copy[64];
-    if (spec == NULL || spec[0] == '\0' || strlen(spec) >= sizeof(copy)) return -1;
-    strcpy(copy, spec);
+    if (!spec) return -1;
     UInt32 mods = 0;
-    UInt32 code = 0;
+    if (!strncmp(spec, "ctrl+", 5)) { mods |= controlKey; spec += 5; }
+    if (!strncmp(spec, "opt+", 4)) { mods |= optionKey; spec += 4; }
+    if (!strncmp(spec, "shift+", 6)) { mods |= shiftKey; spec += 6; }
+    if (!strncmp(spec, "cmd+", 4)) { mods |= cmdKey; spec += 4; }
     NSString *key_label = nil;
-    char *saveptr = NULL;
-    for (char *tok = strtok_r(copy, "+", &saveptr); tok != NULL; tok = strtok_r(NULL, "+", &saveptr)) {
-        if (strcmp(tok, "cmd") == 0) mods |= cmdKey;
-        else if (strcmp(tok, "opt") == 0) mods |= optionKey;
-        else if (strcmp(tok, "ctrl") == 0) mods |= controlKey;
-        else if (strcmp(tok, "shift") == 0) mods |= shiftKey;
-        else {
-            if (key_label != nil || bc_lookup_keycode(tok, &code, &key_label) != 0) return -1;
-        }
-    }
-    if (mods == 0 || key_label == nil) return -1;
+    if (!mods || bc_lookup_keycode(spec, out_code, &key_label)) return -1;
     NSMutableString *lbl = [NSMutableString string];
     if (mods & controlKey) [lbl appendString:@"⌃"];
     if (mods & optionKey) [lbl appendString:@"⌥"];
     if (mods & shiftKey) [lbl appendString:@"⇧"];
     if (mods & cmdKey) [lbl appendString:@"⌘"];
     [lbl appendString:key_label];
-    *out_code = code;
     *out_mods = mods;
     *out_label = lbl;
     return 0;

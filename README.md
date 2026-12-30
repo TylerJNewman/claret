@@ -181,6 +181,7 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 | `Right` / `Left` with an empty folder filter | Enter the selected folder or go up one level |
 | `Shift+Tab` or `Cmd+Up` | Clear the folder filter, move up a folder or browse a result’s containing folder. Also works from a file’s Actions menu |
 | `Cmd+O` on a file | Choose an app to open it with. Start typing to filter the list |
+| `Cmd+T` on a folder | Open a Terminal window in that folder |
 | `Cmd+G` | Preview a Google search with the current words. Press again to go back to local search |
 | `g weather` or `gh claret` | Search Google or GitHub. Press `Return` to open the search |
 | `!` | List saved scripts. Type part of a name to filter, then press `Return` to run the selected script |
@@ -189,6 +190,7 @@ Cartridges are extras you can add. They are all off until you turn them on: type
 | `Cmd+Return` or `Cmd+Shift+O` | Reveal in Finder |
 | `Cmd+C` | Copy the file or folder itself |
 | `Cmd+Shift+C` | Copy path |
+| `Cmd+K`, type `name`, then `Return` | Copy just the file or folder name, including any extension |
 | `Cmd+1` to `Cmd+8` | Jump to row. Hold `Cmd` to see the numbers |
 | Drag a file or folder | Drop a copy into an email, a chat or a Finder folder |
 | `Cmd+R` | Refresh apps, files, and config |

@@ -33,6 +33,8 @@ pub enum SecondaryOp {
     Reveal,
     Copy,
     CopyFile,
+    CopyName,
+    Terminal,
     QuickLook,
     Tab,
     Quit,
@@ -375,7 +377,7 @@ pub fn row_icon_id_of(action: ItemAction) -> u32 {
         }
         ItemAction.ChangeLook => 31u32,
         ItemAction.ChooseCartridges => 1u32,
-        ItemAction.EnterFileSearch => 6u32,
+        ItemAction.EnterFileSearch => 4u32,
         ItemAction.ChangeHotkey => 21u32,
         ItemAction.SetQuery { .. } => 22u32,
         ItemAction.RunWindow { cmd } => {
@@ -443,38 +445,47 @@ pub fn filter_choices(choices: Vec<UiRow>, needle: str, mut rows: Vec<UiRow>) {
     }
 }
 
+priv fn add_action(mut rows: Vec<UiRow>, name: str, target: str) {
+    rows.push(text_row(name, target))
+}
+
 pub fn action_rows(row: UiRow, running: bool, mut rows: Vec<UiRow>) {
     let caps = row_caps_of(row.kind, row.target)
     rows.clear()
     if row.kind == 3u8 {
-        rows.push(text_row("Browse folder", "act:browse"))
+        add_action(mut rows, "Browse folder", "act:browse")
     }
     let action = if (caps & cap_dismiss_on_activate()) != 0u32 { "act:open" } else { "act:stay" }
     let title = if row.kind == 1u8 { "Run" } else if row.kind == 3u8 { "Open in Finder" } else { "Open" }
-    rows.push(text_row(title, action))
+    add_action(mut rows, title, action)
     if (caps & cap_revealable()) != 0u32 {
-        rows.push(text_row("Show in Finder", "act:reveal"))
+        add_action(mut rows, "Show in Finder", "act:reveal")
     }
     if row.kind == 2u8 {
-        rows.push(text_row("Open With…", "act:openwith"))
+        add_action(mut rows, "Open With…", "act:openwith")
     }
     if (caps & cap_quicklookable()) != 0u32 {
-        rows.push(text_row("Quick Look", "act:quicklook"))
+        add_action(mut rows, "Quick Look", "act:quicklook")
     }
     if row.kind == 2u8 || row.kind == 3u8 {
-        rows.push(text_row(if row.kind == 3u8 { "Copy Folder" } else { "Copy File" }, "act:copyfile"))
+        add_action(mut rows, if row.kind == 3u8 { "Copy Folder" } else { "Copy File" }, "act:copyfile")
     }
     if (caps & cap_copyable()) != 0u32 {
-        rows.push(text_row(if row.kind == 1u8 { "Copy Link" } else { "Copy Path as Text" }, "act:copy"))
+        add_action(mut rows, if row.kind == 1u8 { "Copy Link" } else { "Copy Path as Text" }, "act:copy")
+    }
+    if row.kind == 2u8 || row.kind == 3u8 {
+        add_action(mut rows, "Copy Name", "act:name")
     }
     if row.kind == 2u8 {
-        let parent = text_row("Browse Containing Folder", "act:browse")
-        parent.detail = "⌘↑"
-        parent.keys = "Browse"
-        rows.push(move parent)
+        let parent = rows.len()
+        add_action(mut rows, "Browse Containing Folder", "act:browse")
+        rows[parent].detail = "⌘↑"
+        rows[parent].keys = "Browse"
+    } else if row.kind == 3u8 {
+        add_action(mut rows, "Open in Terminal", "act:terminal")
     }
     if running && !row.target.ends_with("/Finder.app") {
-        rows.push(text_row("Quit ${row.name}", "act:quit"))
+        add_action(mut rows, "Quit ${row.name}", "act:quit")
     }
 }
 
@@ -515,6 +526,7 @@ pub fn row_detail_of(kind: u8, target: str) -> str {
     else if target == "act:quicklook" { "⌘Y" }
     else if target == "act:copy" { "⇧⌘C" }
     else if target == "act:copyfile" { "⌘C" }
+    else if target == "act:terminal" { "⌘T" }
     else { "" }
 }
 
@@ -546,7 +558,6 @@ pub fn search_context(query: str) -> str {
 
 pub fn list_note(first: u64, shown: u64, found: u64) -> str {
     if found <= shown { return "" }
-    if first == 0u64 { return "${found} items" }
     "${first + 1u64}–${first + shown} of ${found}"
 }
 
@@ -574,6 +585,8 @@ priv fn act_icon_of(target: str) -> u32 {
         ("act:quicklook", 18u32),
         ("act:copy", 27u32),
         ("act:copyfile", 19u32),
+        ("act:name", 6u32),
+        ("act:terminal", 5u32),
         ("act:browse", 4u32),
         ("act:openwith", 0u32),
         ("act:quit", 14u32),
@@ -645,7 +658,7 @@ pub fn row_caps_of(kind: u8, target: str) -> u32 {
                     caps |= cap_file() | cap_draggable() | cap_actions()
                 }
                 if kind == 3u8 {
-                    caps |= cap_tabbable()
+                    caps |= cap_tabbable() | cap_folder()
                 }
             }
             ItemAction.OpenUrl { .. } => {
@@ -745,8 +758,13 @@ pub fn decode_ui_event(ev: UiEvent, qstr: str, now_ts: u64, cfg_stamp: u64) -> L
         LauncherEvent.RefreshRequested { manual: ev.row_index == 0u32, cfg_stamp: cfg_stamp, now_ts: now_ts }
     } else if ev.kind == 4u32 {
         LauncherEvent.Shown { now_ts: now_ts, cfg_stamp: cfg_stamp }
-    } else if ev.kind == 5u32 || ev.kind == 6u32 || ev.kind == 18u32 || ev.kind == 7u32 || ev.kind == 9u32 {
-        let op = if ev.kind == 5u32 { SecondaryOp.Reveal } else if ev.kind == 6u32 { SecondaryOp.Copy } else if ev.kind == 18u32 { SecondaryOp.CopyFile } else if ev.kind == 7u32 { SecondaryOp.Tab } else { SecondaryOp.QuickLook }
+    } else if ev.kind == 5u32 || ev.kind == 6u32 || ev.kind == 18u32 || ev.kind == 7u32 || ev.kind == 9u32 || ev.kind == 28u32 {
+        let op = if ev.kind == 5u32 { SecondaryOp.Reveal }
+            else if ev.kind == 6u32 { SecondaryOp.Copy }
+            else if ev.kind == 18u32 { SecondaryOp.CopyFile }
+            else if ev.kind == 7u32 { SecondaryOp.Tab }
+            else if ev.kind == 28u32 { SecondaryOp.Terminal }
+            else { SecondaryOp.QuickLook }
         LauncherEvent.RowSecondary { op: op, row_index: ev.row_index.to_u64(), now_ts: now_ts }
     } else if ev.kind == 8u32 {
         LauncherEvent.FilesReady
@@ -848,6 +866,8 @@ priv fn secondary_op_of(target: str) -> Option<SecondaryOp> {
     else if target == "act:quicklook" { .Some(SecondaryOp.QuickLook) }
     else if target == "act:copy" { .Some(SecondaryOp.Copy) }
     else if target == "act:copyfile" { .Some(SecondaryOp.CopyFile) }
+    else if target == "act:name" { .Some(SecondaryOp.CopyName) }
+    else if target == "act:terminal" { .Some(SecondaryOp.Terminal) }
     else if target == "act:browse" { .Some(SecondaryOp.Tab) }
     else if target == "act:quit" { .Some(SecondaryOp.Quit) }
     else { .None }
@@ -1008,7 +1028,8 @@ priv fn run_secondary(mut state: LauncherState, op: SecondaryOp, row: UiRow, now
     let need = match op {
         SecondaryOp.Reveal => cap_revealable(),
         SecondaryOp.Copy => cap_copyable(),
-        SecondaryOp.CopyFile => cap_file(),
+        SecondaryOp.CopyFile | SecondaryOp.CopyName => cap_file(),
+        SecondaryOp.Terminal => cap_folder(),
         SecondaryOp.QuickLook => cap_quicklookable(),
         SecondaryOp.Quit => cap_revealable(),
         SecondaryOp.Tab => 0u32,

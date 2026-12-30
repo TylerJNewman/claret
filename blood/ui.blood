@@ -1001,6 +1001,12 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                         SecondaryOp.Quit => {
                             let _ = MacUI.quit_app(row.target)
                         }
+                        SecondaryOp.CopyName => {
+                            let _ = MacUI.copy_text(row.name)
+                        }
+                        SecondaryOp.Terminal => {
+                            let _ = MacUI.open_with("${row.target}/", "/System/Applications/Utilities/Terminal.app")
+                        }
                         SecondaryOp.CopyFile => {
                             let _ = MacUI.copy_file(row.target)
                         }

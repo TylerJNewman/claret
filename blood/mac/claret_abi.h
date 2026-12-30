@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 enum {
-    BC_UI_ABI_VERSION = 16,
+    BC_UI_ABI_VERSION = 17,
 };
 
 enum {
@@ -37,6 +37,7 @@ enum {
     BC_EV_BROWSE_HOME = 25,
     BC_EV_HELP = 26,
     BC_EV_CHANGE_HOTKEY = 27,
+    BC_EV_TERMINAL = 28,
 };
 
 enum {
