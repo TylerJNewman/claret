@@ -240,22 +240,18 @@ pub fn lowest_score() -> i64 { -1000000000000000 }
 
 pub fn append_inline_files(mut rows: Vec<UiRow>, files: Vec<UiRow>) {
     let room = std.num.max(max_inline_files(), max_result_rows() - std.num.min(rows.len(), max_result_rows()))
-    let strong = Vec.with_capacity<UiRow>(room)
-    let i: u64 = 0u64
-    while i < files.len() && strong.len() < room {
-        if files[i].score >= min_inline_file_score() {
-            strong.push(clone_ui_row(files[i]))
+    let count = 0u64
+    for file in files {
+        if file.score >= min_inline_file_score() {
+            count += 1u64
+            if count == room { break }
         }
-        i += 1u64
     }
-    let keep = max_result_rows() - strong.len()
-    if rows.len() > keep {
-        rows.truncate(keep)
-    }
-    let j: u64 = 0u64
-    while j < strong.len() {
-        rows.push(clone_ui_row(strong[j]))
-        j += 1u64
+    let keep = max_result_rows() - count
+    if rows.len() > keep { rows.truncate(keep) }
+    for file in files {
+        if rows.len() == max_result_rows() { break }
+        if file.score >= min_inline_file_score() { rows.push(clone_ui_row(file)) }
     }
 }
 

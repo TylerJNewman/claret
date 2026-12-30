@@ -349,6 +349,12 @@ priv fn render_ui_query(
             more = files.len() > max_result_rows() && files[max_result_rows()].score >= lowest
         }
         append_inline_files(mut rows, files)
+        if !files.is_empty() && files[0].score >= lowest && !rows.is_empty() && rows[0].score < min_strong_app_score() {
+            let terms = terms_of_query(qstr)
+            if terms.len() > 1u64 && name_has_terms(files[0].name, terms) && !name_has_terms(rows[0].name, terms) {
+                put_row_first(mut rows, clone_ui_row(files[0]))
+            }
+        }
     }
     if !scoped {
         add_cartridge_rows(mut deck, qstr, cur_ts, mut rows)
