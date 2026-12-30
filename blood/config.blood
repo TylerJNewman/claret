@@ -34,7 +34,7 @@ pub fn default_config() -> Config {
         accent_rgb: 0u32,
         has_bg: false,
         bg_rgb: 0u32,
-        placeholder: "Search apps and files",
+        placeholder: "Find apps, files and commands",
         panel_width: 640u32,
         resume_secs: 10u32,
         default_folders: true,
@@ -61,7 +61,7 @@ pub fn default_config_path(home: str) -> str {
 }
 
 pub fn default_config_template() -> str {
-    "# Claret configuration (~/.config/claret/config.tsv)\n# Lines starting with # are comments.\n# Save this file to apply changes automatically, or press Cmd+R in Claret.\n\n# Global shortcut: cmd+space, opt+space, ctrl+space, cmd+shift+space, opt+k, none\n# hotkey\tcmd+space\n\n# Symbol and color: claret (default), water, rain, sun, honey, leaf, ember, moon, blossom, pearl\n# look\twater\n\n# Extras to turn on. Type cartridges in Claret to pick them from a list\n# cartridges\tcalculator\n\n# Theme preset: blood (default), slate, midnight, amber, emerald, light\n# theme\tblood\n\n# Optional hex color overrides (#RRGGBB)\n# accent\t#e04856\n# bg\t#2c0e13\n\n# Search box placeholder and panel width in pixels (480 to 960)\n# placeholder\tClaret\n# width\t640\n\n# Seconds to resume last query when reopened after blur or hotkey toggle (0 disables, max 3600)\n# resume_secs\t10\n\n# Extra folders to index for > file search (repeatable, ~/ or / paths)\n# folder\t~/Work\n# folder\t/Volumes/External\n\n# Extra directory names to skip when indexing files (repeatable)\n# skip\t.venv\n# skip\tbazel-out\n\n# Set to off to index only the folder lines above\n# default_folders\ton\n\n# Set to on to keep a private list of searches you gave up on, in ~/.local/state/claret/failed_searches.tsv\n# failed_searches\toff\n\n# Custom commands (tab-separated):\n#   cmd\t<Name>\topen\t<URL or path>\n#   cmd\t<Name>\tshell\t<command>\n# cmd\tGitHub\topen\thttps://github.com\n# cmd\tNotes\topen\t~/Documents/Notes\n# cmd\tSleep Display\tshell\tpmset displaysleepnow\n"
+    "# Claret configuration\n# Saves apply at once. Remove # to enable a line. Use tabs.\n\n# Examples include opt+space, ctrl+space, cmd+shift+space, opt+k and none.\n# hotkey\tcmd+space\n\n# Symbol and color: claret (default), water, rain, sun, honey, leaf, ember, moon, blossom, pearl\n# look\twater\n\n# Type cartridges to pick extras.\n# cartridges\tcalculator\n\n# Theme preset: blood (default), slate, midnight, amber, emerald, light\n# theme\tblood\n\n# Hex colors (#RRGGBB)\n# accent\t#e04856\n# bg\t#2c0e13\n\n# Search text and width (480 to 960)\n# placeholder\tClaret\n# width\t640\n\n# Resume on reopen for 0 to 3600 seconds (0 disables)\n# resume_secs\t10\n\n# Search extra folders (~/ or / paths)\n# folder\t~/Work\n# folder\t/Volumes/External\n\n# Skip these folder names\n# skip\t.venv\n# skip\tbazel-out\n\n# Set to off to index only the folder lines above\n# default_folders\ton\n\n# Log abandoned queries in ~/.local/state/claret/failed_searches.tsv\n# failed_searches\toff\n\n# Type ! for saved commands. Separate fields with tabs.\n# cmd\tGitHub\topen\thttps://github.com\n# cmd\tNotes\topen\t~/Documents/Notes\n# cmd\tShow Date\tshell\tdate\n"
 }
 
 priv fn move_into_place(old_path: str, new_path: str) -> bool needs { std.sys.Fs } {
