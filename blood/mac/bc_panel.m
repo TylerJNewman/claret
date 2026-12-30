@@ -42,7 +42,8 @@ static char g_failure[256] = "";
 static uint32_t g_look = 0;
 static NSString *g_title = @"";
 static NSString *g_search_context = @"";
-static BOOL g_title_waits = NO;
+static BOOL g_title_changed;
+static BOOL g_prompt_pending;
 static BOOL g_sync_query;
 static int g_pending_select_all = 0;
 static CGFloat g_laid_out_w = 0.0;
@@ -97,7 +98,6 @@ static dispatch_source_t g_sigint_src = nil;
 static NSString *g_current_query = @"";
 static NSString *g_folder = nil;
 static NSString *g_hotkey_label = @"";
-static NSUndoManager *g_undo_manager = nil;
 static NSMutableDictionary<NSString *, NSImage *> *g_icon_cache = nil;
 static NSStatusItem *g_status_item = nil;
 static NSMenuItem *g_open_menu_item = nil;
@@ -1247,8 +1247,7 @@ static BOOL bc_has_selection(void) {
 }
 
 static void bc_apply_placeholder(void) {
-    g_title_waits = g_search_field.stringValue.length != 0;
-    if (g_title_waits) return;
+    g_title_changed = NO;
     BOOL titled = g_title.length && !(g_mode_flags & BC_MODE_CHOICES);
     NSString *ph = (g_mode_flags & BC_MODE_CHOICES) ? (g_result_count && !g_result_kinds[0] ? @"Filter apps" : @"Filter actions") : g_title.length ? g_title : g_folder ? @"Filter this folder"
         : (g_mode_flags & BC_MODE_FILE_SEARCH) ? @"File name"
@@ -1266,6 +1265,7 @@ static void bc_apply_placeholder(void) {
                 NSBaselineOffsetAttributeName: @-1.0,
                 NSParagraphStyleAttributeName: room,
             }];
+    g_prompt_pending = g_search_field.currentEditor.string.length != 0;
 }
 
 static NSScreen *bc_target_screen(void) {
@@ -1409,12 +1409,15 @@ static NSText *bc_focus_search_editor(NSString *text, BOOL update_text, BOOL sel
         editor = g_search_field.currentEditor;
     }
     if (editor) {
-        if (update_text && ![editor.string isEqualToString:q]) [editor replaceCharactersInRange:NSMakeRange(0, editor.string.length) withString:q];
+        if (update_text && ![editor.string isEqualToString:q]) {
+            [editor replaceCharactersInRange:NSMakeRange(0, editor.string.length) withString:q];
+            clear_undo = YES;
+        }
         if ((acquire || clear_undo) && [editor isKindOfClass:NSTextView.class]) {
             NSTextView *tv = (NSTextView *)editor;
             tv.insertionPointColor = g_theme.accent;
             tv.allowsUndo = YES;
-            if (clear_undo) [g_undo_manager removeAllActions];
+            if (clear_undo) [tv.undoManager removeAllActions];
         }
         if (select_all && editor.string.length > 0) {
             [editor selectAll:nil];
@@ -1430,34 +1433,20 @@ static BOOL bc_has_query_text(void) {
     return g_current_query.length || g_search_field.currentEditor.string.length || g_search_field.stringValue.length;
 }
 
+static NSString *bc_edited_query(void) {
+    NSString *text = [g_search_field.currentEditor.string copy] ?: g_search_field.stringValue;
+    return g_folder && !g_editing_path ? [g_folder stringByAppendingString:text] : text;
+}
+
 static void bc_clear_search_field(void) {
-    g_current_query = @"";
-    g_folder = nil;
-    g_editing_path = NO;
-    g_selected = 0;
-    if (g_search_field != nil && g_panel != nil && g_panel.isVisible) {
-        NSText *ed = bc_focus_search_editor(nil, NO, NO, NO);
-        if ([ed isKindOfClass:[NSTextView class]]) {
-            NSTextView *tv = (NSTextView *)ed;
-            NSRange all = NSMakeRange(0, tv.string.length);
-            if (all.length > 0) {
-                if ([tv shouldChangeTextInRange:all replacementString:@""]) {
-                    [tv replaceCharactersInRange:all withString:@""];
-                    [tv didChangeText];
-                } else {
-                    tv.string = @"";
-                }
-            }
-            tv.selectedRange = NSMakeRange(0, 0);
-        } else if (ed != nil) {
-            ed.string = @"";
-            ed.selectedRange = NSMakeRange(0, 0);
-        } else {
-            g_search_field.stringValue = @"";
-        }
-    } else if (g_search_field != nil) {
-        g_search_field.stringValue = @"";
+    NSText *editor = bc_focus_search_editor(nil, NO, YES, NO);
+    if (editor.string.length) {
+        [editor delete:nil];
+        return;
     }
+    g_current_query = @"";
+    g_search_field.stringValue = @"";
+    g_selected = 0;
     bc_emit_event(BC_EV_QUERY, 0);
 }
 
@@ -1774,11 +1763,15 @@ static void bc_capture_key(NSEvent *event) {
                 return YES;
             }
         }
-        if (ch == 'z') {
-            NSText *ed = g_search_field.currentEditor ?: bc_focus_search_editor(nil, NO, NO, NO);
-            [ed.undoManager redo];
-            return YES;
+    }
+    if (ch == 'z' && (mods & ~NSEventModifierFlagShift) == NSEventModifierFlagCommand) {
+        NSText *editor = g_search_field.currentEditor ?: bc_focus_search_editor(nil, NO, NO, NO);
+        if (mods & NSEventModifierFlagShift) [editor.undoManager redo];
+        else [editor.undoManager undo];
+        if ([editor isKindOfClass:NSTextView.class] && ![bc_edited_query() isEqualToString:g_current_query]) {
+            [(NSTextView *)editor didChangeText];
         }
+        return YES;
     }
     if (mods == NSEventModifierFlagCommand && ch) {
         static const unsigned short digits[] = { kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8 };
@@ -1797,7 +1790,7 @@ static void bc_capture_key(NSEvent *event) {
                 return YES;
             }
         }
-        if (ch == 'c' || ch == 'v' || ch == 'x' || ch == 'a' || ch == 'z') {
+        if (ch == 'c' || ch == 'v' || ch == 'x' || ch == 'a') {
             NSText *ed = g_search_field.currentEditor ?: bc_focus_search_editor(nil, NO, NO, NO);
             if (ch == 'c') {
                 if (ed && ed.selectedRange.length == 0 && bc_has_selection()) {
@@ -1807,8 +1800,7 @@ static void bc_capture_key(NSEvent *event) {
                 }
             } else if (ch == 'v') [ed paste:self];
             else if (ch == 'x') [ed cut:self];
-            else if (ch == 'a') [ed selectAll:self];
-            else [ed.undoManager undo];
+            else [ed selectAll:self];
             return YES;
         }
         if (ch == 'i' && bc_has_locations()) {
@@ -1892,14 +1884,6 @@ static void bc_capture_key(NSEvent *event) {
     bc_ql_handle_resign_active();
 }
 
-- (NSUndoManager *)windowWillReturnUndoManager:(NSWindow *)window {
-    (void)window;
-    if (g_undo_manager == nil) {
-        g_undo_manager = [[NSUndoManager alloc] init];
-    }
-    return g_undo_manager;
-}
-
 - (void)windowDidResignKey:(NSNotification *)notification {
     (void)notification;
     bc_cmd_reset();
@@ -1919,7 +1903,6 @@ static void bc_capture_key(NSEvent *event) {
 
 - (void)controlTextDidChange:(NSNotification *)obj {
     (void)obj;
-    NSString *text = [g_search_field.currentEditor.string copy] ?: g_search_field.stringValue;
     g_details_open = NO;
     if (!g_edit_pending) {
         [CATransaction begin];
@@ -1927,7 +1910,7 @@ static void bc_capture_key(NSEvent *event) {
         g_edit_pending = YES;
     }
     if (g_mode_flags & BC_MODE_FILTER) g_search_row = nil;
-    g_current_query = g_folder && !g_editing_path ? [g_folder stringByAppendingString:text] : text;
+    g_current_query = bc_edited_query();
     g_selected = 0;
     bc_emit_event(BC_EV_QUERY, 0);
 }
@@ -3031,7 +3014,13 @@ void bc_ui_render_results(uint32_t mode_flags) {
             g_sync_query = NO;
         }
         if (!bc_has_locations() && !g_folder) g_details_open = NO;
-        if (changed || g_title_waits) bc_apply_placeholder();
+        if (changed || g_title_changed) {
+            bc_apply_placeholder();
+        } else if (g_prompt_pending && !g_search_field.stringValue.length) {
+            NSText *editor = g_search_field.currentEditor;
+            if (editor) [g_search_field.cell setUpFieldEditorAttributes:editor];
+            g_prompt_pending = NO;
+        }
         if (g_note_is_new && (mode_flags & BC_MODE_CAREFUL) != 0u) {
             bc_hold_for_reading();
         }
@@ -3115,7 +3104,7 @@ void bc_ui_set_header(const uint8_t *title_ptr, size_t title_len, const uint8_t 
     @autoreleasepool {
         g_search_context = bc_text(context_ptr, context_len);
         NSString *t = bc_text(title_ptr, title_len);
-        if (![t isEqualToString:g_title]) g_title_waits = YES;
+        if (![t isEqualToString:g_title]) g_title_changed = YES;
         g_title = t;
     }
 }
