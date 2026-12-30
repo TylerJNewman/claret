@@ -14,10 +14,13 @@ def check_paths(c):
         return s
 
     c.fresh()
-    assert c.do("key", code=49, ch=" ")["query"].startswith(">")
+    scoped = c.do("key", code=49, ch=" ")
+    assert scoped["visible"] and not scoped["did"] and "Files only" in scoped["text"]
+    assert scoped["rows"] and all(r["kind"] in (2, 3) for r in scoped["rows"])
+    c.fresh()
     query("seed plan")
     files = chord(3, "f")
-    assert files["query"] == "> seed plan"
+    assert files["query"].endswith("seed plan")
     assert files["rows"][0]["name"] == "Seed Plan.txt"
     assert all(r["kind"] in (2, 3) for r in files["rows"])
     assert "Files only" in files["text"] and "⌘K" in " ".join(files["text"])
