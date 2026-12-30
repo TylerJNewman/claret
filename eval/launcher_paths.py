@@ -125,6 +125,8 @@ def check_paths(c):
     assert [r["target"] for r in entered["rows"]] == [str(garden / "Sage/Guide.txt")] and not entered["did"]
     parent = c.do("key", code=123, ch="\uf702")
     assert [r["target"] for r in parent["rows"]] == contents and not parent["did"]
+    assert c.key("tab")["rows"] == entered["rows"]
+    assert c.key("tab", probe.SHIFT)["rows"] == parent["rows"]
     c.do("key", code=1, ch="s")
     c.do("key", code=0, ch="a")
     filtered = c.do("key", code=5, ch="g")
@@ -138,6 +140,9 @@ def check_paths(c):
     assert not entered["query"] and entered["rows"][0]["target"] == str(garden / "Sage/Guide.txt")
     assert browse("up") == contents
     assert c.key("esc")["query"] == "seed plan"
+    c.do("repeat", on=True)
+    assert c.key("esc")["query"] == "seed plan"
+    c.do("repeat", on=False)
     assert not c.key("esc")["query"]
     restored = chord(6, "z")
     assert restored["query"] == "seed plan" and restored["rows"][0]["target"] == contents[1]

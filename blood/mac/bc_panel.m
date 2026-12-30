@@ -497,17 +497,17 @@ static void bc_ensure_theme(void) {
     }
 }
 
-static void bc_draw_drop(CGFloat size, NSColor *fillColor) {
+static void bc_draw_drop_at(CGFloat x, CGFloat y, CGFloat size, NSColor *fillColor) {
     NSBezierPath *drop = [NSBezierPath bezierPath];
-    CGFloat cx = size * 0.5;
-    CGFloat topY = size * 0.90;
-    CGFloat botY = size * 0.14;
+    CGFloat cx = x + size * 0.5;
+    CGFloat topY = y + size * 0.90;
+    CGFloat botY = y + size * 0.14;
     CGFloat rx = size * 0.30;
-    CGFloat midY = size * 0.40;
+    CGFloat midY = y + size * 0.40;
     [drop moveToPoint:NSMakePoint(cx, topY)];
     [drop curveToPoint:NSMakePoint(cx + rx, midY)
-         controlPoint1:NSMakePoint(cx + rx * 0.45, size * 0.68)
-         controlPoint2:NSMakePoint(cx + rx, size * 0.54)];
+         controlPoint1:NSMakePoint(cx + rx * 0.45, y + size * 0.68)
+         controlPoint2:NSMakePoint(cx + rx, y + size * 0.54)];
     [drop curveToPoint:NSMakePoint(cx, botY)
          controlPoint1:NSMakePoint(cx + rx, botY + size * 0.05)
          controlPoint2:NSMakePoint(cx + rx * 0.52, botY)];
@@ -515,8 +515,8 @@ static void bc_draw_drop(CGFloat size, NSColor *fillColor) {
          controlPoint1:NSMakePoint(cx - rx * 0.52, botY)
          controlPoint2:NSMakePoint(cx - rx, botY + size * 0.05)];
     [drop curveToPoint:NSMakePoint(cx, topY)
-         controlPoint1:NSMakePoint(cx - rx, size * 0.54)
-         controlPoint2:NSMakePoint(cx - rx * 0.45, size * 0.68)];
+         controlPoint1:NSMakePoint(cx - rx, y + size * 0.54)
+         controlPoint2:NSMakePoint(cx - rx * 0.45, y + size * 0.68)];
     [drop closePath];
     [fillColor setFill];
     [drop fill];
@@ -528,22 +528,13 @@ static void bc_draw_drop(CGFloat size, NSColor *fillColor) {
     }
 }
 
-static void bc_draw_drop_at(CGFloat x, CGFloat y, CGFloat size, NSColor *color) {
-    [NSGraphicsContext saveGraphicsState];
-    NSAffineTransform *move = [NSAffineTransform transform];
-    [move translateXBy:x yBy:y];
-    [move concat];
-    bc_draw_drop(size, color);
-    [NSGraphicsContext restoreGraphicsState];
-}
-
 static NSImage *bc_look_image(uint32_t look, CGFloat size, NSColor *color) {
     NSString *symbol = [NSString stringWithUTF8String:BC_LOOKS[look < 10u ? look : 0u].symbol];
     NSImage *img = [[NSImage alloc] initWithSize:NSMakeSize(size, size)];
     [img lockFocus];
     [color setFill];
     if ([symbol isEqualToString:@"drop"]) {
-        bc_draw_drop(size, color);
+        bc_draw_drop_at(0, 0, size, color);
     } else if ([symbol isEqualToString:@"rain"]) {
         bc_draw_drop_at(size * -0.06, size * 0.30, size * 0.62, color);
         bc_draw_drop_at(size * 0.42, size * 0.36, size * 0.62, color);
@@ -1660,23 +1651,26 @@ static void bc_capture_key(NSEvent *event) {
             if (!event.isARepeat) bc_emit_event(BC_EV_TOGGLE_FILES, 0);
             return;
         }
-        if (code == kVK_Return || code == kVK_ANSI_KeypadEnter) {
-            if (event.isARepeat) return;
+        BOOL enter = code == kVK_Return || code == kVK_ANSI_KeypadEnter;
+        BOOL arrow = code == kVK_DownArrow || code == kVK_UpArrow;
+        if (enter || arrow || code == kVK_Escape || code == kVK_Tab) {
+            if (event.isARepeat && (enter || (code == kVK_Escape && !mods))) return;
             NSTextView *editor = (NSTextView *)g_search_field.currentEditor;
             if (editor.hasMarkedText) {
-                g_confirming_text = YES;
+                g_confirming_text = enter;
                 [super sendEvent:event];
                 g_confirming_text = NO;
                 return;
             }
-            if (!mods && !g_ev_count && !g_edit_pending && editor && self.firstResponder == editor) {
-                bc_return_pressed();
+            if (arrow && mods == NSEventModifierFlagOption) {
+                bc_move_selection(code == kVK_DownArrow ? BC_MAX_RESULTS : -BC_MAX_RESULTS);
                 return;
             }
-        }
-        if ((code == kVK_DownArrow || code == kVK_UpArrow) && mods == NSEventModifierFlagOption) {
-            bc_move_selection(code == kVK_DownArrow ? BC_MAX_RESULTS : -BC_MAX_RESULTS);
-            return;
+            BOOL backTab = code == kVK_Tab && mods == NSEventModifierFlagShift;
+            if ((!mods || backTab) && !g_ev_count && !g_edit_pending && editor && self.firstResponder == editor) {
+                [self keyDown:event];
+                return;
+            }
         }
     }
     [super sendEvent:event];
@@ -1684,20 +1678,16 @@ static void bc_capture_key(NSEvent *event) {
 
 - (void)keyDown:(NSEvent *)event {
     unsigned short kc = event.keyCode;
-    if (kc == 36 || kc == 76) {
+    if (kc == kVK_Return || kc == kVK_ANSI_KeypadEnter) {
         bc_return_pressed();
         return;
     }
-    if (kc == 53) {
+    if (kc == kVK_Escape) {
         bc_escape();
         return;
     }
-    if (kc == 125) {
-        bc_move_selection(1);
-        return;
-    }
-    if (kc == 126) {
-        bc_move_selection(-1);
+    if (kc == kVK_DownArrow || kc == kVK_UpArrow) {
+        bc_move_selection(kc == kVK_DownArrow ? 1 : -1);
         return;
     }
     if (kc == kVK_Tab) {
@@ -2999,15 +2989,19 @@ static void bc_render_results(uint32_t mode_flags, BOOL capture) {
             g_folder = nil;
             g_editing_path = NO;
         }
+        BOOL prompt = changed || g_title_changed;
+        if (prompt && !field.length) {
+            bc_apply_placeholder();
+            prompt = NO;
+        }
         if (g_sync_query) {
             bc_focus_search_editor(field, YES, g_pending_select_all != 0, NO);
             if (g_panel.isVisible) g_pending_select_all = 0;
             g_sync_query = NO;
         }
         if (!bc_has_locations() && !g_folder) g_details_open = NO;
-        if (changed || g_title_changed) {
-            bc_apply_placeholder();
-        } else if (g_prompt_pending && !g_search_field.stringValue.length) {
+        if (prompt) bc_apply_placeholder();
+        if (g_prompt_pending && !g_search_field.stringValue.length) {
             NSText *editor = g_search_field.currentEditor;
             if (editor) [g_search_field.cell setUpFieldEditorAttributes:editor];
             g_prompt_pending = NO;
