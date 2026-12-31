@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 enum {
-    BC_UI_ABI_VERSION = 17,
+    BC_UI_ABI_VERSION = 18,
 };
 
 enum {
@@ -62,6 +62,7 @@ enum {
     BC_CAP_ACTIONS = 1u << 20,
     BC_CAP_HELP = 1u << 21,
     BC_CAP_FOLDER = 1u << 22,
+    BC_CAP_SECTION = 1u << 23,
 };
 
 enum {
