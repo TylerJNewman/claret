@@ -150,6 +150,7 @@ pub fn cap_other_stays() -> u32 { 16384u32 }
 pub fn cap_actions() -> u32 { 1u32 << 20u32 }
 pub fn cap_help() -> u32 { 1u32 << 21u32 }
 pub fn cap_folder() -> u32 { 1u32 << 22u32 }
+pub fn cap_section() -> u32 { 1u32 << 23u32 }
 pub fn cap_look(id: u32) -> u32 { (id + 1u32) << 16u32 }
 
 pub fn max_result_rows() -> u64 { cartridge.most_rows() }
@@ -471,7 +472,7 @@ pub fn action_rows(row: UiRow, running: bool, mut rows: Vec<UiRow>) {
         add_action(mut rows, if row.kind == 3u8 { "Copy Folder" } else { "Copy File" }, "act:copyfile")
     }
     if (caps & cap_copyable()) != 0u32 {
-        add_action(mut rows, if row.kind == 1u8 { "Copy Link" } else { "Copy Path as Text" }, "act:copy")
+        add_action(mut rows, if row.kind == 1u8 { "Copy Link" } else { "Copy Path" }, "act:copy")
     }
     if row.kind == 2u8 || row.kind == 3u8 {
         add_action(mut rows, "Copy Name", "act:name")
@@ -579,28 +580,29 @@ pub fn row_action_label(kind: u8, target: str, running: bool, mode_flags: u32) -
     else { "Run" }
 }
 
-priv fn act_icon_of(target: str) -> u32 {
+priv fn action_style(target: str) -> u32 {
     for item in [
-        ("act:reveal", 17u32),
-        ("act:quicklook", 18u32),
-        ("act:copy", 27u32),
-        ("act:copyfile", 19u32),
-        ("act:name", 6u32),
-        ("act:terminal", 5u32),
-        ("act:browse", 4u32),
-        ("act:openwith", 0u32),
-        ("act:quit", 14u32),
-        ("help:g ", 3u32),
-        ("help:gh ", 3u32),
-        ("help:> ", 26u32),
-        ("help:~/", 4u32),
-        ("help:!", 5u32),
-        ("help:Claret settings", 1u32),
-        ("help:Notes", 23u32),
+        ("act:open", (16u32 << 8u32) | cap_dismiss_on_activate()),
+        ("act:reveal", (17u32 << 8u32) | cap_dismiss_on_activate()),
+        ("act:quicklook", (18u32 << 8u32) | cap_dismiss_on_activate()),
+        ("act:copy", (27u32 << 8u32) | cap_dismiss_on_activate()),
+        ("act:copyfile", (19u32 << 8u32) | cap_section() | cap_dismiss_on_activate()),
+        ("act:name", (6u32 << 8u32) | cap_dismiss_on_activate()),
+        ("act:terminal", (5u32 << 8u32) | cap_section() | cap_dismiss_on_activate()),
+        ("act:browse", (4u32 << 8u32) | cap_section()),
+        ("act:openwith", (0u32 << 8u32)),
+        ("act:quit", (14u32 << 8u32) | cap_section() | cap_dismiss_on_activate()),
+        ("help:g ", (3u32 << 8u32)),
+        ("help:gh ", (3u32 << 8u32)),
+        ("help:> ", (26u32 << 8u32)),
+        ("help:~/", (4u32 << 8u32)),
+        ("help:!", (5u32 << 8u32)),
+        ("help:Claret settings", (1u32 << 8u32)),
+        ("help:Notes", (23u32 << 8u32)),
     ] {
         if target == item.0 { return item.1 }
     }
-    if target.starts_with("help:") { 25u32 } else { 16u32 }
+    if target.starts_with("help:") { 25u32 << 8u32 } else { 16u32 << 8u32 }
 }
 
 pub fn other_caps_of(other: str) -> u32 {
@@ -616,8 +618,7 @@ pub fn extra_caps_of(r: UiRow) -> u32 {
 pub fn row_caps_of(kind: u8, target: str) -> u32 {
     let caps: u32 = 0u32
     if kind == 1u8 && target.starts_with("act:") {
-        let stay = if target == "act:browse" || target == "act:openwith" || target == "act:stay" { 0u32 } else { cap_dismiss_on_activate() }
-        return stay | cap_revealable() | cap_copyable() | cap_quicklookable() | (act_icon_of(target) << 8u32)
+        return cap_revealable() | cap_copyable() | cap_quicklookable() | action_style(target)
     }
     if row_action_of(kind, target) is .Some(act) {
         let icon_bits = row_icon_id_of(act) << 8u32
@@ -627,7 +628,7 @@ pub fn row_caps_of(kind: u8, target: str) -> u32 {
             }
             ItemAction.SetQuery { .. } => {
                 if target == "show help" { caps |= cap_help() }
-                caps |= if target.starts_with("help:") { act_icon_of(target) << 8u32 } else { icon_bits }
+                caps |= if target.starts_with("help:") { action_style(target) } else { icon_bits }
             }
             ItemAction.ChangeHotkey => {
                 caps |= cap_shows_hotkey() | icon_bits

@@ -87,7 +87,7 @@ priv fn apply_ui_config(cfg: Config, walk_sig: u64) needs { MacUI } {
         if cfg.has_accent { 1u32 } else { 0u32 },
         cfg.bg_rgb,
         if cfg.has_bg { 1u32 } else { 0u32 },
-        if !cfg.placeholder.is_empty() { cfg.placeholder } else if cfg.panel_width < 600u32 { "Find apps or files" } else { "Type to find apps, files or folders" },
+        if !cfg.placeholder.is_empty() { cfg.placeholder } else { "Type to find apps or files" },
         cfg.panel_width,
         look_id_of(cfg.look) ?? 0u32,
     )
@@ -114,8 +114,9 @@ priv fn push_ui_rows(rows: Vec<UiRow>, recent_apps: Vec<str>, previous_first: bo
         }
         let custom = r.kind == 4u8 || (r.kind == 1u8 && !r.keys.is_empty())
         let title = if (caps & cap_shows_hotkey()) != 0u32 { "Change Claret’s shortcut" } else if (caps & cap_help()) != 0u32 { "Claret Help" } else { r.name }
-        let detail = if previous_first && i == 0u64 { "Last used" } else if custom || r.kind == 2u8 { r.detail } else { row_detail_of(r.kind, r.target) }
-        let action = if custom { r.keys } else if r.target.starts_with("act:") { r.name } else { row_action_label(r.kind, r.target, running, mode_flags) }
+        let previous = previous_first && i == 0u64
+        let detail = if previous { "Previous app" } else if custom || r.kind == 2u8 { r.detail } else { row_detail_of(r.kind, r.target) }
+        let action = if previous { "Switch back" } else if custom { r.keys } else if r.target.starts_with("act:") { r.name } else { row_action_label(r.kind, r.target, running, mode_flags) }
         MacUI.push_result(r.kind, caps, title, if r.kind == 4u8 { r.icon } else { r.target }, detail, action, r.mtime.to_i64())
         i += 1
     }
@@ -300,10 +301,10 @@ priv fn location_names(names: Vec<str>) -> str {
 priv fn search_locations(cfg: Config) -> str {
     let defaults = if cfg.default_folders {
         "Top of Home, Desktop, Documents, Downloads, Pictures, Movies, Music, Projects, Developer, code and iCloud Drive when available."
-    } else { "Default folders are off." }
+    } else { "Defaults off" }
     let extra = location_names(cfg.extra_folders)
     let skip = location_names(cfg.extra_skips)
-    "${defaults}\nAdded folders: ${extra}\nExtra exclusions: ${skip}\nSome hidden or deeply nested items are skipped."
+    "${defaults}\nAdded: ${extra}\nAlso skip: ${skip}\nSome hidden or deep paths are skipped."
 }
 
 priv fn render_ui_query(
@@ -336,7 +337,6 @@ priv fn render_ui_query(
     }
     let browse_total = 0u64
     let more = false
-    let locations = false
     let lowest = lowest_score()
     let others = Vec.new<UiRow>()
     let files = Vec.new<UiRow>()
@@ -350,7 +350,6 @@ priv fn render_ui_query(
         note = "Esc to go back"
         help_rows(qstr, mut rows)
     } else if qstr.starts_with(">") {
-        locations = true
         query_file_index(fi, recent_fi, boosts, qstr, fetch_limit, mut m, mut rows)
         more = rows.len() == fetch_limit
         if !norm_q.is_empty() {
@@ -380,7 +379,6 @@ priv fn render_ui_query(
         }
         append_inline_files(mut rows, files)
         if !files.is_empty() && files[0].score >= lowest {
-            locations = true
             if !rows.is_empty() && prefer_file(index, qstr, qh, norm_q, rows[0], files[0]) {
                 put_row_first(mut rows, clone_ui_row(files[0]))
             }
@@ -400,21 +398,28 @@ priv fn render_ui_query(
     if browse_total == 0u64 { keep_rows_from(first, mut rows) }
     if total == 0u64 && finder_words(qstr).len > 0u64 {
         mode_flags |= mode_flag_finder()
-        locations = !scoped && (mode_flags & mode_flag_browsing()) == 0u32
     }
-    let context = if (mode_flags & mode_flag_help()) != 0u32 {
-        if help_section(qstr) { "Select an option below." }
-        else { "⌘ means Command. Press Return to open." }
-    } else if locations { search_locations(state.cfg) } else { search_context(qstr) }
-    MacUI.set_header(if help_section(qstr) { qstr } else if (mode_flags & mode_flag_help()) != 0u32 { "Claret Help" } else { "" }, context)
-    if (mode_flags & mode_flag_browsing()) != 0u32 {
+    let title = ""
+    let context = ""
+    if (mode_flags & mode_flag_help()) != 0u32 {
+        if help_section(qstr) {
+            title = qstr
+            context = "Choose an option"
+        } else {
+            title = "Claret Help"
+            context = "⌘ means Command. Press Return to open."
+        }
+    } else if (mode_flags & mode_flag_browsing()) != 0u32 {
+        context = search_context(qstr)
         note = list_note(first, rows.len(), total)
-    } else if (mode_flags & mode_flag_help()) == 0u32 {
+    } else {
         mode_flags |= mode_flag_filter()
+        if !scoped && !qstr.is_empty() {
+            context = search_locations(state.cfg)
+            note = if !state.cfg.default_folders && state.cfg.extra_folders.is_empty() { "No folders  ⌘I" } else { "Search locations  ⌘I" }
+        }
     }
-    if locations {
-        note = "Folders searched  ⌘I"
-    }
+    MacUI.set_header(title, context)
     MacUI.set_note(note, first.to_u32(), total.to_u32())
     push_ui_rows(rows, recent_apps, previous_first, mode_flags, 0u32)
 }
@@ -781,7 +786,7 @@ priv fn run_ui(home: str, frec_path: str, allow_missing: bool, open_immediately:
                 LauncherEffect.SaveHotkey { spec } => {
                     let label = hotkey_label(spec)
                     if MacUI.try_hotkey(spec) != 0 {
-                        MacUI.show_notice("Another app already uses ${label}. Press a different one.", 1u32)
+                        MacUI.show_notice("${label} is in use. Try another shortcut.", 1u32)
                     } else {
                         let saved = save_config_line(config_path, "hotkey", spec)
                         if saved {
