@@ -277,6 +277,22 @@ static void bc_cmd_reset(void) {
     bc_show_keys(NO);
 }
 
+static const CFTimeInterval BC_JUST_OPENED_SECS = 1.0;
+static const CFTimeInterval BC_SPACE_CHANGE_SECS = 0.5;
+static const CFTimeInterval BC_DOUBLE_PRESS_SECS = 0.3;
+static const int64_t BC_SPACE_NEWS_MS = 50;
+static CFTimeInterval g_opened_at = -1000.0;
+static CFTimeInterval g_space_changed_at = -1000.0;
+
+static BOOL bc_within(CFTimeInterval secs, CFTimeInterval since) {
+    return CACurrentMediaTime() - since < secs;
+}
+
+static void bc_take_keyboard(void) {
+    [g_panel makeKeyAndOrderFront:nil];
+    g_cmd_down = ([NSEvent modifierFlags] & NSEventModifierFlagCommand) != 0u;
+}
+
 static void bc_dismiss_panel_visual(uint32_t reason, int emit_hidden) {
     bc_stop_outside_click_watch();
     bc_cmd_reset();
@@ -1469,12 +1485,12 @@ void bc_ui_present_panel(void) {
     }
     @autoreleasepool {
         bc_guard_start();
-        [g_panel makeKeyAndOrderFront:nil];
+        bc_take_keyboard();
         bc_focus_search_editor(nil, NO, g_pending_select_all, YES);
         g_pending_select_all = NO;
-        g_cmd_down = ([NSEvent modifierFlags] & NSEventModifierFlagCommand) != 0u;
         [g_panel displayIfNeeded];
         [CATransaction flush];
+        g_opened_at = CACurrentMediaTime();
         dispatch_async(dispatch_get_main_queue(), ^{
             if (g_panel != nil && g_panel.isVisible) {
                 bc_start_outside_click_watch();
@@ -1864,8 +1880,14 @@ static void bc_capture_key(NSEvent *event) {
 - (void)windowDidResignKey:(NSNotification *)notification {
     (void)notification;
     bc_cmd_reset();
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (g_panel != nil && g_panel.isVisible && !g_panel.isKeyWindow && !g_dragging) {
+    BOOL just_opened = bc_within(BC_JUST_OPENED_SECS, g_opened_at);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, just_opened ? BC_SPACE_NEWS_MS * (int64_t)NSEC_PER_MSEC : 0), dispatch_get_main_queue(), ^{
+        if (g_panel == nil || !g_panel.isVisible || g_panel.isKeyWindow || g_dragging) {
+            return;
+        }
+        if (just_opened && bc_within(BC_SPACE_CHANGE_SECS, g_space_changed_at)) {
+            bc_take_keyboard();
+        } else {
             bc_dismiss_panel_visual(BC_DISMISS_BLUR, 1);
         }
     });
@@ -1978,7 +2000,7 @@ static OSStatus bc_hotkey_handler(EventHandlerCallRef next_handler, EventRef eve
         NULL,
         &hk_id
     );
-    if (st == noErr && hk_id.signature == 'BCST') {
+    if (st == noErr && hk_id.signature == 'BCST' && !(g_panel.isVisible && bc_within(BC_DOUBLE_PRESS_SECS, g_opened_at))) {
         bc_toggle_panel();
     }
     return noErr;
@@ -2699,6 +2721,10 @@ int32_t bc_ui_init(uint32_t open_immediately) {
         }
 
         bc_apps_track_start();
+        [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceActiveSpaceDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+            (void)note;
+            g_space_changed_at = CACurrentMediaTime();
+        }];
         bc_setup_status_bar();
         bc_register_configured_hotkey();
 

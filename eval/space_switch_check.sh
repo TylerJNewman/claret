@@ -17,6 +17,12 @@ trap 'pkill -x claret || true; rm -rf "$WORK_DIR" "$CONFIG"' EXIT
 mkdir -p "$OUT_DIR" "$HOME/Applications" "$(dirname "$CONFIG")"
 printf 'hotkey\tctrl+opt+k\n' > "$CONFIG"
 
+for key in "79 123" "81 124"; do
+  read -r id code <<< "$key"
+  defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add "$id" "<dict><key>enabled</key><true/><key>value</key><dict><key>parameters</key><array><integer>65535</integer><integer>$code</integer><integer>8650752</integer></array><key>type</key><string>standard</string></dict></dict>"
+done
+/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u || true
+
 clang -std=c23 -fobjc-arc -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations \
   -framework AppKit -framework ApplicationServices -framework Carbon \
   "$ROOT_DIR/eval/space_switch_check.m" -o "$WORK_DIR/check"

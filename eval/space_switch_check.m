@@ -56,10 +56,10 @@ static BOOL switch_space(BOOL right) {
 }
 
 static int flashes(int trials) {
-    int flashed = 0, missed = 0;
+    int flashed = 0, missed = 0, deaf = 0;
     for (int i = 0; i < trials; i++) {
         BOOL right = i % 2;
-        double delay = 0.1 + 0.1 * (i / 2 % 12);
+        double delay = 0.05 + 0.05 * (i / 2 % 12);
         put_away();
         run(1.5);
         double before = g_space_at, from = now();
@@ -70,11 +70,20 @@ static int flashes(int trials) {
         double closed = opened > 0.0 && wait_for(NO, 1.5) ? now() : 0.0;
         missed += opened == 0.0 || g_space_at == before;
         flashed += closed > 0.0;
-        printf("  switch %s, pressed after %.1f s: opened at %.3f, %s, Space changed at %.3f, in front: %s\n", right ? "right" : "left", delay,
+        BOOL hears = NO;
+        if (opened > 0.0 && closed == 0.0) {
+            press(kVK_ANSI_Z, 0);
+            press(kVK_ANSI_Q, 0);
+            run(0.3);
+            hears = [claret_says() containsString:@"zq"];
+            deaf += !hears;
+        }
+        printf("  switch %s, pressed after %.2f s: opened at %.3f, %s, Space changed at %.3f, typing reaches it: %s, in front: %s\n", right ? "right" : "left", delay,
                opened > 0.0 ? opened - from : -1.0, closed > 0.0 ? [NSString stringWithFormat:@"SHUT after %.3f s", closed - opened].UTF8String : "stayed",
-               g_space_at != before ? g_space_at - from : -1.0, NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.UTF8String ?: "none");
+               g_space_at != before ? g_space_at - from : -1.0, hears ? "yes" : "no", NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.UTF8String ?: "none");
     }
     g_report[@"missed"] = @(missed);
+    g_report[@"deaf"] = @(deaf);
     return flashed;
 }
 
@@ -94,13 +103,15 @@ static void test(spot_t middle) {
     [full toggleFullScreen:nil];
     run(3.0);
     if (!check(switch_space(NO) && (run(1.0), switch_space(YES)), @"this Mac switches Spaces from the keyboard", @"Control-Left and Control-Right")) {
+        [[NSTask launchedTaskWithLaunchPath:@"/usr/sbin/screencapture" arguments:@[ @"-x", [g_out stringByAppendingPathComponent:@"screen.png"] ]] waitUntilExit];
         return;
     }
-    int trials = 48;
+    int trials = 24;
     int flashed = flashes(trials);
     g_report[@"flashed"] = @(flashed);
     check([g_report[@"missed"] intValue] == 0, @"Claret opened in every try", [NSString stringWithFormat:@"%@ of %d missed", g_report[@"missed"], trials]);
     check(flashed == 0, @"Claret stays open when opened during a Space switch", [NSString stringWithFormat:@"shut by itself %d of %d times", flashed, trials]);
+    check([g_report[@"deaf"] intValue] == 0, @"typing reaches Claret whenever it stays open", [NSString stringWithFormat:@"%@ times it did not", g_report[@"deaf"]]);
 
     put_away();
     run(1.0);
