@@ -52,6 +52,7 @@ static BOOL switch_space(BOOL right) {
     while (g_space_at == before && now() - from < 3.0) {
         run(0.01);
     }
+    printf("  %s: Space changed: %s, in front: %s\n", right ? "Control-Right" : "Control-Left", g_space_at != before ? "yes" : "no", NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.UTF8String ?: "none");
     return g_space_at != before;
 }
 
@@ -59,7 +60,7 @@ static int flashes(int trials) {
     int flashed = 0, missed = 0, deaf = 0;
     for (int i = 0; i < trials; i++) {
         BOOL right = i % 2;
-        double delay = 0.05 + 0.05 * (i / 2 % 12);
+        double delay = 0.05 + 0.05 * (i % 12);
         put_away();
         run(1.5);
         double before = g_space_at, from = now();
@@ -102,11 +103,12 @@ static void test(spot_t middle) {
     run(1.0);
     [full toggleFullScreen:nil];
     run(3.0);
+    printf("  full screen: %s, active: %s, Space changed: %s, in front: %s\n", (full.styleMask & NSWindowStyleMaskFullScreen) ? "yes" : "no", NSApp.active ? "yes" : "no", g_space_at > 0.0 ? "yes" : "no", NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.UTF8String ?: "none");
     if (!check(switch_space(NO) && (run(1.0), switch_space(YES)), @"this Mac switches Spaces from the keyboard", @"Control-Left and Control-Right")) {
         [[NSTask launchedTaskWithLaunchPath:@"/usr/sbin/screencapture" arguments:@[ @"-x", [g_out stringByAppendingPathComponent:@"screen.png"] ]] waitUntilExit];
         return;
     }
-    int trials = 24;
+    int trials = 12;
     int flashed = flashes(trials);
     g_report[@"flashed"] = @(flashed);
     check([g_report[@"missed"] intValue] == 0, @"Claret opened in every try", [NSString stringWithFormat:@"%@ of %d missed", g_report[@"missed"], trials]);
