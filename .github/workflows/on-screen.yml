@@ -12,6 +12,7 @@ on:
       - blood/cartridges/mark/**
       - blood/cartridges/record/**
       - eval/on_screen.sh
+      - eval/space_switch_check.*
       - eval/throwaway_certificate.sh
       - eval/cartridges/*installed*
       - .github/workflows/on-screen.yml
@@ -59,6 +60,9 @@ jobs:
 
       - name: Build Claret
         run: INSTALL_DIR="$RUNNER_TEMP/new" ./install-app.sh --no-launch-agent --no-open
+
+      - name: Open Claret while switching Spaces
+        run: bash eval/space_switch_check.sh "$RUNNER_TEMP/new/Claret.app" "$(sed -n 's/^  version "\(.*\)"/\1/p' Casks/claret.rb)" "$RUNNER_TEMP/evidence/spaces"
 
       - name: Draw, update and record
         run: bash eval/on_screen.sh "$RUNNER_TEMP/new/Claret.app" "$(sed -n 's/^  version "\(.*\)"/\1/p' Casks/claret.rb)" "$RUNNER_TEMP/evidence"

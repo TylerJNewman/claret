@@ -40,7 +40,7 @@ Each concern has one named place. Do not braid concerns across layers.
 1. **Keep the pure core pure.** Put UI state, timers, resume rules, command routing, and reload policy in `blood/launcher_machine.blood` with deterministic unit tests in `blood/claret_tests.blood`.
 2. **Zero domain policy in Objective-C.** `blood/mac/bc_panel.m` renders rows and capability bits (`BC_CAP_*`, icon IDs); never match command strings or query prefixes in `.m` files.
 3. **One deep ABI seam.** All dynamic UI symbols cross a single `bc_ui_api(BC_UI_ABI_VERSION)` vtable lookup in `blood/mac/claret_bridge.c`.
-4. **Nonactivating open/close feel.** `ClaretPanel` uses `NSWindowStyleMaskNonactivatingPanel`, `canBecomeMainWindow = NO`, `animationBehavior = NSWindowAnimationBehaviorNone`, startup surface pre-warm, memoized row views, and a deferred outside-click global monitor. Never call `[NSApp activateIgnoringOtherApps:YES]` on open or `[NSApp hide:nil]` on close. Emit `PresentPanel` before background checks.
+4. **Nonactivating open/close feel.** `ClaretPanel` uses `NSWindowStyleMaskNonactivatingPanel`, `canBecomeMainWindow = NO`, `animationBehavior = NSWindowAnimationBehaviorNone`, startup surface pre-warm, memoized row views, and a deferred outside-click global monitor. Never call `[NSApp activateIgnoringOtherApps:YES]` on open or `[NSApp hide:nil]` on close. Emit `PresentPanel` before background checks. Losing the keyboard closes the panel, except when a Space change takes it within a second of opening: then `bc_panel.m` takes it back. A second press of the shortcut within 0.3 seconds of opening is ignored.
 5. **One atomic disk helper.** Route durable C writes through `bc_write_file_atomic` (`O_EXCL | O_NOFOLLOW`, `0600`, `F_FULLFSYNC`, `rename`) and increment `g_persist_errors` on failure.
 6. **Zero headless UI linkage.** `otool -L blood/claret` must link only `/usr/lib/libSystem.B.dylib`.
 7. **Zero code comments and zero warnings.** Keep `blood/` free of `//` and `/*` comments and `blood lint` free of warnings, errors, and `silent_try_discard` advices.
@@ -75,7 +75,7 @@ macOS ties each permission to the app's signature. An ad hoc signature changes w
 
 ## On-screen test
 
-`.github/workflows/on-screen.yml` uses the real app on GitHub's virtual Macs, on macOS 15 and 26, so nobody's screen is needed. It runs when a pull request changes drawing, recording, native code, signing or the version, or when someone starts it. `eval/on_screen.sh` draws with the published version, checks that an ad hoc update loses screen access and that an update signed with the same certificate keeps it, then draws and records with the new build. It gives screen access by writing to the virtual Mac's permission list, so macOS's own question isn't tested.
+`.github/workflows/on-screen.yml` uses the real app on GitHub's virtual Macs, on macOS 15 and 26, so nobody's screen is needed. It runs when a pull request changes drawing, recording, native code, signing or the version, or when someone starts it. `eval/on_screen.sh` draws with the published version, checks that an ad hoc update loses screen access and that an update signed with the same certificate keeps it, then draws and records with the new build. Before that, `eval/space_switch_check.sh` opens the published version and the new build at different moments of a Space switch, and checks that the new one stays open and hears typing. It gives screen access by writing to the virtual Mac's permission list, so macOS's own question isn't tested.
 
 ## Verification gate
 
